@@ -1,0 +1,5530 @@
+'use strict'
+/* Desktop-only overlay for the patched 0.4.2 webOS frontend.
+   Adds the visible Windows pointer, screen-aware wheel scrolling, View All rows,
+   a preview favourite button, an Appearance editor, and the desktop player HUD
+   (fullscreen, seek/LIVE, shortcuts, auto-hide). It never changes TV packages. */
+;(function () {
+  if (window.__vistaarDesktopOverlay) return
+  window.__vistaarDesktopOverlay = true
+
+  // The same overlay powers the LG webOS and Samsung Tizen TV packages. On a
+  // TV there is no Electron preload (`window.vistaarDesktop`), so TV-safe
+  // input (remote D-pad, Magic Remote pointer, on-screen keyboard) is enabled.
+  const isTV = !window.vistaarDesktop
+  if (isTV) {
+    try { document.documentElement.classList.add('vs-tv') } catch { /* ignore */ }
+    // webOS terminates idle Node helper services after a few seconds. Keep the
+    // helper alive with a light luna heartbeat so its localhost media proxy
+    // port stays valid, and reset the app's cached proxy URL if the port ever
+    // changes (for example after a TV sleep/wake).
+    let hbStarted = false
+    const startHelperHeartbeat = () => {
+      if (hbStarted || typeof window.PalmServiceBridge !== 'function') return
+      hbStarted = true
+      let busy = false
+      let tick = 0
+      let lastProxyKey = ''
+      const touch = (checkProxy) => {
+        if (busy) return
+        busy = true
+        let done = false
+        const finish = () => { if (done) return; done = true; busy = false }
+        try {
+          const b = new window.PalmServiceBridge()
+          const timer = setTimeout(finish, 2500)
+          b.onservicecallback = (raw) => {
+            clearTimeout(timer); finish()
+            if (!checkProxy) return
+            try {
+              const r = JSON.parse(raw)
+              const key = r && r.port && r.token ? r.port + ':' + r.token : ''
+              if (!key) return
+              if (lastProxyKey && key !== lastProxyKey && window.__v && typeof window.__v.resetProxy === 'function') {
+                try { window.__v.resetProxy() } catch { /* ignore */ }
+              }
+              lastProxyKey = key
+            } catch { /* ignore */ }
+          }
+          b.call('luna://com.luciferopensource.iptv.webos.service/' + (checkProxy ? 'proxyInfo' : 'ping'), '{}')
+        } catch { finish() }
+      }
+      touch(false)
+      setInterval(() => { tick++; touch(tick % 3 === 0) }, 1300)
+    }
+    startHelperHeartbeat()
+    if (!hbStarted) {
+      try { document.addEventListener('DOMContentLoaded', startHelperHeartbeat) } catch { /* ignore */ }
+      setTimeout(startHelperHeartbeat, 400)
+      setTimeout(startHelperHeartbeat, 1200)
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Desktop playback helper service (PalmServiceBridge compatible)
+   *  The compiled player already routes header/CORS-sensitive HLS and DASH
+   *  requests through Ao()/Mc() when a helper service is present. On desktop
+   *  the main process runs the same /p/<token>/<headers>/<url> proxy locally.
+   * ------------------------------------------------------------------ */
+  function installDesktopHelperService() {
+    let info = null
+    try {
+      info = window.vistaarDesktop && typeof window.vistaarDesktop.proxyInfo === 'function'
+        ? window.vistaarDesktop.proxyInfo()
+        : null
+    } catch { info = null }
+    if (!info || !info.port || !info.token) return
+    if (window.PalmServiceBridge && window.PalmServiceBridge.__vsDesktop) return
+    function DesktopServiceBridge() {
+      this.onservicecallback = null
+      this.call = (uri, params) => {
+        const cb = this.onservicecallback
+        const done = (value) => {
+          try { if (typeof cb === 'function') cb(JSON.stringify(value)) } catch { /* ignore */ }
+        }
+        const u = String(uri || '')
+        if (/proxyInfo$/.test(u)) {
+          setTimeout(() => done({ returnValue: true, port: info.port, token: info.token }), 0)
+          return
+        }
+        if (/fetchBytes$/.test(u)) {
+          let payload = {}
+          try { payload = JSON.parse(params || '{}') } catch { payload = {} }
+          try {
+            const api = window.vistaarDesktop
+            if (!api || typeof api.fetchBytes !== 'function') throw new Error('fetchBytes unavailable')
+            Promise.resolve(api.fetchBytes(payload.url, payload.headers)).then(
+              (r) => done(r || { returnValue: false }),
+              (e) => done({ returnValue: false, errorText: String((e && e.message) || e) })
+            )
+          } catch (e) {
+            done({ returnValue: false, errorText: String((e && e.message) || e) })
+          }
+          return
+        }
+        setTimeout(() => done({ returnValue: false }), 0)
+      }
+    }
+    DesktopServiceBridge.__vsDesktop = true
+    try { window.PalmServiceBridge = DesktopServiceBridge } catch { /* ignore */ }
+  }
+  installDesktopHelperService()
+  window.__vsOnMainSourceChanged = function () {
+    try { updateSourceLabels() } catch { /* ignore */ }
+  }
+
+  const $ = (sel, root) => (root || document).querySelector(sel)
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel))
+  const isPlayer = () => !!$('.screen.player')
+  const isSettings = () => !!$('.set-main')
+  const isBrowse = () => !!$('.body .col-cats')
+  const isHome = () => !!$('.hscroll') && !!$('.homebg')
+
+  /* ------------------------------------------------------------------ *
+   *  Preferences and appearance
+   * ------------------------------------------------------------------ */
+  const PREFS_KEY = 'vistaar.desktop.appearance.v1'
+  const DEFAULT_PREFS = { family: 'sf-pro', style: 'normal', size: 100, theme: 'dark', glass: true, glassIntensity: 60, glassLiquid: 60, glassBlur: 50, glassMigration: 1 }
+  const GLASS_MAX_BLUR = 32
+  const GLASS_LOW_BLUR = 20
+  const glassBackdropSupported = (() => {
+    try {
+      return !!(CSS && CSS.supports && (CSS.supports('backdrop-filter', 'blur(2px)') || CSS.supports('-webkit-backdrop-filter', 'blur(2px)')))
+    } catch {
+      return false
+    }
+  })()
+  const glassLowPower = (() => {
+    try {
+      const mem = Number(navigator.deviceMemory || 0)
+      const cores = Number(navigator.hardwareConcurrency || 0)
+      return (mem > 0 && mem <= 4) || (cores > 0 && cores <= 2)
+    } catch {
+      return false
+    }
+  })()
+  let glassPerfLevel = 'normal'
+  let glassProbed = false
+  let glassProbeTimer = 0
+  let glassLastFps = 0
+  const FAMILIES = {
+    'sf-pro': {
+      label: 'SF Pro',
+      probe: 'SF Pro',
+      stack: '"SF Pro Display","SF Pro Text","SF Pro",-apple-system,"Segoe UI Variable","Segoe UI","Nirmala UI",system-ui,sans-serif',
+      fallback: 'Segoe UI',
+      desc: 'Clean modern sans-serif',
+    },
+    'sf-mono': {
+      label: 'SF Mono',
+      probe: 'SF Mono',
+      stack: '"SF Mono",ui-monospace,"Cascadia Mono",Consolas,"Nirmala UI",monospace',
+      fallback: 'Cascadia Mono / Consolas',
+      desc: 'Monospaced typeface',
+    },
+    'sf-compact': {
+      label: 'SF Compact',
+      probe: 'SF Compact',
+      stack: '"SF Compact Display","SF Compact Text","SF Compact",-apple-system,"Segoe UI Variable","Segoe UI","Nirmala UI",system-ui,sans-serif',
+      fallback: 'Segoe UI',
+      desc: 'Compact system-style sans-serif',
+    },
+    mono: {
+      label: 'Mono',
+      probe: 'Cascadia Mono',
+      stack: '"Cascadia Mono",Consolas,ui-monospace,"Courier New","Nirmala UI",monospace',
+      fallback: 'Cascadia Mono / Consolas',
+      desc: 'Generic monospace',
+    },
+  }
+  const STYLES = {
+    normal: { label: 'Normal', desc: 'Regular 400 weight' },
+    semibold: { label: 'SemiBold', desc: 'Weight 600' },
+    bold: { label: 'Bold', desc: 'Weight 700' },
+    italic: { label: 'Italic', desc: 'Normal weight, italic style' },
+  }
+  const SIZES = [85, 90, 95, 100, 105, 110, 115]
+  const THEMES = {
+    dark: { label: 'Dark Mode', desc: 'The original Lucifer AstraX dark appearance' },
+    light: { label: 'Light Mode', desc: 'A complete light appearance' },
+  }
+
+  function readPrefs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
+      const out = Object.assign({}, DEFAULT_PREFS)
+      if (FAMILIES[raw.family]) out.family = raw.family
+      if (STYLES[raw.style]) out.style = raw.style
+      if (SIZES.indexOf(Number(raw.size)) >= 0) out.size = Number(raw.size)
+      if (THEMES[raw.theme]) out.theme = raw.theme
+      if (typeof raw.glass === 'boolean') out.glass = raw.glass
+      out.glassMigration = raw.glassMigration === 1 ? 1 : 0
+      const intensity = Number(raw.glassIntensity)
+      if (Number.isFinite(intensity) && intensity >= 0 && intensity <= 100) out.glassIntensity = Math.round(intensity)
+      const liquid = Number(raw.glassLiquid)
+      if (Number.isFinite(liquid) && liquid >= 0 && liquid <= 100) out.glassLiquid = Math.round(liquid)
+      const blur = Number(raw.glassBlur)
+      if (Number.isFinite(blur) && blur >= 0 && blur <= 100) out.glassBlur = Math.round(blur)
+      return out
+    } catch {
+      return Object.assign({}, DEFAULT_PREFS)
+    }
+  }
+  function savePrefs(next) {
+    prefs = Object.assign({}, prefs, next)
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* private profile */ }
+    applyAppearance()
+  }
+
+  const fontProbeCache = Object.create(null)
+  function fontAvailable(name) {
+    if (fontProbeCache[name] !== undefined) return fontProbeCache[name]
+    try {
+      const c = document.createElement('canvas').getContext('2d')
+      const text = 'mmmmmmmmmmlli'
+      c.font = '72px monospace'
+      const mono = c.measureText(text).width
+      c.font = '72px sans-serif'
+      const sans = c.measureText(text).width
+      c.font = '72px "' + name + '", monospace'
+      const a = c.measureText(text).width
+      c.font = '72px "' + name + '", sans-serif'
+      const b = c.measureText(text).width
+      fontProbeCache[name] = a !== mono || b !== sans
+    } catch {
+      fontProbeCache[name] = false
+    }
+    return fontProbeCache[name]
+  }
+  function familyInfo(id) {
+    const f = FAMILIES[id] || FAMILIES['sf-pro']
+    if (f.probe === 'Cascadia Mono') return { installed: true, note: f.desc }
+    const installed = fontAvailable(f.probe)
+    return { installed, note: installed ? f.desc : 'Not installed - using ' + f.fallback }
+  }
+
+  function applyAppearance() {
+    const html = document.documentElement
+    const family = FAMILIES[prefs.family] || FAMILIES['sf-pro']
+    html.style.setProperty('--vs-font-ui', family.stack)
+    html.style.setProperty('--vs-font-scale', String(prefs.size / 100))
+    html.setAttribute('data-vs-theme', prefs.theme)
+    html.classList.remove('vs-style-normal', 'vs-style-semibold', 'vs-style-bold', 'vs-style-italic')
+    html.classList.add('vs-style-' + prefs.style)
+    applyGlass()
+    if (prefs.glass) scheduleGlassProbe()
+    document.dispatchEvent(new CustomEvent('vistaar:appearance'))
+  }
+
+  function applyGlass() {
+    const html = document.documentElement
+    const enabled = !!prefs.glass
+    const supported = glassBackdropSupported && glassPerfLevel !== 'fallback'
+    const cap = glassPerfLevel === 'lite' ? GLASS_LOW_BLUR : (glassLowPower ? GLASS_LOW_BLUR : GLASS_MAX_BLUR)
+    const radius = enabled && supported ? Math.round(cap * (prefs.glassBlur / 100)) : 0
+    const i = Math.max(0, Math.min(1, (Number(prefs.glassIntensity) || 0) / 100))
+    const l = Math.max(0, Math.min(1, (Number(prefs.glassLiquid) || 0) / 100))
+    const light = prefs.theme === 'light'
+    const normalA = (light ? 0.05 : 0.04) + 0.20 * i
+    const dialogA = normalA + 0.14 * i
+    const playerA = 0.55 + 0.30 * i
+    const borderA = 0.05 + 0.13 * i + 0.10 * l
+    const highlightA = 0.05 + 0.14 * i + 0.20 * l
+    const sheenA = (light ? 0.03 : 0.0) + (light ? 0.30 : 0.28) * l
+    const saturate = (1 + 0.60 * l).toFixed(2)
+
+    html.setAttribute('data-vs-glass', enabled ? 'on' : 'off')
+    html.classList.toggle('vs-glass-on', enabled)
+    html.classList.toggle('vs-glass-fallback', enabled && (!glassBackdropSupported || glassPerfLevel === 'fallback'))
+    html.classList.toggle('vs-glass-lite', enabled && glassPerfLevel === 'lite')
+    html.classList.toggle('vs-glass-blur', enabled && supported && radius > 0)
+    html.style.setProperty('--vs-glass-blur', radius + 'px')
+    html.style.setProperty('--vs-glass-intensity', String(i))
+    html.style.setProperty('--vs-glass-liquid', String(l))
+    html.style.setProperty('--vs-glass-sat', saturate)
+
+    if (enabled && !supported) {
+      html.style.setProperty('--vs-glass-bg', light ? 'rgba(255,255,255,.96)' : 'rgba(24,29,38,.96)')
+      html.style.setProperty('--vs-glass-dialog-bg', light ? 'rgba(255,255,255,.98)' : 'rgba(24,29,38,.97)')
+      html.style.setProperty('--vs-glass-player-bg', light ? 'rgba(255,255,255,.96)' : 'rgba(14,17,22,.96)')
+      html.style.setProperty('--vs-glass-border', light ? 'rgba(12,18,28,.20)' : 'rgba(255,255,255,.24)')
+      html.style.setProperty('--vs-glass-highlight', light ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.20)')
+      html.style.setProperty('--vs-glass-sheen', light ? 'rgba(255,255,255,.60)' : 'rgba(255,255,255,.12)')
+    } else {
+      const bg = light ? `rgba(255,255,255,${normalA})` : `rgba(48,56,72,${normalA})`
+      const dialog = light ? `rgba(255,255,255,${dialogA})` : `rgba(20,24,32,${dialogA})`
+      const player = light ? `rgba(255,255,255,${playerA})` : `rgba(14,17,22,${playerA})`
+      const border = light ? `rgba(12,18,28,${borderA})` : `rgba(255,255,255,${borderA})`
+      const highlight = light ? `rgba(255,255,255,${0.10 + 0.28 * i})` : `rgba(255,255,255,${highlightA})`
+      const sheen = light ? `rgba(255,255,255,${sheenA})` : `rgba(255,255,255,${sheenA})`
+      html.style.setProperty('--vs-glass-bg', bg)
+      html.style.setProperty('--vs-glass-dialog-bg', dialog)
+      html.style.setProperty('--vs-glass-player-bg', player)
+      html.style.setProperty('--vs-glass-border', border)
+      html.style.setProperty('--vs-glass-highlight', highlight)
+      html.style.setProperty('--vs-glass-sheen', sheen)
+    }
+  }
+
+  function measureFps(frames) {
+    return new Promise((resolve) => {
+      let start = 0
+      let last = 0
+      let count = 0
+      const step = (t) => {
+        if (!start) start = t
+        last = t
+        count++
+        if (count < frames) requestAnimationFrame(step)
+        else resolve((count - 1) / Math.max(0.001, (last - start) / 1000))
+      }
+      requestAnimationFrame(step)
+    })
+  }
+
+  function scheduleGlassProbe() {
+    if (!prefs.glass || !glassBackdropSupported || glassProbed) return
+    clearTimeout(glassProbeTimer)
+    glassProbeTimer = setTimeout(async () => {
+      glassProbeTimer = 0
+      if (glassProbed || !prefs.glass || document.visibilityState !== 'visible' || isPlayer()) return
+      glassProbed = true
+      try {
+        const fps = await measureFps(36)
+        glassLastFps = Number(fps.toFixed(1))
+        if (glassLastFps < 20) glassPerfLevel = 'fallback'
+        else if (glassLastFps < 34) glassPerfLevel = 'lite'
+        applyGlass()
+        if (appearanceScreenEl && !(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('vs-range'))) refreshAppearanceRows()
+      } catch { /* leave normal */ }
+    }, 1200)
+  }
+
+  let prefs = readPrefs()
+  // One-time migration: make the liquid-glass material visible for existing
+  // profiles too, and guarantee a genuinely thick backdrop by default. The user
+  // can still switch it off; the marker prevents re-enabling on later launches.
+  if (prefs.glassMigration !== 1) {
+    prefs.glass = true
+    prefs.glassIntensity = Math.max(60, Number(prefs.glassIntensity) || 60)
+    prefs.glassLiquid = Math.max(60, Number(prefs.glassLiquid) || 60)
+    prefs.glassBlur = Math.max(50, Number(prefs.glassBlur) || 50)
+    prefs.glassMigration = 1
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* private profile */ }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Desktop-only styles
+   * ------------------------------------------------------------------ */
+  const appearanceCss = [
+    ':root{--vs-font-scale:1;--vs-font-ui:"Segoe UI","Nirmala UI",system-ui,sans-serif}',
+    'html body,html body *{font-family:var(--vs-font-ui)!important}',
+    '.vs-brand-mark{background:radial-gradient(circle at 50% 40%,#1d2256 0%,#0c0f26 45%,#04050b 100%)!important;border:1px solid rgba(247,222,154,.42);border-radius:12px;padding:3px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;flex:none;box-shadow:0 0 18px rgba(124,92,255,.26),inset 0 1px 0 rgba(255,255,255,.18)}',
+    '.vs-brand-mark svg,.vs-brand-mark img{display:block;width:100%;height:100%;object-fit:contain}',
+    '.brand .ic.vs-brand-mark,.lbrand .ic.vs-brand-mark{width:48px!important;height:48px!important}',
+    '.smark.vs-splash-mark{width:176px;height:176px;border-radius:42px;padding:6px;background:radial-gradient(circle at 50% 38%,#1d2256 0%,#0c0f26 48%,#04050b 100%)!important;border:1px solid rgba(247,222,154,.42);box-shadow:0 0 46px rgba(124,92,255,.30),inset 0 1px 0 rgba(255,255,255,.18)}',
+    '.vs-splash-sub{margin-top:4px;font-size:22px;line-height:1.2;font-weight:500;letter-spacing:.24em;color:var(--muted);text-align:center}',
+    'html:not(.vs-brand-ready) .splash .smark,html:not(.vs-brand-ready) .splash .sname,html:not(.vs-brand-ready) .splash .vs-splash-sub{visibility:hidden!important}',
+    '.vs-brand-sub{font-size:10px!important;letter-spacing:.12em;line-height:1.1;font-weight:600;color:var(--muted)!important;margin-left:10px;align-self:flex-end;padding-bottom:7px;white-space:nowrap}',
+    'html[data-vs-theme="light"] .vs-brand-sub{color:#596373!important}',
+    'html.vs-style-semibold body,html.vs-style-semibold body *:not(svg):not(path):not(img){font-weight:600!important}',
+    'html.vs-style-bold body,html.vs-style-bold body *:not(svg):not(path):not(img){font-weight:700!important}',
+    'html.vs-style-italic body,html.vs-style-italic body *:not(svg):not(path):not(img){font-style:italic!important;font-weight:400!important}',
+    'html[data-vs-theme="light"]{--bg:#f2f4f8;--surface:#ffffff;--surface2:#e7ebf2;--text:#12161d;--text2:#2d3542;--muted:#596373;--dim:#6f7886;--ink:#ffffff;--ink2:#d6dbe5;--accent:#1f6fe5;--accent-dk:#0c4da8;--live:#d71f2a;--glass:rgba(255,255,255,.86);--hair:rgba(12,18,28,.12);--sel:rgba(12,18,28,.10);--fill:rgba(12,18,28,.07);--amber:#9a5f00}',
+    'html[data-vs-theme="light"] .homebg:nth-of-type(2){background:linear-gradient(90deg,rgba(255,255,255,.97),rgba(255,255,255,.84),rgba(255,255,255,.34))!important}',
+    'html[data-vs-theme="light"] .homebg:nth-of-type(3){background:linear-gradient(rgba(255,255,255,.72),rgba(255,255,255,0) 25%,rgba(255,255,255,0) 60%,#f2f4f8)!important}',
+    'html[data-vs-theme="light"] .brand svg path:first-child,html[data-vs-theme="light"] .lbrand svg path:first-child{fill:#101318}',
+    'html[data-vs-theme="light"] .panel{background:rgba(255,255,255,.96);border-color:rgba(12,18,28,.14)}',
+    'html[data-vs-theme="light"] .card2{background:rgba(255,255,255,.93)}',
+    'html[data-vs-theme="light"] .dlg{border-color:rgba(12,18,28,.14)}',
+    'html[data-vs-theme="light"] .finner{background:#ffffff;border-color:rgba(12,18,28,.10)}',
+    'html[data-vs-theme="light"] .field{border-color:rgba(12,18,28,.16)}',
+    'html[data-vs-theme="light"] .key.sm{background:#e9edf4;color:#303847}',
+    'html[data-vs-theme="light"] .otpb{border-color:rgba(12,18,28,.16)}',
+    'html[data-vs-theme="light"] .otpb.f{border-color:rgba(12,18,28,.42)}',
+    'html[data-vs-theme="light"] .qbox{border-color:rgba(31,111,229,.6)}',
+    'html[data-vs-theme="light"] .bg-shade{background:linear-gradient(90deg,rgba(255,255,255,.58),rgba(255,255,255,.82),rgba(255,255,255,.94))}',
+    'html[data-vs-theme="light"] .errcard{background:rgba(246,248,252,.96)}',
+    'html[data-vs-theme="light"] .dlg-bg{background:rgba(16,22,32,.34)}',
+    'html[data-vs-theme="light"] .dots i{background:rgba(12,18,28,.16)}',
+    'html[data-vs-theme="light"] .sload{background:rgba(12,18,28,.14)}',
+    'html[data-vs-theme="light"] .gnow{background:rgba(12,18,28,.72)}',
+    'html[data-vs-theme="light"] .bar{background:rgba(12,18,28,.16)}',
+    'html[data-vs-theme="light"] .row .bar,html[data-vs-theme="light"] .srow .bar,html[data-vs-theme="light"] .hero .ht .bar,html[data-vs-theme="light"] .aside .tm .bar{background:rgba(12,18,28,.16)}',
+    'html[data-vs-theme="light"] .gblk.air{background:#e9edf4}',
+    'html[data-vs-theme="light"] .rfield{border-color:rgba(31,111,229,.6)}',
+    'html[data-vs-theme="light"] .bigbtn.off{background:rgba(12,18,28,.06)}',
+    'html[data-vs-theme="light"] .srow.bad .lb,html[data-vs-theme="light"] .menu .mrow.bad:not(.focus){color:#b4232c}',
+    '.focus.row .pr,.focus.row .num,.focus.sitem .chev,.focus.cat .n{color:var(--ink2)}',
+    'html[data-vs-theme="light"] .card .foot .a1{color:#f7f8fa}',
+    'html[data-vs-theme="light"] .card .foot .a2{color:#d6dbe4}',
+    'html[data-vs-theme="light"] .art .br{color:#e8edf5}',
+    'html[data-vs-theme="light"] .card.focus .foot .a1,html[data-vs-theme="light"] .card.focus .foot .a2{color:#fff}',
+    'html[data-vs-theme="light"] .vs-va-screen .homebg{background:linear-gradient(120deg,rgba(255,255,255,.98),rgba(242,244,248,.96))!important}',
+    'html[data-vs-theme="light"] .screen.player{--text:#ffffff;--text2:#e8edf5;--muted:#c4cbd7;--dim:#aab3c0;--ink:#0b0f15;--ink2:#ccd4e0;color:#ffffff}',
+    'html[data-vs-theme="light"] .screen.player .hud .btn{background:rgba(255,255,255,.16);color:#fff}',
+    'html[data-vs-theme="light"] .screen.player .hud .btn.focus{background:#fff;color:#101318}',
+    '::-webkit-scrollbar{width:10px;height:10px}',
+    '::-webkit-scrollbar-track{background:transparent}',
+    '::-webkit-scrollbar-thumb{background:rgba(128,138,154,.38);border-radius:6px}',
+    '::-webkit-scrollbar-thumb:hover{background:rgba(128,138,154,.6)}',
+    'html,body,#app,.screen{cursor:default!important}',
+    '[data-f],.btn,.pill,.cat,.row,.card,.srow,.sitem,.key,.tab,.chip{cursor:pointer!important}',
+    '.set-main{overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(128,138,154,.45) transparent}',
+    '.set-nav{max-height:820px;overflow-y:auto!important;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(128,138,154,.45) transparent}',
+    '.set-main .srow{scroll-margin:20px}',
+    /* Home View All */
+    '.sec{position:relative}',
+    '.vs-viewall{position:absolute;right:96px;top:0;height:44px;padding:0 18px;border-radius:22px;display:flex;align-items:center;font-size:20px;font-weight:600;color:var(--muted);background:var(--fill);white-space:nowrap;z-index:3}',
+    '.vs-viewall.focus{background:var(--text);color:var(--ink);transform:scale(1.03)}',
+    /* View All screen */
+    '.vs-va-back{position:absolute;left:96px;top:132px;height:48px;padding:0 20px 0 14px;border-radius:24px;display:flex;align-items:center;background:var(--surface);color:var(--text2);font-size:20px;font-weight:500;z-index:3}',
+    '.vs-va-back.focus{background:var(--text);color:var(--ink)}',
+    '.vs-va-head{position:absolute;left:96px;right:96px;top:196px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}',
+    '.vs-va-head h1{font-size:52px;font-weight:600;letter-spacing:-.02em;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-va-meta{font-size:21px;color:var(--muted);margin-top:6px}',
+    '.vs-va-count{font-size:21px;color:var(--muted);white-space:nowrap;padding-bottom:8px}',
+    '.vs-va-grid{position:absolute;left:96px;right:96px;top:300px;bottom:40px;overflow-x:hidden;overflow-y:auto;display:flex;flex-wrap:wrap;align-content:flex-start;gap:32px;padding:8px 8px 96px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(128,138,154,.45) transparent}',
+    '.vs-va-grid .card{flex:none;width:400px;height:225px;margin:0}',
+    '.vs-va-grid .card .clogo .logo{width:132px;height:132px;background:transparent;border-radius:0}',
+    '.vs-va-grid .card .clogo .logo img{max-width:132px;max-height:132px;object-fit:contain}',
+    /* Free TV / HD preview favourite */
+    '.aside .acts .btn.vs-favbtn{padding:0 24px}',
+    /* Appearance */
+    '.vs-appearance-screen .set-main{overflow-y:auto!important}',
+    '.vs-appearance-screen .set-nav{max-height:none}',
+    '.vs-opts{display:flex;flex-direction:column;gap:10px;margin-top:8px}',
+    '.vs-opt{display:flex;align-items:center;min-height:72px;height:auto;padding:12px 20px;border-radius:14px;background:var(--surface2);gap:14px}',
+    '.vs-opt.focus{background:var(--text);color:var(--ink)}',
+    '.vs-opt .l{flex:1;min-width:0}',
+    '.vs-opt .a1{font-size:22px;font-weight:600}',
+    '.vs-opt .a2{font-size:17px;color:var(--muted);margin-top:2px}',
+    '.vs-opt.focus .a2{color:var(--ink2)}',
+    '.vs-opt .tick{color:var(--accent);display:flex;flex:none}',
+    '.vs-opt.focus .tick{color:var(--ink)}',
+    '.vs-dlg-hint{font-size:17px;color:var(--muted);margin-top:16px}',
+    '.vs-dlg .dlg{width:760px;max-height:900px;display:flex;flex-direction:column}',
+    '.vs-dlg .vs-opts{overflow-y:auto;max-height:620px;padding-right:4px}',
+    /* Desktop pointer hover and rounded settings focus */
+    '.srcdlg .bs{display:flex;gap:16px;margin-top:22px}',
+    '.srcdlg .bs .btn{flex:1;height:64px}',
+    '.srcdlg .langopt.focus{transform:none!important;border-radius:14px!important}',
+    '.set-main .srow.focus,.set-main .srow.focus:hover{transform:none!important;border-radius:20px!important;overflow:hidden!important}',
+    '.card,.srow,.sitem,.pill,.tab,.cat,.chip,.langopt,.btn,.row,.vs-viewall,.vs-va-back,.vs-opt,[data-f]{transition:transform .15s cubic-bezier(.2,.8,.2,1),box-shadow .15s ease,background-color .15s ease,border-color .15s ease;backface-visibility:hidden}',
+    '[data-f]:hover:not(.focus):not(.card){transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.22)}',
+    '.card:hover:not(.focus){transform:translateY(-5px) scale(1.018);box-shadow:0 20px 42px rgba(0,0,0,.38);z-index:3;will-change:transform}',
+    '.srow:hover:not(.focus),.sitem:hover:not(.focus),.langopt:hover:not(.focus),.vs-opt:hover:not(.focus),.row:hover:not(.focus){transform:translateY(-2px);box-shadow:0 12px 28px rgba(0,0,0,.24)}',
+    '.pill:hover:not(.focus),.tab:hover:not(.focus),.cat:hover:not(.focus),.chip:hover:not(.focus),.btn:hover:not(.focus),.vs-viewall:hover,.vs-va-back:hover{transform:translateY(-2px) scale(1.02)}',
+    '.sitem:hover:not(.focus):not(.on),.pill:hover:not(.focus):not(.on),.tab:hover:not(.focus):not(.on),.cat:hover:not(.focus):not(.on),.chip:hover:not(.focus):not(.on){background:var(--fill)}',
+    'html[data-vs-theme="light"] .card:hover:not(.focus){box-shadow:0 20px 42px rgba(12,18,28,.18)}',
+    'html.vs-glass-on .set-main .srow:hover:not(.focus){background-color:var(--vs-glass-bg)!important;border-color:var(--vs-glass-border)!important;box-shadow:inset 0 1px 0 var(--vs-glass-highlight),0 14px 34px rgba(0,0,0,.26)!important}',
+    /* Liquid Glass material */
+    'html.vs-glass-on{--vs-glass-bg:rgba(48,56,72,.46);--vs-glass-dialog-bg:rgba(24,29,38,.78);--vs-glass-border:rgba(255,255,255,.24);--vs-glass-highlight:rgba(255,255,255,.20);--vs-glass-sheen:rgba(255,255,255,.12);--vs-glass-player-bg:rgba(14,17,22,.86);--vs-glass-player-border:rgba(255,255,255,.20)}',
+    'html.vs-glass-on[data-vs-theme="light"]{--vs-glass-bg:rgba(255,255,255,.55);--vs-glass-dialog-bg:rgba(255,255,255,.82);--vs-glass-border:rgba(12,18,28,.20);--vs-glass-highlight:rgba(255,255,255,.95);--vs-glass-sheen:rgba(255,255,255,.6);--vs-glass-player-bg:rgba(255,255,255,.88);--vs-glass-player-border:rgba(12,18,28,.18)}',
+    'html.vs-glass-fallback{--vs-glass-bg:rgba(24,29,38,.96);--vs-glass-dialog-bg:rgba(24,29,38,.97);--vs-glass-player-bg:rgba(14,17,22,.96)}',
+    'html.vs-glass-fallback[data-vs-theme="light"]{--vs-glass-bg:rgba(255,255,255,.96);--vs-glass-dialog-bg:rgba(255,255,255,.98);--vs-glass-player-bg:rgba(255,255,255,.96)}',
+    'html.vs-glass-on .screen:not(.player){background-image:radial-gradient(900px 620px at 86% 5%,rgba(90,169,255,.18),transparent 68%),radial-gradient(760px 580px at 8% 94%,rgba(124,92,255,.15),transparent 70%),radial-gradient(820px 360px at 50% -4%,rgba(82,160,225,.22),transparent 70%)!important}',
+    'html.vs-glass-on[data-vs-theme="light"] .screen:not(.player){background-image:radial-gradient(900px 620px at 86% 5%,rgba(31,111,229,.10),transparent 68%),radial-gradient(760px 580px at 8% 94%,rgba(124,92,255,.09),transparent 70%),radial-gradient(820px 360px at 50% -4%,rgba(31,111,229,.12),transparent 70%)!important}',
+    'html.vs-glass-on .nav,html.vs-glass-on .col-cats .srccat:not(.focus),html.vs-glass-on .col-cats .langcat:not(.focus),html.vs-glass-on .set-main .srow:not(.focus),html.vs-glass-on .vs-glass-card,html.vs-glass-on .vs-toast{background-color:var(--vs-glass-bg)!important;border-color:var(--vs-glass-border)!important;background-image:linear-gradient(135deg,var(--vs-glass-sheen),transparent 44%)!important;background-clip:padding-box!important;box-shadow:inset 0 1px 0 var(--vs-glass-highlight),0 14px 38px rgba(0,0,0,.20)!important}',
+    'html.vs-glass-on .dlg{background-color:var(--vs-glass-dialog-bg)!important;border-color:var(--vs-glass-border)!important;background-image:linear-gradient(135deg,var(--vs-glass-sheen),transparent 44%)!important;background-clip:padding-box!important;box-shadow:inset 0 1px 0 var(--vs-glass-highlight),0 20px 50px rgba(0,0,0,.26)!important}',
+    'html.vs-glass-on .dlg-bg{background:rgba(3,7,12,.34)!important}',
+    'html.vs-glass-on[data-vs-theme="light"] .dlg-bg{background:rgba(214,224,236,.32)!important}',
+    'html.vs-glass-on.vs-glass-blur .dlg-bg,html.vs-glass-on.vs-glass-blur .dlg{-webkit-backdrop-filter:blur(var(--vs-glass-blur)) saturate(var(--vs-glass-sat,1.08));backdrop-filter:blur(var(--vs-glass-blur)) saturate(var(--vs-glass-sat,1.08))}',
+    'html.vs-glass-on.vs-glass-blur .nav,html.vs-glass-on.vs-glass-blur .col-cats .srccat:not(.focus),html.vs-glass-on.vs-glass-blur .col-cats .langcat:not(.focus),html.vs-glass-on.vs-glass-blur .set-main .srow:not(.focus),html.vs-glass-on.vs-glass-blur .vs-glass-card,html.vs-glass-on.vs-glass-blur .vs-toast,html.vs-glass-on.vs-glass-blur .vs-glass-preview .vs-glass-sample{-webkit-backdrop-filter:blur(var(--vs-glass-blur)) saturate(var(--vs-glass-sat,1.08));backdrop-filter:blur(var(--vs-glass-blur)) saturate(var(--vs-glass-sat,1.08))}',
+    'html.vs-glass-on .nav,html.vs-glass-on .col-cats .srccat:not(.focus),html.vs-glass-on .col-cats .langcat:not(.focus),html.vs-glass-on .set-main .srow:not(.focus),html.vs-glass-on .dlg,html.vs-glass-on .vs-glass-card,html.vs-glass-on .vs-toast{transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease}',
+    'html.vs-glass-on .nav{border:1px solid var(--vs-glass-border)!important}',
+    'html.vs-glass-on .col-cats .srccat,html.vs-glass-on .col-cats .langcat{border-radius:20px!important;overflow:hidden}',
+    'html.vs-glass-on .set-main .srow{border-radius:20px!important;overflow:hidden}',
+    'html.vs-glass-on .dlg{border-radius:28px!important;overflow:hidden}',
+    'html.vs-glass-on .vs-glass-card{border-radius:24px!important;overflow:hidden}',
+    /* Live material preview: real CSS backdrop blur over colourful artwork */
+    '.vs-glass-preview{position:relative;height:230px;margin-top:18px;border-radius:24px;overflow:hidden;background:linear-gradient(135deg,#08162b,#1c0c2a 55%,#071015);isolation:isolate}',
+    '.vs-glass-preview .art-card{position:absolute;top:24px;height:182px;border-radius:18px;box-shadow:0 12px 30px rgba(0,0,0,.28)}',
+    '.vs-glass-preview .art-a{left:24px;width:250px;background:linear-gradient(135deg,#c21a4e,#6a143d)}',
+    '.vs-glass-preview .art-b{left:294px;width:250px;background:linear-gradient(135deg,#0b5b52,#123e2b)}',
+    '.vs-glass-preview .art-c{left:564px;right:24px;background:linear-gradient(135deg,#b44a12,#4d0c17)}',
+    '.vs-glass-preview .art-logo{position:absolute;left:44px;top:46px;width:142px;height:72px;border-radius:10px;background:rgba(255,255,255,.90)}',
+    '.vs-glass-preview .art-line{position:absolute;left:44px;height:9px;border-radius:5px;background:rgba(255,255,255,.45)}',
+    '.vs-glass-preview .vs-glass-sample{position:absolute;left:10%;right:10%;top:16%;bottom:16%;z-index:2;border-radius:28px;display:flex;flex-direction:column;justify-content:center;padding:20px 30px;overflow:hidden;background-color:var(--vs-glass-bg);border:1px solid var(--vs-glass-border);box-shadow:inset 0 1px 0 var(--vs-glass-highlight),0 18px 46px rgba(0,0,0,.30);transition:background-color .15s ease,border-color .15s ease}',
+    '.vs-glass-preview .vs-glass-sample::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:inherit;background:linear-gradient(135deg,var(--vs-glass-sheen),transparent 46%);pointer-events:none}',
+    '.vs-glass-preview .vs-sample-title{position:relative;z-index:1;font-size:24px;font-weight:700;letter-spacing:.08em;color:#fff}',
+    '.vs-glass-preview .vs-sample-meta{position:relative;z-index:1;font-size:15px;color:rgba(255,255,255,.78);margin-top:6px}',
+    'html[data-vs-glass="off"] .vs-glass-preview .vs-glass-sample{background:rgba(24,29,38,.96);border-color:rgba(255,255,255,.20);-webkit-backdrop-filter:none;backdrop-filter:none}',
+    'html[data-vs-glass="off"][data-vs-theme="light"] .vs-glass-preview .vs-glass-sample{background:rgba(255,255,255,.96);border-color:rgba(12,18,28,.20)}',
+    '.vs-glass-control{margin-top:18px}',
+    '.vs-glass-help{font-size:16px;line-height:1.35;color:var(--muted);margin-top:4px}',
+    'html.vs-glass-on .vs-toast{border-radius:18px!important}',
+    /* Liquid Glass appearance controls */
+    '.vs-glass-section{margin-top:30px;max-width:1180px}',
+    '.vs-glass-section h2{font-size:30px;font-weight:600;margin:0 0 6px}',
+    '.vs-glass-section .vs-glass-intro{font-size:19px;line-height:1.35;color:var(--muted);margin:0 0 14px}',
+    '.vs-glass-card{border:1px solid var(--hair);border-radius:20px;padding:24px 28px 22px;background:var(--surface)}',
+    '.vs-glass-toggle{display:flex;align-items:center;gap:24px;min-height:64px}',
+    '.vs-glass-toggle .l{flex:1;min-width:0}',
+    '.vs-glass-toggle .a1{font-size:24px;font-weight:600}',
+    '.vs-glass-toggle .a2{font-size:17px;color:var(--muted);margin-top:4px}',
+    '.vs-glass-state{font-size:20px;color:var(--muted);margin-right:8px;white-space:nowrap}',
+    '.vs-switch{position:relative;width:66px;height:38px;border-radius:19px;background:rgba(128,138,154,.34);border:1px solid var(--vs-glass-border);flex:none;transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease;cursor:pointer;outline:none}',
+    '.vs-switch:after{content:"";position:absolute;left:4px;top:4px;width:28px;height:28px;border-radius:14px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.28);transition:transform .18s cubic-bezier(.2,.8,.2,1)}',
+    '.vs-switch.on{background:var(--accent);border-color:var(--accent)}',
+    '.vs-switch.on:after{transform:translateX(28px)}',
+    '.vs-switch.focus{outline:3px solid var(--text);outline-offset:3px}',
+    '.vs-glass-blur-head{display:flex;align-items:baseline;gap:16px;margin-top:22px}',
+    '.vs-glass-blur-head .a1{font-size:21px;font-weight:600;flex:1}',
+    '.vs-glass-blur-value{font-size:20px;color:var(--accent);font-weight:600;min-width:70px;text-align:right}',
+    '.vs-range{display:block;width:100%;height:34px;margin:12px 0 0;accent-color:var(--accent);cursor:pointer;background:transparent}',
+    '.vs-range:disabled{opacity:.32;cursor:not-allowed}',
+    '.vs-glass-marks{display:flex;justify-content:space-between;font-size:16px;color:var(--dim);margin-top:-2px;padding:0 4px}',
+    '.vs-glass-note{font-size:16px;line-height:1.35;color:var(--muted);margin-top:14px;border-top:1px solid var(--hair);padding-top:12px}',
+    '.vs-glass-section.off .vs-glass-control,.vs-glass-section.off .vs-glass-note,.vs-glass-section.off .vs-glass-preview{opacity:.5}',
+    'html.vs-glass-on .vs-glass-card{border-radius:20px}',
+    /* Player glass panel: translucent only, never blur the video surface */
+    'html.vs-glass-on .screen.player .hud .ctl{background:var(--vs-glass-player-bg)!important;border:1px solid var(--vs-glass-player-border)!important;border-radius:22px;padding:14px 18px;width:max-content;max-width:1600px;box-shadow:inset 0 1px 0 var(--vs-glass-highlight),0 14px 34px rgba(0,0,0,.22);transition:background-color .18s ease,border-color .18s ease}',
+    'html.vs-glass-on[data-vs-theme="light"] .screen.player .hud .ctl .btn{background:rgba(12,18,28,.08)!important;color:#101318!important}',
+    'html.vs-glass-on[data-vs-theme="light"] .screen.player .hud .ctl .btn.focus{background:#101318!important;color:#fff!important}',
+    'html.vs-glass-on .screen.player .hud .ctl .btn{border:1px solid rgba(255,255,255,.08)}',
+    'html.vs-glass-on[data-vs-theme="light"] .screen.player .hud .ctl .btn{border-color:rgba(12,18,28,.10)}',
+    '@media (prefers-reduced-motion: reduce){html.vs-glass-on .nav,html.vs-glass-on .col-cats .srccat,html.vs-glass-on .col-cats .langcat,html.vs-glass-on .set-main .srow,html.vs-glass-on .dlg,html.vs-glass-on .vs-glass-card,html.vs-glass-on .vs-toast,html.vs-glass-on .screen.player .hud .ctl,.vs-switch,.vs-switch:after{transition:none!important}}',
+    /* Player HUD */
+    '.screen.player .hud{transition:opacity .3s ease}',
+    '.screen.player .hud.vs-show{display:block!important;opacity:1!important;pointer-events:none!important}',
+    '.screen.player .hud:not(.vs-show){display:block!important;opacity:0!important;pointer-events:none!important}',
+    '.screen.player .hud.vs-show .btn,.screen.player .hud.vs-show .vs-seek,.screen.player .hud.vs-show .vs-keys{pointer-events:auto!important}',
+    '.screen.player .hud .grad{pointer-events:none!important}',
+    '.screen.player .hud .ptime{display:none!important}',
+    '.screen.player .hud .pmeta .live{display:none!important}',
+    '.screen.player .hud .btn.vs-hudbtn{background:var(--fill)}',
+    '.screen.player .vs-seekwrap{display:flex;align-items:center;width:1500px;margin-top:14px;font:20px "Roboto Mono",Consolas,monospace;color:var(--text2);gap:14px}',
+    '.screen.player .vs-seek{position:relative;flex:1;height:22px;display:flex;align-items:center;cursor:pointer}',
+    '.screen.player .vs-seek .vs-track{position:relative;width:100%;height:6px;border-radius:3px;background:rgba(255,255,255,.24);overflow:hidden}',
+    '.screen.player .vs-seek .vs-fill{display:block;height:100%;width:0%;background:var(--accent);border-radius:3px}',
+    '.screen.player .vs-seek .vs-knob{position:absolute;left:0;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:7px;background:#fff;box-shadow:0 0 0 3px rgba(0,0,0,.25);pointer-events:none;opacity:0;transition:opacity .15s}',
+    '.screen.player .vs-seek:hover .vs-knob,.screen.player .vs-seek.vs-drag .vs-knob{opacity:1}',
+    '.screen.player .vs-live{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:6px;background:var(--live);color:#fff;font-size:16px;font-weight:700;letter-spacing:.04em}',
+    '.screen.player .vs-live-note{font-size:17px;color:var(--muted)}',
+    '.screen.player .vs-audio{display:flex;align-items:center;gap:12px;margin-left:auto;flex:none;pointer-events:none;font-size:18px;line-height:1}',
+    '.screen.player .hud.vs-show .vs-audio{pointer-events:auto!important}',
+    '.screen.player .vs-mutebtn{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.14);color:#fff;cursor:pointer;flex:none;transition:background-color .15s ease,transform .15s ease,border-color .15s ease,color .15s ease}',
+    '.screen.player .vs-mutebtn:hover{background:rgba(255,255,255,.24);transform:translateY(-1px)}',
+    '.screen.player .vs-mutebtn .ic{display:flex;pointer-events:none}',
+    '.screen.player .vs-audio.muted .vs-mutebtn{background:rgba(255,107,107,.24);border-color:rgba(255,107,107,.5);color:#ffd7d7}',
+    '.screen.player .vs-volbar{position:relative;width:176px;height:28px;display:flex;align-items:center;cursor:pointer;flex:none;touch-action:none}',
+    '.screen.player .vs-voltrack{position:relative;width:100%;height:6px;border-radius:3px;background:rgba(255,255,255,.24);overflow:hidden}',
+    '.screen.player .vs-volfill{display:block;height:100%;width:100%;background:var(--accent);border-radius:3px}',
+    '.screen.player .vs-volknob{position:absolute;left:100%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:7px;background:#fff;box-shadow:0 0 0 3px rgba(0,0,0,.25);pointer-events:none;opacity:.9;transition:transform .15s ease}',
+    '.screen.player .vs-volbar:hover .vs-volknob,.screen.player .vs-volbar.vs-drag .vs-volknob{transform:scale(1.15)}',
+    '.screen.player .vs-audio.muted .vs-volfill{background:rgba(255,255,255,.42)}',
+    '.screen.player .vs-volpct{width:56px;text-align:right;color:var(--text2);font-variant-numeric:tabular-nums;white-space:nowrap}',
+    '.screen.player .vs-audio.muted .vs-volpct{color:#ffb3b3}',
+    'html[data-vs-theme="light"] .screen.player .vs-mutebtn{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.22);color:#fff}',
+    'html.vs-glass-on .screen.player .vs-mutebtn{box-shadow:inset 0 1px 0 var(--vs-glass-highlight)}',
+    '.screen.player .vs-keys{position:absolute;right:96px;top:54px;width:520px;border-radius:22px;background:rgba(16,19,25,.96);border:1px solid rgba(255,255,255,.12);padding:28px 30px;z-index:5;color:#fff}',
+    '.screen.player .vs-keys h3{font-size:26px;font-weight:600;margin:0 0 16px}',
+    '.screen.player .vs-keys .krow{display:flex;align-items:center;justify-content:space-between;font-size:18px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.07)}',
+    '.screen.player .vs-keys .krow:last-child{border-bottom:0}',
+    '.screen.player .vs-keys kbd{font:15px "Roboto Mono",Consolas,monospace;background:rgba(255,255,255,.14);border-radius:6px;padding:3px 8px;margin-left:8px;color:#fff}',
+    /* Toast */
+    '.vs-toast{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);z-index:70;background:rgba(18,22,29,.96);color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:14px 24px;font-size:20px;font-weight:600;box-shadow:0 14px 40px rgba(0,0,0,.35);pointer-events:none;opacity:0;transition:opacity .18s}',
+    '.vs-toast.on{opacity:1}',
+    /* Free TV playlist: real editable field (click/caret, Ctrl+C/V) */
+    '.qbox{transition:border-color .15s ease,box-shadow .15s ease}',
+    '.qbox:hover{border-color:rgba(90,169,255,.95)}',
+    '.qbox:focus-within{border-color:var(--accent);box-shadow:0 0 0 4px rgba(90,169,255,.22),0 12px 28px rgba(0,0,0,.22)}',
+    '.vs-playlist-input{display:block;width:100%;height:76px;margin:0;padding:0;border:0;outline:0;background:transparent;color:var(--text);resize:none;overflow:hidden;font:26px/1.3 "Roboto Mono",Consolas,monospace;letter-spacing:0;word-break:break-all;white-space:pre-wrap;caret-color:var(--accent);cursor:text;box-sizing:border-box}',
+    '.vs-playlist-input::selection{background:rgba(90,169,255,.38)}',
+    '.vs-playlist-input::placeholder{color:var(--dim);opacity:1}',
+    '.vs-field-hint{font-size:15px;line-height:1.3;color:var(--dim);margin-top:7px;letter-spacing:.01em}',
+    /* StreamBox source manager + edit forms */
+    '.vs-srcmgr{width:840px!important;max-height:960px!important;padding:34px 38px 28px!important;display:flex!important;flex-direction:column;overflow:hidden}',
+    '.vs-srcmgr h3{font-size:32px!important}',
+    '.vs-srcmgr .lead{font-size:19px!important;margin:6px 0 14px!important;line-height:1.3}',
+    '.vs-src-list{display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;max-height:620px;padding:4px 6px 6px 2px;scrollbar-width:thin;scrollbar-color:rgba(128,138,154,.45) transparent}',
+    '.vs-srcrow{display:flex;align-items:center;gap:8px;min-height:68px;padding:6px 8px 6px 8px;border-radius:16px;background:var(--surface2);color:var(--text);flex:none;cursor:default;transform-origin:left center}',
+    '.vs-src-main{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:54px;padding:6px 10px;border-radius:12px;cursor:pointer;outline:none;box-sizing:border-box}',
+    '.vs-src-main:hover:not(.focus){background:rgba(128,138,154,.14)}',
+    '.vs-srcrow:hover:not(.row-focus){box-shadow:0 10px 24px rgba(0,0,0,.22)}',
+    '.vs-srcrow.focus,.vs-srcrow.row-focus{background:var(--text);color:var(--ink);transform:none;box-shadow:0 12px 30px rgba(0,0,0,.28)}',
+    '.vs-srcrow .vs-src-box{width:26px;height:26px;border-radius:8px;border:2px solid var(--dim);display:flex;align-items:center;justify-content:center;margin-right:4px;flex:none;color:#fff}',
+    '.vs-srcrow.on .vs-src-box{background:var(--accent);border-color:var(--accent);color:#fff}',
+    '.vs-srcrow.focus .vs-src-box,.vs-srcrow.row-focus .vs-src-box{border-color:var(--ink)}',
+    '.vs-srcrow.on.focus .vs-src-box,.vs-srcrow.on.row-focus .vs-src-box{background:var(--accent);border-color:var(--accent);color:#fff}',
+    '.vs-srcrow .vs-src-info{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}',
+    '.vs-srcrow .vs-src-name{font-size:21px;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-srcrow .vs-src-sub{font-size:14px;line-height:1.25;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-srcrow.focus .vs-src-sub,.vs-srcrow.row-focus .vs-src-sub{color:var(--ink2)}',
+    '.vs-src-act{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 12px;border-radius:12px;background:rgba(128,138,154,.18);color:var(--text);font-size:16px;font-weight:600;flex:none;cursor:pointer;white-space:nowrap}',
+    '.vs-src-act .ic{display:inline-flex;align-items:center;justify-content:center}',
+    '.vs-src-act:hover:not(.focus){background:rgba(128,138,154,.30)}',
+    '.vs-src-act.focus{background:var(--accent);color:#fff}',
+    '.vs-src-act.danger{color:#ff8f8f}',
+    'html[data-vs-theme="light"] .vs-srcrow:not(.focus) .vs-src-act.danger{color:#b4232c}',
+    '.vs-srcrow.focus .vs-src-act,.vs-srcrow.row-focus .vs-src-act{background:rgba(128,138,154,.28);color:var(--ink)}',
+    '.vs-srcrow.focus .vs-src-act.danger,.vs-srcrow.row-focus .vs-src-act.danger{color:#b4232c}',
+    'html[data-vs-theme="light"] .vs-srcrow.focus .vs-src-act.danger,html[data-vs-theme="light"] .vs-srcrow.row-focus .vs-src-act.danger{color:#ffb3b3}',
+    '.vs-srcrow.focus .vs-src-act.focus,.vs-srcrow.row-focus .vs-src-act.focus{background:var(--accent);color:#fff}',
+    '.vs-src-act.confirm{background:#c62828!important;color:#fff!important}',
+    '.vs-src-empty{padding:20px;border:1px dashed var(--hair);border-radius:14px;color:var(--muted);font-size:18px;text-align:center}',
+    '.vs-src-foot{display:flex;align-items:center;gap:12px;margin-top:18px;flex:none}',
+    '.vs-src-foot .vs-src-spacer{flex:1}',
+    '.vs-src-foot .btn{flex:none;height:58px;padding:0 26px;font-size:21px;border-radius:14px}',
+    '.vs-src-foot .btn.vs-addbtn{background:var(--fill)}',
+    '.vs-srcedit{width:760px!important;padding:36px 42px 32px!important}',
+    '.vs-srcedit h3{font-size:32px;font-weight:600;margin:0}',
+    '.vs-srcedit .lead{font-size:19px;line-height:1.35;color:var(--muted);margin:8px 0 18px}',
+    '.vs-field{display:block;margin-bottom:16px}',
+    '.vs-field .vs-flabel{display:block;font-size:16px;font-weight:600;color:var(--text2);letter-spacing:.03em;margin-bottom:7px;text-transform:uppercase}',
+    '.vs-text-input{display:block;width:100%;height:62px;padding:0 20px;border-radius:14px;border:2px solid var(--hair);background:var(--surface2);color:var(--text);font-family:inherit;font-size:22px;font-weight:500;outline:0;box-sizing:border-box;transition:border-color .15s ease,box-shadow .15s ease,background-color .15s ease;cursor:text}',
+    '.vs-text-input:hover{border-color:rgba(128,138,154,.6)}',
+    '.vs-text-input:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(90,169,255,.22);background:var(--surface)}',
+    '.vs-text-input.mono{font-family:"Roboto Mono",Consolas,monospace;font-size:20px;letter-spacing:0}',
+    '.vs-text-input::placeholder{color:var(--dim);opacity:1}',
+    '.vs-srcedit .vs-msg{min-height:28px;font-size:17px;line-height:1.3;color:var(--amber);margin:2px 0 8px}',
+    '.vs-srcedit .vs-msg.err{color:#ff7a7a}',
+    'html[data-vs-theme="light"] .vs-srcedit .vs-msg.err{color:#b4232c}',
+    '.vs-srcedit .vs-actions{display:flex;justify-content:flex-end;gap:14px;margin-top:6px}',
+    '.vs-srcedit .vs-actions .btn{height:58px;padding:0 28px;font-size:21px;border-radius:14px}',
+    /* TV remote / Magic Remote (only on webOS & Tizen builds) */
+    'html.vs-tv .vs-fullbtn{display:none!important}',
+    '.vs-range{outline:none}',
+    'html.vs-tv .vs-range.focus{outline:3px solid var(--accent);outline-offset:5px;border-radius:8px;box-shadow:0 0 0 6px rgba(90,169,255,.16)}',
+    'html.vs-tv .screen.player .vs-mutebtn,html.vs-tv .screen.player .vs-volbar{outline:none}',
+    'html.vs-tv .screen.player .vs-mutebtn.focus,html.vs-tv .screen.player .vs-volbar.focus{box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(124,92,255,.9)}',
+    'html.vs-tv .vs-audio.focus .vs-volpct{color:#fff}',
+    'html.vs-tv .vs-glass-card .vs-switch{outline:none}',
+    'html.vs-tv .vs-glass-toggle.focus{outline:3px solid var(--accent);outline-offset:6px;border-radius:16px;box-shadow:0 0 0 8px rgba(90,169,255,.14)}',
+    'html.vs-tv .vs-switch.focus{outline:3px solid var(--text);outline-offset:4px}',
+    'html.vs-tv .vs-srcrow:focus,html.vs-tv .vs-opts:focus{outline:none}',
+    'html.vs-tv .vs-va-back.focus,html.vs-tv .vs-viewall.focus{outline:none}',
+    /* TV on-screen keyboard for StreamBox source editing */
+    '.vs-srcedit.tv{width:980px!important;max-height:1020px!important;overflow-y:auto!important;padding:26px 40px 24px!important}',
+    '.vs-srcedit.tv .lead{margin:6px 0 12px}',
+    '.vs-srcedit.tv .vs-field{margin-bottom:10px}',
+    '.vs-srcedit.tv .vs-msg{min-height:24px;margin:2px 0 4px}',
+    '.vs-tvfield{display:flex;align-items:center;min-height:58px;padding:10px 18px;border-radius:14px;border:2px solid var(--hair);background:var(--surface2);color:var(--text);font-size:21px;font-weight:500;line-height:1.25;word-break:break-all;cursor:pointer;box-sizing:border-box}',
+    '.vs-tvfield.mono{font-family:"Roboto Mono",Consolas,monospace;font-size:18px}',
+    '.vs-tvfield:hover{border-color:rgba(128,138,154,.6)}',
+    '.vs-tvfield.focus{outline:3px solid var(--text);outline-offset:3px}',
+    '.vs-tvfield.active{border-color:var(--accent);box-shadow:0 0 0 4px rgba(90,169,255,.22);background:var(--surface)}',
+    '.vs-tvfield .ph{color:var(--dim);font-weight:400}',
+    '.vs-tvkb{margin:4px 0 6px;padding:12px;border-radius:18px;background:var(--surface2);border:1px solid var(--hair)}',
+    '.vs-tvkb-row{display:flex;gap:8px;justify-content:center;margin-bottom:8px}',
+    '.vs-tvkb-row:last-child{margin-bottom:0}',
+    '.vs-tvkb-key{min-width:48px;height:50px;padding:0 12px;border-radius:12px;background:var(--surface);color:var(--text);display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:650;flex:none;cursor:pointer}',
+    '.vs-tvkb-key.wide{min-width:132px}',
+    '.vs-tvkb-key:hover:not(.focus){background:var(--fill);transform:translateY(-2px)}',
+    '.vs-tvkb-key.focus{background:var(--text);color:var(--ink);transform:none;box-shadow:0 8px 20px rgba(0,0,0,.3)}',
+  ].join('\n')
+
+  const style = document.createElement('style')
+  style.textContent = appearanceCss
+  document.head.appendChild(style)
+  applyAppearance()
+
+  /* ------------------------------------------------------------------ *
+   *  Source proxy + letterbox fit
+   * ------------------------------------------------------------------ */
+  const realFetch = window.fetch.bind(window)
+  const headerMap = (init) => {
+    const out = {}
+    if (!init || !init.headers) return out
+    if (typeof Headers !== 'undefined' && init.headers instanceof Headers) init.headers.forEach((v, k) => { out[k] = v })
+    else if (Array.isArray(init.headers)) init.headers.forEach(([k, v]) => { out[k] = v })
+    else Object.keys(init.headers).forEach((k) => { out[k] = init.headers[k] })
+    return out
+  }
+  window.fetch = async function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || ''
+    const headers = headerMap(init)
+    const srcRequest = /^anitv$/i.test(headers['User-Agent'] || headers['user-agent'] || '') || !!(headers['X-AniTV-App-Key'] || headers['x-anitv-app-key'])
+    if (srcRequest && window.vistaarDesktop && window.vistaarDesktop.proxyFetch) {
+      const r = await window.vistaarDesktop.proxyFetch(url, headers)
+      if (!r || !r.ok) throw new Error((r && r.error) || 'source request failed')
+      return new Response(r.text, { status: r.status || 200, headers: { 'Content-Type': r.contentType || 'text/plain; charset=utf-8' } })
+    }
+    return realFetch(input, init)
+  }
+
+  function fit() {
+    const app = document.getElementById('app')
+    if (!app) return
+    const k = Math.min(window.innerWidth / 1920, window.innerHeight / 1080)
+    const x = Math.max(0, Math.round((window.innerWidth - 1920 * k) / 2))
+    const y = Math.max(0, Math.round((window.innerHeight - 1080 * k) / 2))
+    app.style.transformOrigin = '0 0'
+    app.style.transform = k === 1 ? '' : `translate(${x}px,${y}px) scale(${k})`
+  }
+  window.addEventListener('resize', fit)
+  window.addEventListener('DOMContentLoaded', fit)
+  fit(); setTimeout(fit, 0); setTimeout(fit, 500)
+
+  /* ------------------------------------------------------------------ *
+   *  Pointer focus: hover must not act like a joystick
+   * ------------------------------------------------------------------ */
+  let allowHover = false
+  const focusForPointer = (el) => {
+    if (!el) return
+    allowHover = true
+    try { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true })) } finally { allowHover = false }
+  }
+  document.addEventListener('mouseover', (event) => {
+    if (!allowHover) event.stopImmediatePropagation()
+  }, true)
+  document.addEventListener('mousedown', (event) => {
+    const el = event.target && event.target.closest ? event.target.closest('[data-f]') : null
+    if (el) focusForPointer(el)
+  }, true)
+  document.addEventListener('dblclick', (event) => {
+    if (!isPlayer()) return
+    if (event.target && event.target.closest && event.target.closest('[data-f],.vs-seek,.vs-keys,.vs-audio')) return
+    toggleFullscreen()
+  }, true)
+
+  /* ------------------------------------------------------------------ *
+   *  Text fields: native editing (typing, caret, selection, Ctrl+C/V)
+   * ------------------------------------------------------------------ */
+  function isEditableTarget(node) {
+    return !!(node && node.closest && node.closest('input,textarea,select,[contenteditable="true"]'))
+  }
+  function ensurePlaylistField() {
+    const input = $('.vs-playlist-input')
+    if (!input || input.__vsBound) return
+    input.__vsBound = true
+    const screen = input.closest('.screen')
+    input.__vsEnter = () => {
+      const go = screen && screen.querySelector('.bigbtn.go')
+      if (go) go.click()
+    }
+    input.__vsEscape = () => {
+      input.blur()
+      const firstKey = screen && screen.querySelector('.kb .key')
+      if (firstKey) focusForPointer(firstKey)
+    }
+    const box = input.closest('.qbox')
+    if (box) {
+      box.addEventListener('mousedown', (event) => {
+        if (event.target === box) { event.preventDefault(); input.focus() }
+      })
+    }
+    // TV remote users edit through the built-in on-screen keyboard (or a
+    // connected keyboard); never steal D-pad focus into the textarea.
+    if (isTV) return
+    // On desktop the playlist field opens ready for typing and Ctrl+C / Ctrl+V.
+    // Only take focus when the TV focus is still on its default first key.
+    setTimeout(() => {
+      if (input.__vsAutoDone || !document.body.contains(input)) return
+      const active = document.activeElement
+      if (active && active !== document.body && active !== input) { input.__vsAutoDone = true; return }
+      if (isEditableTarget(active)) { input.__vsAutoDone = true; return }
+      let ki = null
+      try { ki = window.__v && window.__v.focused ? window.__v.focused() : null } catch { /* ignore */ }
+      const firstKey = screen && screen.querySelector('.kb .key')
+      if (ki && ki !== firstKey) return
+      if (document.querySelector('.dlg-bg')) return
+      input.__vsAutoDone = true
+      try { if (window.__v && window.__v.focus) window.__v.focus(null) } catch { /* ignore */ }
+      // Select the current link so typing or Ctrl+V replaces it immediately;
+      // clicking inside the field then places the caret for edits.
+      try { input.focus({ preventScroll: true }); input.select() } catch { try { input.focus(); input.select() } catch { /* ignore */ } }
+    }, 80)
+  }
+  let swallowEnterKeyupUntil = 0
+  const isBackEvent = (event) => event.key === 'Escape' || event.keyCode === 27 || event.keyCode === 461 || event.keyCode === 10009 || event.key === 'GoBack' || event.key === 'BrowserBack'
+  window.addEventListener('keydown', (event) => {
+    // The TV update popup owns the remote while it is open.
+    if (document.getElementById('lucifer-tv-update')) return
+    if (isTV) {
+      // TV on-screen keyboard dialog also accepts a connected USB/Bluetooth keyboard.
+      if (srcEditUi && srcEditUi.tv) {
+        const tk = srcEditUi.tv
+        if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+          const key = event.key || ''
+          const code = event.keyCode || 0
+          if (key === 'Backspace' || code === 8 || key === 'Delete' || code === 46) {
+            event.preventDefault(); event.stopImmediatePropagation(); tk.backspace(); return
+          }
+          if (key && key.length === 1) {
+            event.preventDefault(); event.stopImmediatePropagation(); tk.appendChar(key); return
+          }
+        }
+      }
+      // D-pad Left/Right adjust the focused appearance slider; Up/Down keep
+      // normal spatial navigation so every control stays reachable.
+      const slider = document.querySelector('.vs-appearance-screen .vs-range.focus')
+      if (slider && !slider.disabled && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const k = event.key || ''
+        const code = event.keyCode || 0
+        const step = event.shiftKey ? 10 : 5
+        let next = null
+        if (k === 'ArrowLeft' || code === 37) next = Number(slider.value) - step
+        else if (k === 'ArrowRight' || code === 39) next = Number(slider.value) + step
+        else if (k === 'Home') next = 0
+        else if (k === 'End') next = Number(slider.max)
+        if (next !== null) {
+          event.preventDefault(); event.stopImmediatePropagation()
+          slider.value = String(Math.max(Number(slider.min), Math.min(Number(slider.max), next)))
+          slider.dispatchEvent(new Event('input', { bubbles: true }))
+          return
+        }
+      }
+    }
+    const t = event.target
+    if (isEditableTarget(t)) {
+      if (isBackEvent(event)) {
+        event.preventDefault(); event.stopImmediatePropagation()
+        if (typeof t.__vsEscape === 'function') t.__vsEscape()
+        else if (t.blur) t.blur()
+        return
+      }
+      if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.isComposing) {
+        if (typeof t.__vsEnter === 'function') {
+          event.preventDefault(); event.stopImmediatePropagation()
+          // Saving from an input moves focus to a button; the matching keyup
+          // must not reach the TV app, or it would "click" that button again.
+          swallowEnterKeyupUntil = Date.now() + 700
+          t.__vsEnter()
+        }
+        return
+      }
+      // Keep the browser's native editing (letters, digits, Backspace, Delete,
+      // arrows, Home/End, Ctrl+A/C/V/X/Z) out of the TV remote-control handler.
+      event.stopPropagation()
+      return
+    }
+    // Playlist screen fallback: after clicking an on-screen key the text caret
+    // is no longer focused. Ctrl+A/C/V/X then still act on the playlist field
+    // (through Electron's editing commands) instead of typing "a/c/v/x".
+    const plInput = $('.vs-playlist-input')
+    if (plInput && !srcEditUi && !srcUi && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+      const hot = String(event.key || '').toLowerCase()
+      if (hot === 'a' || hot === 'c' || hot === 'v' || hot === 'x') {
+        event.preventDefault(); event.stopImmediatePropagation()
+        try { if (window.__v && window.__v.focus) window.__v.focus(null) } catch { /* ignore */ }
+        try { plInput.focus({ preventScroll: true }) } catch { try { plInput.focus() } catch { /* ignore */ } }
+        if (hot === 'a') {
+          plInput.select()
+        } else {
+          if (hot !== 'v' && plInput.selectionStart === plInput.selectionEnd) plInput.select()
+          const api = window.vistaarDesktop
+          try {
+            if (hot === 'v' && api && api.paste) api.paste()
+            else if (hot === 'c' && api && api.copy) api.copy()
+            else if (hot === 'x' && api && api.cut) api.cut()
+          } catch { /* native fallback handles focused editing */ }
+        }
+        return
+      }
+    }
+    if (event.key === 'Escape' || event.keyCode === 27 || event.keyCode === 461 || event.keyCode === 10009) {
+      if (srcEditUi) { event.preventDefault(); event.stopImmediatePropagation(); closeSourceEdit(true); return }
+      if (srcUi) { event.preventDefault(); event.stopImmediatePropagation(); closeSourceManager(); return }
+    }
+  }, true)
+  window.addEventListener('keyup', (event) => {
+    const enter = event.key === 'Enter' || event.keyCode === 13
+    if (enter && Date.now() < swallowEnterKeyupUntil) {
+      swallowEnterKeyupUntil = 0
+      event.stopImmediatePropagation()
+      return
+    }
+    if (isEditableTarget(event.target)) event.stopPropagation()
+  }, true)
+  window.addEventListener('keypress', (event) => {
+    if (isEditableTarget(event.target)) { event.stopPropagation(); return }
+    if ((event.key === 'Enter' || event.keyCode === 13) && Date.now() < swallowEnterKeyupUntil) event.stopImmediatePropagation()
+  }, true)
+
+  /* ------------------------------------------------------------------ *
+   *  Keyboard mapping + helpers
+   * ------------------------------------------------------------------ */
+  const KEY = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: 27 }
+  function pressKey(keyCode) {
+    const down = new KeyboardEvent('keydown', { bubbles: true, cancelable: true })
+    Object.defineProperty(down, 'keyCode', { value: keyCode })
+    Object.defineProperty(down, 'which', { value: keyCode })
+    document.dispatchEvent(down)
+    const up = new KeyboardEvent('keyup', { bubbles: true, cancelable: true })
+    Object.defineProperty(up, 'keyCode', { value: keyCode })
+    Object.defineProperty(up, 'which', { value: keyCode })
+    document.dispatchEvent(up)
+  }
+  function stop(event) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+  function fmtTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '0:00'
+    sec = Math.floor(sec)
+    const h = Math.floor(sec / 3600)
+    const m = Math.floor((sec % 3600) / 60)
+    const s = sec % 60
+    return h ? h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') : m + ':' + String(s).padStart(2, '0')
+  }
+  function toast(message) {
+    const host = $('.screen') || document.getElementById('app')
+    if (!host) return
+    let node = host.querySelector('.vs-toast')
+    if (!node) {
+      node = document.createElement('div')
+      node.className = 'vs-toast'
+      host.appendChild(node)
+    }
+    node.textContent = message
+    node.classList.add('on')
+    clearTimeout(node.__vsTimer)
+    node.__vsTimer = setTimeout(() => node.classList.remove('on'), 2400)
+  }
+
+  function svgIcon(path, size) {
+    return '<span class="ic" style="width:' + size + 'px;height:' + size + 'px"><svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="currentColor"><path d="' + path + '"></path></svg></span>'
+  }
+  const ICON = {
+    play: 'M8 5v14l11-7z',    star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+    starO: 'M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z',
+    full: 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z',
+    exitFull: 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z',
+    mute: 'M16.5 12A4.5 4.5 0 0 0 14 7.97v8.05A4.47 4.47 0 0 0 16.5 12zM19 12a7 7 0 0 1-3 5.74v2.1A9 9 0 0 0 21 12a9 9 0 0 0-5-8.03v2.1A7 7 0 0 1 19 12zM3 9v6h4l5 5V4L7 9H3z',
+    volume: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.47 4.47 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z',
+    volumeOff: 'M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z',
+    volumeLow: 'M5 9v6h4l5 5V4L9 9H5zm11.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z',
+    help: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26A1.96 1.96 0 0 0 14 9a2 2 0 0 0-4 0H8a4 4 0 1 1 8 0c0 .88-.36 1.68-.93 2.25z',
+    back: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
+    right: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
+    palette: 'M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.46-.17-.88-.47-1.2-.3-.3-.53-.73-.53-1.2 0-1.1.9-2 2-2h2.5A4 4 0 0 0 22 11.5C22 6.25 17.5 2 12 2zm-5.5 10A1.5 1.5 0 1 1 8 10.5 1.5 1.5 0 0 1 6.5 12zm3-4A1.5 1.5 0 1 1 11 6.5 1.5 1.5 0 0 1 9.5 8zm5 0A1.5 1.5 0 1 1 16 6.5 1.5 1.5 0 0 1 14.5 8zm3 4A1.5 1.5 0 1 1 19 10.5 1.5 1.5 0 0 1 17.5 12z',
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  LUCIFER branding (desktop-only)
+   * ------------------------------------------------------------------ */
+  const ASTRAX_MARK_DATA = 'data:image/png;base64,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'
+  const LUCIFER_MARK = '<img src="' + ASTRAX_MARK_DATA + '" alt="Lucifer AstraX" draggable="false">'
+  const BRAND_NAME = 'LUCIFER ASTRAX'
+  const BRAND_SUB = 'OPEN SOURCE IPTV'
+
+  function installBrandMark(el) {
+    if (!el) return
+    el.classList.add('vs-brand-mark')
+    if (el.dataset.vsBrand !== 'lucifer') {
+      el.innerHTML = LUCIFER_MARK
+      el.dataset.vsBrand = 'lucifer'
+    }
+  }
+
+  function rebrandNode(node) {
+    if (!node) return
+    installBrandMark(node.querySelector('.ic'))
+    Array.from(node.childNodes).forEach((n) => {
+      if (n.nodeType === 3 && /Vistaar/.test(n.nodeValue)) n.nodeValue = BRAND_NAME
+    })
+    if (!node.querySelector('.vs-brand-sub')) {
+      const sub = document.createElement('span')
+      sub.className = 'vs-brand-sub'
+      sub.textContent = BRAND_SUB
+      node.appendChild(sub)
+    }
+  }
+
+  let lastBrandCheck = 0
+  function rebrand() {
+    if (!document.body) return
+    const now = Date.now()
+    if (now - lastBrandCheck < 400) return
+    lastBrandCheck = now
+    if (document.title !== 'LUCIFER ASTRAX') document.title = 'LUCIFER ASTRAX'
+    $$('.brand,.lbrand').forEach(rebrandNode)
+    const smark = $('.smark')
+    if (smark) {
+      installBrandMark(smark)
+      smark.classList.add('vs-splash-mark')
+    }
+    const sname = $('.sname')
+    if (sname && sname.textContent.trim() === 'Vistaar') sname.textContent = BRAND_NAME
+    if (!document.body.textContent.includes('Vistaar')) return
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const parent = node.parentElement
+        if (!parent || parent.closest('script,style,textarea,input,select,option,.brand,.lbrand,.sname')) return NodeFilter.FILTER_REJECT
+        return node.nodeValue.includes('Vistaar') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
+      },
+    })
+    const nodes = []
+    while (walker.nextNode()) nodes.push(walker.currentNode)
+    nodes.forEach((node) => { node.nodeValue = node.nodeValue.replace(/Vistaar/g, BRAND_NAME) })
+  }
+
+  /* Brand the first splash before it can paint. The original compiled TV
+     frontend inserts a "V" mark; hiding the mark/name until this observer has
+     replaced it prevents any Vistaar flash at app launch. */
+  function brandSplashNow() {
+    if (splashBranded || !document.body) return
+    const smark = document.querySelector('.smark')
+    const sname = document.querySelector('.sname')
+    if (!smark || !sname) return
+    splashBranded = true
+    try { if (splashObserver) splashObserver.disconnect() } catch { /* ignore */ }
+    installBrandMark(smark)
+    smark.classList.add('vs-splash-mark')
+    if (sname.textContent !== BRAND_NAME) sname.textContent = BRAND_NAME
+    let sub = sname.parentElement && sname.parentElement.querySelector('.vs-splash-sub')
+    if (!sub) {
+      sub = document.createElement('div')
+      sub.className = 'vs-splash-sub'
+      sub.textContent = BRAND_SUB
+      sname.insertAdjacentElement('afterend', sub)
+    } else if (sub.textContent !== BRAND_SUB) {
+      sub.textContent = BRAND_SUB
+    }
+    document.documentElement.classList.add('vs-brand-ready')
+  }
+  let splashBranded = false
+  let splashObserver = null
+  try {
+    splashObserver = new MutationObserver(brandSplashNow)
+    splashObserver.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    })
+  } catch { /* observer unsupported */ }
+  document.addEventListener('DOMContentLoaded', brandSplashNow)
+  brandSplashNow()
+
+  /* ------------------------------------------------------------------ *
+   *  Screen-aware wheel routing
+   * ------------------------------------------------------------------ */
+  function scrollableAncestor(node) {
+    for (let n = node; n && n !== document.body; n = n.parentElement) {
+      const cs = getComputedStyle(n)
+      if (/(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 2) return n
+    }
+    return null
+  }
+  function isTyping(node) {
+    return !!(node && node.closest && node.closest('input,textarea,select,[contenteditable="true"]'))
+  }
+  let vAcc = 0, hAcc = 0, lastWheel = 0
+  document.addEventListener('wheel', (event) => {
+    if (event.ctrlKey || isTyping(event.target)) return
+    const target = event.target
+    if (!target || !target.closest) return
+    if (isPlayer()) { showPlayerHud(); return }
+    const native = scrollableAncestor(target)
+    if (native) return
+
+    const dx = event.deltaX * (event.deltaMode === 1 ? 16 : 1)
+    const dy = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
+    const strip = target.closest('.strip')
+    const horizontal = strip && (event.shiftKey || Math.abs(dx) > Math.abs(dy))
+    const now = Date.now()
+    if (now - lastWheel > 220) { vAcc = 0; hAcc = 0 }
+    lastWheel = now
+
+    if (horizontal) {
+      hAcc += dx || dy
+      event.preventDefault()
+      if (Math.abs(hAcc) < 34) return
+      const dir = hAcc > 0 ? KEY.right : KEY.left
+      hAcc = 0
+      if (!strip.querySelector('.card.focus')) {
+        const card = target.closest('.card') || strip.querySelector('.card')
+        if (card) focusForPointer(card)
+      }
+      pressKey(dir)
+      return
+    }
+
+    if (target.closest('.strip') && Math.abs(dy) >= Math.abs(dx)) {
+      // Vertical wheel over a horizontal row keeps scrolling Home sections.
+      if (!isHome()) return
+    }
+
+    const inList = target.closest('.list,.cats,.fbox,.grid,.ggrid,.hscroll,.homebg,.hero,.sec')
+    const inDialog = target.closest('.dlg-bg')
+    if (!inList && !inDialog) return
+    vAcc += dy
+    event.preventDefault()
+    if (Math.abs(vAcc) < 34) return
+    const dir = vAcc > 0 ? KEY.down : KEY.up
+    vAcc = 0
+    const scope = target.closest('.cats,.list,.fbox,.grid,.ggrid,.vs-opts')
+    const focused = document.querySelector('.focus')
+    if (scope && (!focused || !scope.contains(focused))) {
+      const first = target.closest('[data-f]') || scope.querySelector('[data-f]')
+      if (first) focusForPointer(first)
+    } else if (!focused || (!inList && inDialog)) {
+      const first = target.closest('[data-f]') || (inDialog ? inDialog.querySelector('[data-f]') : null)
+      if (first) focusForPointer(first)
+    }
+    pressKey(dir)
+  }, { passive: false, capture: true })
+
+  /* ------------------------------------------------------------------ *
+   *  Settings source row (existing desktop feature) + Appearance entry
+   * ------------------------------------------------------------------ */
+  const settingsScroll = Object.create(null)
+  document.addEventListener('scroll', (event) => {
+    const t = event.target
+    if (!t || !t.classList || !t.classList.contains('set-main')) return
+    const key = (t.querySelector('h1') || {}).textContent || ''
+    if (key) settingsScroll[key] = t.scrollTop
+  }, true)
+
+  // Cloned settings rows may come from an anchor without a value cell (for
+  // example "Refresh channels"); create one so summary/version values show.
+  function ensureRowValue(row, mono) {
+    let value = row.querySelector('.v')
+    if (!value) {
+      value = document.createElement('div')
+      value.className = 'v s' + (mono ? ' mono' : '')
+      const chev = row.querySelector('.chev')
+      if (chev && chev.parentNode === row) row.insertBefore(value, chev)
+      else row.appendChild(value)
+    }
+    return value
+  }
+
+  function ensureSourceRow() {
+    const main = $('.set-main')
+    if (!main) return
+    if ($('.screen.vs-appearance-screen')) return
+    const api = window.__vistaarSourceApi
+    if (!api) return
+    let row = main.querySelector('[data-vistaar-sources]')
+    if (!row) {
+      const rows = Array.from(main.querySelectorAll('.srow'))
+      const anchor = rows.find((r) => /Free TV.*StreamBox/i.test(r.textContent || '')) || rows[0]
+      if (!anchor) return
+      row = anchor.cloneNode(true)
+      row.setAttribute('data-vistaar-sources', '1')
+      row.setAttribute('data-f', '')
+      row.classList.remove('focus')
+      const label = row.querySelector('.lb')
+      const desc = row.querySelector('.ds')
+      const value = ensureRowValue(row, false)
+      if (label) label.textContent = 'StreamBox sources'
+      if (desc) desc.textContent = 'Choose one or more active StreamBox sources'
+      value.textContent = api.label()
+      row.addEventListener('click', () => api.open(() => { value.textContent = api.label() }))
+      anchor.parentNode.insertBefore(row, anchor.nextSibling)
+    } else {
+      const value = ensureRowValue(row, false)
+      if (value.textContent !== api.label()) value.textContent = api.label()
+    }
+  }
+
+  function appearanceSummary() {
+    const f = FAMILIES[prefs.family] || FAMILIES['sf-pro']
+    return f.label + ' \u00b7 ' + prefs.size + '% \u00b7 ' + (prefs.theme === 'light' ? 'Light' : 'Dark') +
+      ' \u00b7 Glass ' + (prefs.glass ? 'On ' + prefs.glassIntensity + '/' + prefs.glassLiquid + '/' + prefs.glassBlur : 'Off')
+  }
+
+  function ensureSettingsExtras() {
+    if ($('.screen.vs-appearance-screen')) return
+    const nav = $('.set-nav')
+    if (nav && !nav.querySelector('[data-vs-appearance-nav]')) {
+      const library = Array.from(nav.querySelectorAll('.sitem')).find((x) => /^Library\b/.test(x.textContent.trim()))
+      if (library) {
+        const item = library.cloneNode(true)
+        item.setAttribute('data-vs-appearance-nav', '1')
+        item.setAttribute('data-f', '')
+        item.classList.remove('on')
+        const labelNode = item.lastChild
+        if (labelNode && labelNode.nodeType === 3) labelNode.textContent = 'Appearance'
+        else {
+          Array.from(item.childNodes).forEach((n) => { if (n.nodeType === 3 && n.textContent.trim() === 'Library') n.textContent = 'Appearance' })
+        }
+        item.addEventListener('click', () => { if (window.__v && window.__v.App) window.__v.App.go('vsappearance') })
+        library.parentNode.insertBefore(item, library.nextSibling)
+      }
+    }
+    const main = $('.set-main')
+    if (!main) return
+    const title = (main.querySelector('h1') || {}).textContent || ''
+    if (title && typeof settingsScroll[title] === 'number' && Math.abs(main.scrollTop - settingsScroll[title]) > 2) {
+      main.scrollTop = settingsScroll[title]
+    }
+    if (title !== 'Library') return
+    const rowsHost = main.lastElementChild
+    if (!rowsHost) return
+    const anchor = rowsHost.querySelector('.srow')
+    if (!anchor) return
+    let appearanceRow = rowsHost.querySelector('[data-vs-appearance-row]')
+    if (appearanceRow) {
+      const v = ensureRowValue(appearanceRow, false)
+      v.textContent = appearanceSummary(); v.style.display = ''
+    } else {
+      appearanceRow = anchor.cloneNode(true)
+      appearanceRow.setAttribute('data-vs-appearance-row', '1')
+      appearanceRow.setAttribute('data-f', '')
+      appearanceRow.classList.remove('focus')
+      const label = appearanceRow.querySelector('.lb')
+      const desc = appearanceRow.querySelector('.ds')
+      const value = ensureRowValue(appearanceRow, false)
+      if (label) label.textContent = 'Appearance'
+      if (desc) desc.textContent = 'Font family, style, size, theme and Liquid Glass'
+      value.textContent = appearanceSummary()
+      appearanceRow.addEventListener('click', () => { if (window.__v && window.__v.App) window.__v.App.go('vsappearance') })
+      rowsHost.insertBefore(appearanceRow, anchor)
+    }
+    let updateRow = rowsHost.querySelector('[data-vs-update-row]')
+    if (!updateRow) {
+      updateRow = anchor.cloneNode(true)
+      updateRow.setAttribute('data-vs-update-row', '1')
+      updateRow.setAttribute('data-f', '')
+      updateRow.classList.remove('focus')
+      const label = updateRow.querySelector('.lb')
+      const desc = updateRow.querySelector('.ds')
+      const value = ensureRowValue(updateRow, true)
+      if (label) label.textContent = 'Check for updates'
+      if (desc) desc.textContent = isTV ? 'Check for a newer Lucifer AstraX TV release' : 'Check for a newer Lucifer AstraX Desktop release'
+      value.textContent = desktopVersion ? 'v' + desktopVersion : ''
+      updateRow.addEventListener('click', () => {
+        if (isTV) {
+          const up = window.LuciferTVUpdater
+          if (!up || typeof up.check !== 'function') { toast('Updater is not available'); return }
+          toast('Checking for updates…')
+          Promise.resolve(up.check(false)).then((res) => {
+            if (!res || res.status === 'error') { toast("Couldn't check for updates"); return }
+            if (res.status === 'current') toast("You're up to date" + (res.version ? ' · v' + res.version : ''))
+            // status === 'available' opens the TV updater popup itself.
+          }).catch(() => toast("Couldn't check for updates"))
+          return
+        }
+        const api = window.vistaarDesktop
+        if (!api || typeof api.checkForUpdates !== 'function') return
+        toast('Checking for updates…')
+        Promise.resolve(api.checkForUpdates()).then((res) => {
+          if (!res || res.status === 'error') { toast("Couldn't check for updates"); return }
+          if (res.status === 'current') toast("You're up to date" + (res.version ? ' · v' + res.version : ''))
+          // status === 'available' arrives via the update-available event and opens the popup.
+        }).catch(() => toast("Couldn't check for updates"))
+      })
+      appearanceRow.parentNode.insertBefore(updateRow, appearanceRow.nextSibling)
+    }
+    if (isTV) {
+      const tvVer = desktopVersion || (window.LuciferTVUpdater && window.LuciferTVUpdater.version) || (window.__v && window.__v.version) || ''
+      if (tvVer) {
+        desktopVersion = String(tvVer)
+        const value = updateRow.querySelector('.v')
+        if (value) value.textContent = 'v' + desktopVersion
+      }
+      return
+    }
+    if (!desktopVersion && window.vistaarDesktop && typeof window.vistaarDesktop.version === 'function') {
+      Promise.resolve(window.vistaarDesktop.version()).then((v) => {
+        desktopVersion = String(v || '')
+        const value = updateRow.querySelector('.v')
+        if (value) value.textContent = desktopVersion ? 'v' + desktopVersion : ''
+      }).catch(() => {})
+    } else if (desktopVersion) {
+      const value = updateRow.querySelector('.v')
+      if (value) value.textContent = 'v' + desktopVersion
+    }
+  }
+
+  let headerTemplate = null
+  function cacheHeader() {
+    const h = $('.screen:not(.vs-va-screen) .header')
+    if (h) headerTemplate = h.cloneNode(true)
+  }
+
+  const augment = () => {
+    try { rebrand() } catch { /* branding */ }
+    try { cacheHeader() } catch { /* no header */ }
+    try { ensureSourceRow() } catch { /* not Settings */ }
+    try { ensureSettingsExtras() } catch { /* not Settings */ }
+    try { ensureRemoteRow() } catch { /* not Settings */ }
+    try { ensureEpgRow() } catch { /* not Settings */ }
+    try { ensureViewAll() } catch { /* not Home */ }
+    try { ensurePreviewFav() } catch { /* not Free TV */ }
+    try { ensurePlaylistField() } catch { /* not Free TV playlist */ }
+    try { initPlayer() } catch { /* not Player */ }
+    try {
+      if (srcEditUi && !document.contains(srcEditUi.bg)) srcEditUi = null
+      if (srcUi && !document.contains(srcUi.bg)) srcUi = null
+    } catch { /* dialog cleanup */ }
+  }
+  let queued = false
+  const queue = () => {
+    if (queued) return
+    queued = true
+    // setTimeout, not requestAnimationFrame: Electron may pause rAF when the
+    // window is occluded, which would leave Home/Settings augmentations stuck.
+    setTimeout(() => {
+      queued = false
+      augment()
+    }, 16)
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Home: View All links
+   * ------------------------------------------------------------------ */
+  let lastHomeCard = null
+  document.addEventListener('vfocus', (event) => {
+    const t = event.target
+    if (t && t.classList && t.classList.contains('card') && t.closest('.hscroll')) lastHomeCard = t
+    // Overlay-owned scroll areas follow TV D-pad focus (the compiled app does
+    // this for its own lists, the injected screens need it too).
+    if (t && t.closest && t.closest('.vs-appearance-rows,.vs-src-list,.vs-va-grid,.vs-opts,.vs-tvkb,.vs-srcedit,.vs-srcmgr')) {
+      try { t.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } catch { /* ignore */ }
+    }
+  }, true)
+
+  function sectionFromTitle(title) {
+    const v = window.__v
+    if (!v || !v.homeSections) return null
+    const wanted = String(title || '').replace(/\s+/g, ' ').trim()
+    const name = wanted.split(' \u00b7 ')[0]
+    const sections = v.homeSections() || []
+    return sections.find((s) => s.name === name) ||
+      sections.find((s) => (s.name + ' \u00b7 ' + s.list.length + ' channels').replace(/\s+/g, ' ') === wanted) ||
+      null
+  }
+
+  function ensureViewAll() {
+    if (!isHome() || !window.__v || !window.__v.homeSections) return
+    $$('.hscroll .sec').forEach((sec) => {
+      if (sec.querySelector('.vs-viewall')) return
+      const h2 = sec.querySelector('h2')
+      if (!h2) return
+      const title = h2.textContent.trim()
+      if (!/ channels$/.test(title)) return
+      if (/^(Recently watched|Your favourites)\b/.test(title)) return
+      if (!sectionFromTitle(title)) return
+      const link = document.createElement('div')
+      link.className = 'vs-viewall'
+      link.setAttribute('data-f', '')
+      link.setAttribute('role', 'button')
+      link.setAttribute('tabindex', '0')
+      link.textContent = 'View All \u2192'
+      link.addEventListener('click', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        const section = sectionFromTitle(title)
+        if (!section) return
+        let focus = ''
+        const focused = sec.querySelector('.card.focus')
+        if (focused) focus = focused.getAttribute('data-id') || ''
+        else if (lastHomeCard && sec.contains(lastHomeCard)) focus = lastHomeCard.getAttribute('data-id') || ''
+        else {
+          const first = sec.querySelector('.card')
+          if (first) focus = first.getAttribute('data-id') || ''
+        }
+        if (window.__v && window.__v.App) window.__v.App.go('vsviewall', { cat: section.name, title, focus })
+      })
+      link.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); link.click() }
+      })
+      sec.appendChild(link)
+    })
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Free TV / HD preview: Add to Favourites
+   * ------------------------------------------------------------------ */
+  let previewSeen = ''
+  function ensurePreviewFav() {
+    const aside = $('.body .col-aside')
+    if (!aside) { previewSeen = ''; return }
+    const v = window.__v
+    if (!v || !v.Free) return
+    const ch = v.Free.preview
+    let btn = aside.querySelector('.vs-favbtn')
+    if (!ch || !ch.url) {
+      if (btn) btn.classList.add('hide')
+      previewSeen = ''
+      return
+    }
+    if (!btn) {
+      const acts = aside.querySelector('.acts')
+      if (!acts) return
+      btn = document.createElement('div')
+      btn.className = 'btn small vs-favbtn'
+      btn.setAttribute('data-f', '')
+      btn.addEventListener('click', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        const current = window.__v && window.__v.Free && window.__v.Free.preview
+        if (!current) return
+        const fav = window.__v.Catalog.toggleFav(current.id)
+        toast(fav ? 'Added to favourites' : 'Removed from favourites')
+        paintFavButton(btn, current, fav)
+        paintPreviewRowStar(current, fav)
+      })
+      acts.appendChild(btn)
+    }
+    btn.classList.remove('hide')
+    paintFavButton(btn, ch, v.Catalog ? v.Catalog.isFav(ch.id) : false)
+    previewSeen = ch.id
+  }
+  function paintFavButton(btn, ch, fav) {
+    const key = ch.id + ':' + (fav ? '1' : '0')
+    if (btn.__vsFav === key) return
+    btn.__vsFav = key
+    btn.innerHTML = svgIcon(fav ? ICON.star : ICON.starO, 22) + (fav ? 'Remove from Favourites' : 'Add to Favourites')
+  }
+  function paintPreviewRowStar(ch, fav) {
+    const v = window.__v
+    if (!v || !v.Free || !v.Free.shown || !v.Catalog) return
+    const number = v.Catalog.numberOf(ch)
+    if (!number) return
+    const row = Array.from(document.querySelectorAll('.list .row')).find((r) => {
+      const n = r.querySelector('.num')
+      return n && Number(n.textContent) === number
+    })
+    if (row) {
+      const star = row.querySelector('.st')
+      if (star) star.style.display = fav ? '' : 'none'
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Player HUD
+   * ------------------------------------------------------------------ */
+  let playerHud = null
+  let playerScreen = null
+  let playerVideo = null
+  let hudTimer = 0
+  let hudHold = false
+  let seekDragging = false
+  let keysOpen = false
+  let fullscreenState = false
+  let fullscreenRendered = null
+  let playerUiTimer = 0
+  let playerFsOff = null
+  let lastSeekKey = 0
+  let lastVolumeKey = 0
+  let volumeDragging = false
+  const AUDIO_KEY = 'vistaar.desktop.audio.v1'
+  const audioPrefs = (() => {
+    try {
+      const j = JSON.parse(localStorage.getItem(AUDIO_KEY) || '{}')
+      const clamp = (v, d) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 1 ? n : d }
+      const vol = clamp(j.volume, 1)
+      const last = Number(j.last) > 0 && Number(j.last) <= 1 ? Number(j.last) : (vol > 0 ? vol : 1)
+      return { volume: vol, muted: !!j.muted, last }
+    } catch { return { volume: 1, muted: false, last: 1 } }
+  })()
+  function saveAudioPrefs() {
+    try { localStorage.setItem(AUDIO_KEY, JSON.stringify(audioPrefs)) } catch { /* private profile */ }
+  }
+  function toggleMute() {
+    if (!playerVideo) return
+    if (playerVideo.muted || playerVideo.volume <= 0) {
+      if (playerVideo.volume <= 0) playerVideo.volume = audioPrefs.last > 0 ? audioPrefs.last : 1
+      playerVideo.muted = false
+      audioPrefs.volume = playerVideo.volume
+      audioPrefs.muted = false
+      if (playerVideo.volume > 0) audioPrefs.last = playerVideo.volume
+      saveAudioPrefs(); updateAudioControls(); showPlayerHud()
+      toast('Unmuted  \u00b7  ' + Math.round(playerVideo.volume * 100) + '%')
+    } else {
+      audioPrefs.last = playerVideo.volume
+      audioPrefs.volume = playerVideo.volume
+      audioPrefs.muted = true
+      playerVideo.muted = true
+      saveAudioPrefs(); updateAudioControls(); showPlayerHud()
+      toast('Muted')
+    }
+  }
+  function adjustVolume(deltaPct) {
+    if (!playerVideo) return
+    const cur = Math.round((Number(playerVideo.volume) || 0) * 100)
+    const next = Math.max(0, Math.min(100, cur + deltaPct))
+    playerVideo.muted = false
+    playerVideo.volume = next / 100
+    audioPrefs.volume = next / 100
+    audioPrefs.muted = false
+    if (next > 0) audioPrefs.last = next / 100
+    saveAudioPrefs(); updateAudioControls(); showPlayerHud()
+    toast(next <= 0 ? 'Volume 0%  \u00b7  muted' : 'Volume ' + next + '%')
+  }
+  function setVolumeFromPointer(event) {
+    if (!playerHud || !playerVideo) return
+    const bar = playerHud.querySelector('.vs-volbar')
+    if (!bar) return
+    const r = bar.getBoundingClientRect()
+    const ratio = Math.max(0, Math.min(1, (event.clientX - r.left) / Math.max(1, r.width)))
+    playerVideo.muted = false
+    playerVideo.volume = ratio
+    audioPrefs.volume = ratio
+    audioPrefs.muted = false
+    if (ratio > 0) audioPrefs.last = ratio
+    saveAudioPrefs(); updateAudioControls()
+  }
+  function updateAudioControls() {
+    if (!playerHud) return
+    const audio = playerHud.querySelector('.vs-audio')
+    if (!audio) return
+    const v = playerVideo
+    const vol = v ? Math.max(0, Math.min(1, Number(v.volume) || 0)) : 0
+    const hasSound = !!(v && !v.muted && vol > 0)
+    const pct = Math.round(vol * 100)
+    audio.classList.toggle('muted', !hasSound)
+    const fill = audio.querySelector('.vs-volfill')
+    const knob = audio.querySelector('.vs-volknob')
+    const label = audio.querySelector('.vs-volpct')
+    const bar = audio.querySelector('.vs-volbar')
+    const btn = audio.querySelector('.vs-mutebtn')
+    if (fill) fill.style.width = pct + '%'
+    if (knob) knob.style.left = pct + '%'
+    if (label) label.textContent = (v && v.muted) ? 'Mute' : pct + '%'
+    if (bar) {
+      bar.setAttribute('aria-valuenow', String(pct))
+      bar.setAttribute('aria-valuetext', hasSound ? pct + '%' : 'Muted')
+    }
+    if (btn) {
+      const icon = !hasSound ? ICON.volumeOff : (pct <= 50 ? ICON.volumeLow : ICON.volume)
+      btn.innerHTML = svgIcon(icon, 22)
+      btn.setAttribute('aria-label', hasSound ? 'Mute' : 'Unmute')
+      btn.title = (hasSound ? 'Mute' : 'Unmute') + ' (M)'
+    }
+  }
+
+  function toggleFullscreen() {
+    if (window.vistaarDesktop && window.vistaarDesktop.toggleFullscreen) {
+      window.vistaarDesktop.toggleFullscreen().then((v) => {
+        fullscreenState = !!v
+        updateFullscreenButtons()
+        showPlayerHud()
+      }).catch(() => {})
+      return
+    }
+    if (isTV) return // TV apps already run in a full-screen window; webOS handles the screen itself.
+    try {
+      if (document.fullscreenElement) document.exitFullscreen()
+      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen()
+    } catch { /* ignore */ }
+  }
+  function updateFullscreenButtons() {
+    if (!playerHud) return
+    if (fullscreenRendered === fullscreenState) return
+    fullscreenRendered = fullscreenState
+    $$('.vs-fullbtn', playerHud).forEach((btn) => {
+      btn.innerHTML = svgIcon(fullscreenState ? ICON.exitFull : ICON.full, 24) + (fullscreenState ? 'Exit fullscreen' : 'Fullscreen')
+    })
+  }
+  function showPlayerHud() {
+    if (!playerHud) return
+    playerHud.classList.add('vs-show')
+    // On TV the compiled frontend's own `.hide` flag is kept in sync by our
+    // hide timer + Back handler so its onBack() exits cleanly on the next Back.
+    if (!isTV) playerHud.classList.remove('hide')
+    playerHud.style.opacity = '1'
+    scheduleHudHide()
+  }
+  function scheduleHudHide() {
+    clearTimeout(hudTimer)
+    if (hudHold || seekDragging || volumeDragging || keysOpen) return
+    hudTimer = setTimeout(() => {
+      if (hudHold || seekDragging || volumeDragging || keysOpen) return
+      if (playerHud) {
+        playerHud.classList.remove('vs-show')
+        if (isTV) playerHud.classList.add('hide')
+      }
+    }, isTV ? 5000 : 3000)
+  }
+  function closeKeysPanel() {
+    if (!playerHud) return
+    const panel = playerHud.querySelector('.vs-keys')
+    if (panel) panel.classList.add('hide')
+    keysOpen = false
+    scheduleHudHide()
+  }
+  function openKeysPanel() {
+    if (!playerHud) return
+    const panel = playerHud.querySelector('.vs-keys')
+    if (!panel) return
+    panel.classList.toggle('hide')
+    keysOpen = !panel.classList.contains('hide')
+    showPlayerHud()
+  }
+  function makeHudButton(iconPath, label, className) {
+    const b = document.createElement('div')
+    b.className = 'btn vs-hudbtn' + (className ? ' ' + className : '')
+    b.setAttribute('data-f', '')
+    b.innerHTML = svgIcon(iconPath, 24) + label
+    return b
+  }
+  function initPlayer() {
+    const screen = $('.screen.player')
+    if (!screen) {
+      if (playerScreen) {
+        clearInterval(playerUiTimer); playerUiTimer = 0
+        clearTimeout(hudTimer)
+        if (playerFsOff) { try { playerFsOff() } catch {} playerFsOff = null }
+        playerHud = null; playerScreen = null; playerVideo = null
+        keysOpen = false; seekDragging = false; volumeDragging = false
+      }
+      return
+    }
+    const hud = screen.querySelector('.hud')
+    if (!hud) return
+    playerScreen = screen
+    playerHud = hud
+    playerVideo = screen.querySelector('video')
+    if (hud.__vsInit) return
+    hud.__vsInit = true
+    fullscreenRendered = null
+    hud.classList.add('vs-show')
+    if (playerVideo) {
+      try {
+        playerVideo.volume = audioPrefs.volume
+        playerVideo.muted = !!audioPrefs.muted
+      } catch { /* media not ready */ }
+    }
+
+    const ctl = hud.querySelector('.ctl')
+    if (ctl && !ctl.querySelector('.vs-helpbtn')) {
+      if (!isTV) {
+        const fs = makeHudButton(ICON.full, 'Fullscreen', 'vs-fullbtn')
+        fs.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); toggleFullscreen() })
+        ctl.appendChild(fs)
+      }
+      const help = makeHudButton(ICON.help, isTV ? 'Controls' : 'Shortcuts', 'vs-helpbtn')
+      help.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); openKeysPanel() })
+      ctl.appendChild(help)
+    }
+
+    const info = hud.querySelector('.info')
+    if (info && !hud.querySelector('.vs-seekwrap')) {
+      const wrap = document.createElement('div')
+      wrap.className = 'vs-seekwrap'
+      wrap.innerHTML = `
+        <span class="vs-cur">0:00</span>
+        <div class="vs-seek"><div class="vs-track"><i class="vs-fill"></i></div><div class="vs-knob"></div></div>
+        <span class="vs-dur">0:00</span>
+        <span class="vs-live hide">LIVE</span>
+        <span class="vs-live-note hide">Live stream</span>
+        <div class="vs-audio" title="Volume (M mute, Up/Down adjust)">
+          <div class="vs-mutebtn" role="button" aria-label="Mute"></div>
+          <div class="vs-volbar" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <div class="vs-voltrack"><i class="vs-volfill"></i></div>
+            <div class="vs-volknob"></div>
+          </div>
+          <span class="vs-volpct">100%</span>
+        </div>`
+      info.insertBefore(wrap, ctl || info.querySelector('.tip'))
+      const seek = wrap.querySelector('.vs-seek')
+      const seekTo = (event) => {
+        if (!playerVideo) return
+        if (!Number.isFinite(playerVideo.duration) || playerVideo.duration <= 0) {
+          toast('Live stream - seeking is not available')
+          return
+        }
+        const r = seek.getBoundingClientRect()
+        const ratio = Math.max(0, Math.min(1, (event.clientX - r.left) / Math.max(1, r.width)))
+        let start = 0, end = playerVideo.duration
+        try {
+          if (playerVideo.seekable && playerVideo.seekable.length) {
+            start = playerVideo.seekable.start(0)
+            end = playerVideo.seekable.end(playerVideo.seekable.length - 1)
+          }
+        } catch { /* live */ }
+        playerVideo.currentTime = start + ratio * Math.max(0, end - start)
+        showPlayerHud()
+      }
+      seek.addEventListener('pointerdown', (event) => {
+        event.preventDefault(); event.stopPropagation()
+        seekDragging = true
+        seek.classList.add('vs-drag')
+        try { seek.setPointerCapture && seek.setPointerCapture(event.pointerId) } catch {}
+        seekTo(event)
+      })
+      seek.addEventListener('pointermove', (event) => { if (seekDragging) seekTo(event) })
+      const endDrag = () => {
+        seekDragging = false
+        seek.classList.remove('vs-drag')
+        scheduleHudHide()
+      }
+      seek.addEventListener('pointerup', endDrag)
+      seek.addEventListener('pointercancel', endDrag)
+
+      const volbar = wrap.querySelector('.vs-volbar')
+      const muteBtn = wrap.querySelector('.vs-mutebtn')
+      if (volbar) {
+        volbar.addEventListener('pointerdown', (event) => {
+          event.preventDefault(); event.stopPropagation()
+          volumeDragging = true
+          volbar.classList.add('vs-drag')
+          try { volbar.setPointerCapture && volbar.setPointerCapture(event.pointerId) } catch { /* ignore */ }
+          setVolumeFromPointer(event)
+          showPlayerHud()
+        })
+        volbar.addEventListener('pointermove', (event) => { if (volumeDragging) setVolumeFromPointer(event) })
+        const endVolDrag = (event) => {
+          if (!volumeDragging) return
+          volumeDragging = false
+          volbar.classList.remove('vs-drag')
+          try { volbar.releasePointerCapture && volbar.releasePointerCapture(event.pointerId) } catch { /* ignore */ }
+          if (playerVideo) {
+            const pct = Math.round(playerVideo.volume * 100)
+            toast((playerVideo.muted || pct <= 0) ? 'Muted' : 'Volume ' + pct + '%')
+          }
+          scheduleHudHide()
+        }
+        volbar.addEventListener('pointerup', endVolDrag)
+        volbar.addEventListener('pointercancel', endVolDrag)
+      }
+      if (muteBtn) {
+        muteBtn.addEventListener('pointerdown', (event) => { event.stopPropagation() })
+        muteBtn.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); toggleMute() })
+      }
+      if (isTV) {
+        // Remote friendly audio controls: D-pad reaches the mute button and the
+        // volume bar through normal spatial navigation. Left/Right adjust the
+        // volume bar (handled in the player keydown listener below); OK toggles mute.
+        if (muteBtn) {
+          muteBtn.setAttribute('data-f', '')
+          muteBtn.setAttribute('role', 'button')
+          muteBtn.setAttribute('tabindex', '-1')
+        }
+        if (volbar) {
+          volbar.setAttribute('data-f', '')
+          volbar.setAttribute('role', 'slider')
+          volbar.setAttribute('tabindex', '-1')
+          volbar.setAttribute('title', 'OK: mute · Left/Right: adjust volume')
+          volbar.addEventListener('click', (event) => {
+            // Programmatic click from the remote OK key has detail 0; pointer drags do not toggle mute.
+            if (event && event.detail === 0) { event.preventDefault(); event.stopPropagation(); toggleMute() }
+          })
+        }
+      }
+      wrap.addEventListener('mousedown', (event) => {
+        if (event.target && event.target.closest && event.target.closest('.vs-audio')) event.stopPropagation()
+      })
+    }
+
+    if (!hud.querySelector('.vs-keys')) {
+      const panel = document.createElement('div')
+      panel.className = 'vs-keys hide'
+      panel.innerHTML = isTV ? [
+        '<h3>TV controls</h3>',
+        '<div class="krow"><span>Play / pause or activate a control</span><span><kbd>OK</kbd></span></div>',
+        '<div class="krow"><span>Show controls and move between buttons</span><span><kbd>D-pad</kbd></span></div>',
+        '<div class="krow"><span>Previous / next channel</span><span><kbd>Up</kbd><kbd>Down</kbd><kbd>CH</kbd></span></div>',
+        '<div class="krow"><span>Close controls, then leave the player</span><span><kbd>Back</kbd></span></div>',
+        '<div class="krow"><span>Mute or adjust the in-app volume</span><span><kbd>Mute</kbd><kbd>Left</kbd><kbd>Right</kbd></span></div>',
+        '<div class="krow"><span>Drag the seek and volume bars, hover cards</span><span><kbd>Magic Remote</kbd></span></div>',
+        '<div class="krow"><span>TV volume and power</span><span><kbd>TV remote</kbd></span></div>',
+      ].join('') : [
+        '<h3>Keyboard shortcuts</h3>',
+        '<div class="krow"><span>Play / pause</span><span><kbd>Space</kbd></span></div>',
+        '<div class="krow"><span>Seek back 10s</span><span><kbd>\u2190</kbd></span></div>',
+        '<div class="krow"><span>Seek forward 10s</span><span><kbd>\u2192</kbd></span></div>',
+        '<div class="krow"><span>Volume up / down</span><span><kbd>\u2191</kbd><kbd>\u2193</kbd></span></div>',
+        '<div class="krow"><span>Fullscreen</span><span><kbd>F</kbd><kbd>F11</kbd></span></div>',
+        '<div class="krow"><span>Exit fullscreen</span><span><kbd>Esc</kbd></span></div>',
+        '<div class="krow"><span>Mute / unmute</span><span><kbd>M</kbd></span></div>',
+        '<div class="krow"><span>Start / end</span><span><kbd>Home</kbd><kbd>End</kbd></span></div>',
+        '<div class="krow"><span>Show controls</span><span><kbd>Move mouse</kbd><kbd>Any key</kbd></span></div>',
+      ].join('')
+      panel.addEventListener('click', (event) => event.stopPropagation())
+      hud.appendChild(panel)
+    }
+
+    screen.addEventListener('mousemove', (event) => {
+      hudHold = !!(event.target.closest && event.target.closest('.hud .btn,.vs-seek,.vs-keys,.vs-audio'))
+      showPlayerHud()
+    }, { passive: true })
+    screen.addEventListener('mousedown', () => showPlayerHud(), true)
+    screen.addEventListener('wheel', () => showPlayerHud(), { passive: true })
+    screen.addEventListener('mouseleave', () => { hudHold = false; scheduleHudHide() })
+    hud.addEventListener('mouseleave', () => { hudHold = false; scheduleHudHide() })
+
+    if (playerVideo) {
+      const refresh = () => updatePlayerSeek()
+      playerVideo.addEventListener('timeupdate', refresh)
+      playerVideo.addEventListener('durationchange', refresh)
+      playerVideo.addEventListener('loadedmetadata', refresh)
+      playerVideo.addEventListener('play', refresh)
+      playerVideo.addEventListener('pause', refresh)
+      playerVideo.addEventListener('volumechange', refresh)
+    }
+    updateAudioControls()
+    if (window.vistaarDesktop && window.vistaarDesktop.onFullscreenChange) {
+      if (playerFsOff) { try { playerFsOff() } catch {} }
+      playerFsOff = window.vistaarDesktop.onFullscreenChange((v) => {
+        fullscreenState = !!v
+        updateFullscreenButtons()
+        showPlayerHud()
+      })
+    }
+    if (window.vistaarDesktop && window.vistaarDesktop.isFullscreen) {
+      window.vistaarDesktop.isFullscreen().then((v) => { fullscreenState = !!v; updateFullscreenButtons() }).catch(() => {})
+    }
+    showPlayerHud()
+    if (!playerUiTimer) playerUiTimer = setInterval(updatePlayerSeek, 300)
+  }
+  function updatePlayerSeek() {
+    if (!playerHud || !playerVideo || !document.body.contains(playerVideo)) return
+    const wrap = playerHud.querySelector('.vs-seekwrap')
+    if (!wrap) return
+    const duration = playerVideo.duration
+    const finite = Number.isFinite(duration) && duration > 0
+    const cur = wrap.querySelector('.vs-cur')
+    const dur = wrap.querySelector('.vs-dur')
+    const fill = wrap.querySelector('.vs-fill')
+    const seek = wrap.querySelector('.vs-seek')
+    const live = wrap.querySelector('.vs-live')
+    const note = wrap.querySelector('.vs-live-note')
+    if (finite) {
+      seek.classList.remove('hide'); cur.classList.remove('hide'); dur.classList.remove('hide')
+      live.classList.add('hide'); note.classList.add('hide')
+      const ratio = Math.max(0, Math.min(1, playerVideo.currentTime / duration))
+      fill.style.width = (ratio * 100) + '%'
+      cur.textContent = fmtTime(playerVideo.currentTime)
+      dur.textContent = fmtTime(duration)
+    } else {
+      seek.classList.add('hide'); cur.classList.add('hide'); dur.classList.add('hide')
+      live.classList.remove('hide'); note.classList.remove('hide')
+      fill.style.width = '0%'
+    }
+    updateFullscreenButtons()
+    updateAudioControls()
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.__vsBack) return
+    if (document.getElementById('lucifer-tv-update')) return
+    if (!isPlayer()) return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const t = event.target
+    if (isTyping(t)) return
+    const modal = $('.screen.player .panel:not(.hide)')
+    if (modal) return
+    const k = event.key
+    const lower = k && k.length === 1 ? k.toLowerCase() : k
+    if (isTV) {
+      if (keysOpen && isBackEvent(event)) { closeKeysPanel(); stop(event); return }
+      if (isBackEvent(event)) {
+        if (playerHud && playerHud.classList.contains('vs-show')) {
+          // First Back hides the glass HUD; the next Back leaves the player.
+          playerHud.classList.remove('vs-show')
+          playerHud.classList.add('hide')
+          clearTimeout(hudTimer)
+          try { if (window.__v && window.__v.focus) window.__v.focus(null) } catch { /* ignore */ }
+          stop(event)
+          return
+        }
+        return
+      }
+      const volbar = document.querySelector('.screen.player .vs-volbar.focus')
+      if (volbar && !keysOpen) {
+        const code = event.keyCode || 0
+        // Up/Down leave the volume bar instead of switching channels so the
+        // remote cannot get stuck on the slider (Left/Right adjust volume).
+        if (k === 'ArrowUp' || code === 38 || k === 'ArrowDown' || code === 40) {
+          const exitBtn = playerHud && (playerHud.querySelector('.vs-helpbtn') || playerHud.querySelector('.btn[data-f]'))
+          if (exitBtn && window.__v && window.__v.focus) {
+            stop(event); window.__v.focus(exitBtn); showPlayerHud(); return
+          }
+        }
+        if (k === 'ArrowLeft' || code === 37) { adjustVolume(-5); stop(event); return }
+        if (k === 'ArrowRight' || code === 39) { adjustVolume(5); stop(event); return }
+      }
+      // Keep the compiled TV player's D-pad / OK handling intact: the remote
+      // still opens channel lists, switches channels and traverses HUD buttons
+      // while this HUD simply wakes on any key press.
+      showPlayerHud()
+      return
+    }
+    if (k === 'Escape') {
+      if (keysOpen) { closeKeysPanel(); stop(event); return }
+      // The main process exits fullscreen for a physical Escape. As a fallback,
+      // ask the actual window state, then forward one clean Back key to the app.
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      const finish = (fs) => {
+        if (fs) {
+          if (window.vistaarDesktop && window.vistaarDesktop.toggleFullscreen) window.vistaarDesktop.toggleFullscreen()
+          return
+        }
+        // Force the app's internal HUD state to hidden before Back, otherwise
+        // the player's Back handler would only hide the controls and the user
+        // would need a third Escape to leave playback.
+        if (playerHud) {
+          playerHud.classList.remove('vs-show')
+          playerHud.classList.add('hide')
+        }
+        if (window.__v && window.__v.focus) window.__v.focus(null)
+        const back = new KeyboardEvent('keydown', { bubbles: true, cancelable: true })
+        Object.defineProperty(back, 'keyCode', { value: 27 })
+        Object.defineProperty(back, 'which', { value: 27 })
+        Object.defineProperty(back, '__vsBack', { value: true })
+        document.dispatchEvent(back)
+      }
+      if (window.vistaarDesktop && window.vistaarDesktop.isFullscreen) window.vistaarDesktop.isFullscreen().then(finish).catch(() => finish(false))
+      else finish(false)
+      return
+    }
+    if (k === ' ' || event.code === 'Space') {
+      if (playerVideo) {
+        if (playerVideo.paused) playerVideo.play().catch(() => {})
+        else playerVideo.pause()
+        toast(playerVideo.paused ? 'Paused' : 'Playing')
+      }
+      showPlayerHud(); stop(event); return
+    }
+    if (k === 'ArrowUp' || k === 'ArrowDown') {
+      if (event.repeat && Date.now() - lastVolumeKey < 80) { showPlayerHud(); stop(event); return }
+      lastVolumeKey = Date.now()
+      adjustVolume(k === 'ArrowUp' ? 5 : -5)
+      stop(event); return
+    }
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      if (event.repeat && Date.now() - lastSeekKey < 140) { showPlayerHud(); stop(event); return }
+      lastSeekKey = Date.now()
+      const dir = k === 'ArrowLeft' ? -10 : 10
+      if (playerVideo && Number.isFinite(playerVideo.duration) && playerVideo.duration > 0) {
+        playerVideo.currentTime = Math.max(0, Math.min(playerVideo.duration, playerVideo.currentTime + dir))
+        toast(dir < 0 ? 'Seek -10s' : 'Seek +10s')
+      } else {
+        toast('Live stream - seeking is not available')
+      }
+      showPlayerHud(); stop(event); return
+    }
+    if (k === 'Home' || k === 'End') {
+      if (playerVideo && Number.isFinite(playerVideo.duration) && playerVideo.duration > 0) {
+        playerVideo.currentTime = k === 'Home' ? 0 : playerVideo.duration
+        toast(k === 'Home' ? 'Beginning' : 'End')
+      } else toast('Live stream - seeking is not available')
+      showPlayerHud(); stop(event); return
+    }
+    if (lower === 'f') { toggleFullscreen(); showPlayerHud(); stop(event); return }
+    if (lower === 'm') {
+      toggleMute()
+      stop(event); return
+    }
+    if (k === '?') { openKeysPanel(); stop(event); return }
+    showPlayerHud()
+  }, true)
+
+  /* ------------------------------------------------------------------ *
+   *  View All screen
+   * ------------------------------------------------------------------ */
+  let viewAllState = null
+  function buildHeader() {
+    const src = $('.screen:not(.vs-va-screen) .header')
+    let header
+    if (src) header = src.cloneNode(true)
+    else if (headerTemplate) header = headerTemplate.cloneNode(true)
+    else {
+      header = document.createElement('div')
+      header.className = 'header'
+      header.innerHTML = [
+        '<div class="brand">Vistaar</div>',
+        '<div class="nav">',
+        '<div class="pill icon" data-tab="search">' + svgIcon('M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z', 24) + '</div>',
+        '<div class="pill" data-tab="home">Home</div>',
+        '<div class="pill" data-tab="freetv">Free TV</div>',
+        '<div class="pill" data-tab="hd">HD</div>',
+        '<div class="pill" data-tab="favs">Favourites</div>',
+        '</div>',
+        '<div class="hright"><span class="clock"></span></div>',
+      ].join('')
+    }
+    header.querySelectorAll('.pill').forEach((p) => p.classList.remove('on'))
+    header.querySelectorAll('[data-tab]').forEach((p) => {
+      p.onclick = null
+      p.addEventListener('click', () => {
+        const tab = p.getAttribute('data-tab')
+        if (tab && window.__v && window.__v.App) window.__v.App.go(tab)
+      })
+    })
+    const clock = header.querySelector('.clock')
+    if (clock) {
+      const d = new Date()
+      const h = d.getHours() % 12 || 12
+      clock.textContent = h + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + (d.getHours() >= 12 ? 'pm' : 'am')
+    }
+    const circles = header.querySelectorAll('.hright .circle')
+    if (circles.length) {
+      circles[circles.length - 1].onclick = null
+      circles[circles.length - 1].addEventListener('click', () => {
+        if (window.__v && window.__v.App) window.__v.App.go('settings')
+      })
+    }
+    return header
+  }
+  function makeCard(ch, list, params) {
+    const v = window.__v
+    const card = document.createElement('div')
+    card.className = 'card'
+    card.setAttribute('data-f', '')
+    card.setAttribute('data-id', ch.id)
+    if (v && v.cardBg) card.style.background = v.cardBg(ch.id)
+    const star = document.createElement('span')
+    star.className = 'star'
+    star.innerHTML = svgIcon(ICON.star, 26)
+    star.style.display = v && v.Catalog && v.Catalog.isFav(ch.id) ? '' : 'none'
+    card.innerHTML = '<div class="shade"></div><div class="tl"><span class="live">LIVE</span></div><div class="clogo"></div>'
+    card.appendChild(star)
+    const foot = document.createElement('div')
+    foot.className = 'foot'
+    const t = document.createElement('div')
+    t.className = 't'
+    const a1 = document.createElement('div')
+    a1.className = 'a1'
+    a1.textContent = v && v.Catalog ? v.Catalog.label(ch) : ch.name
+    const a2 = document.createElement('div')
+    a2.className = 'a2'
+    a2.textContent = v && v.langName ? v.langName(ch) : ''
+    t.appendChild(a1); t.appendChild(a2)
+    foot.appendChild(t)
+    card.appendChild(foot)
+    const clogo = card.querySelector('.clogo')
+    if (v && v.logoBox) clogo.appendChild(v.logoBox(ch, 132))
+    if (v && v.logoBox) foot.insertBefore(v.logoBox(ch, 48), t)
+    card.addEventListener('click', (event) => {
+      event.preventDefault(); event.stopPropagation()
+      if (!v || !v.App) return
+      const grid = card.closest('.vs-va-grid')
+      const next = Object.assign({}, params, { focus: ch.id, scrollTop: grid ? grid.scrollTop : 0 })
+      v.App.go('player', {
+        id: ch.id,
+        list: 'jio',
+        chs: list,
+        from: { name: 'vsviewall', params: next },
+      })
+    })
+    card.addEventListener('vfocus', () => {
+      try { card.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } catch {}
+    })
+    return card
+  }
+  function viewAllScreen(params) {
+    params = params || {}
+    const v = window.__v
+    const section = sectionFromTitle(params.title || params.cat || '')
+    const list = section ? section.list : []
+    const root = document.createElement('div')
+    root.className = 'screen vs-va-screen'
+    const bg = document.createElement('div')
+    bg.className = 'homebg'
+    bg.style.background = 'linear-gradient(120deg,rgba(18,30,46,.96),rgba(8,10,14,.98) 60%),radial-gradient(at 20% 20%,rgba(90,169,255,.18),rgba(0,0,0,0) 60%)'
+    root.appendChild(bg)
+    root.appendChild(buildHeader())
+    const back = document.createElement('div')
+    back.className = 'vs-va-back'
+    back.setAttribute('data-f', '')
+    back.innerHTML = svgIcon(ICON.back, 20) + 'Back to Home'
+    const goHome = () => {
+      if (!v || !v.App) return
+      const focused = grid.querySelector('.card.focus')
+      const focus = (focused && focused.getAttribute('data-id')) || params.focus || ''
+      if (params.title) v.App.go('home', { focus, sec: params.title })
+      else v.App.go('home')
+    }
+    back.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); goHome() })
+    root.appendChild(back)
+    const head = document.createElement('div')
+    head.className = 'vs-va-head'
+    const names = document.createElement('div')
+    const h1 = document.createElement('h1')
+    h1.textContent = section ? section.name : (params.cat || 'View All')
+    const meta = document.createElement('div')
+    meta.className = 'vs-va-meta'
+    const srcLabel = (v && v.Free && v.Free.srcSel && v.Free.srcSel !== 'all') ? 'StreamBox source filter active' : 'All Sources \u00b7 current language filter'
+    meta.textContent = 'Complete channel collection \u00b7 ' + srcLabel
+    names.appendChild(h1); names.appendChild(meta)
+    const count = document.createElement('div')
+    count.className = 'vs-va-count'
+    count.textContent = list.length + (list.length === 1 ? ' channel' : ' channels')
+    head.appendChild(names); head.appendChild(count)
+    root.appendChild(head)
+    const grid = document.createElement('div')
+    grid.className = 'vs-va-grid'
+    root.appendChild(grid)
+    let first = null
+    list.forEach((ch) => {
+      const card = makeCard(ch, list, params)
+      if (!first) first = card
+      grid.appendChild(card)
+    })
+    if (!list.length) {
+      const empty = document.createElement('div')
+      empty.className = 'empty'
+      empty.style.position = 'relative'
+      empty.textContent = 'No channels are available in this category with the current filters.'
+      grid.appendChild(empty)
+    }
+    return {
+      el: root,
+      mount() {
+        setTimeout(() => {
+          if (params.focus) {
+            const focused = grid.querySelector('.card[data-id="' + String(params.focus).replace(/"/g, '\\"') + '"]')
+            if (focused && v && v.focus) v.focus(focused)
+          } else if (first && v && v.focus) v.focus(first)
+          if (typeof params.scrollTop === 'number') grid.scrollTop = params.scrollTop
+        }, 0)
+      },
+      unmount() {
+        viewAllState = { params, scrollTop: grid.scrollTop }
+      },
+      onBack() { goHome(); return true },
+      onKey(k) {
+        if (k && k.type === 'back') { goHome(); return true }
+        return false
+      },
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Appearance screen + option dialogs
+   * ------------------------------------------------------------------ */
+  let appearanceScreenEl = null
+  let dialog = null
+  document.addEventListener('keydown', (event) => {
+    if (!dialog) return
+    const opts = $$('.vs-opt', dialog.bg)
+    const current = dialog.bg.querySelector('.vs-opt.focus')
+    if (isBackEvent(event)) { closeDialog(); stop(event); return }
+    if (event.key === 'ArrowDown' || event.key === 'Tab') {
+      event.preventDefault(); event.stopImmediatePropagation()
+      const i = current ? opts.indexOf(current) : -1
+      const next = opts[(i + 1 + opts.length) % opts.length]
+      if (next && window.__v && window.__v.focus) window.__v.focus(next)
+      return
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault(); event.stopImmediatePropagation()
+      const i = current ? opts.indexOf(current) : 0
+      const prev = opts[(i - 1 + opts.length) % opts.length]
+      if (prev && window.__v && window.__v.focus) window.__v.focus(prev)
+      return
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault(); event.stopImmediatePropagation()
+      if (event.repeat) return
+      // Clicking an option closes the panel and restores the previous focus.
+      // Swallow the matching key-up so the compiled TV keyup handler does not
+      // click that restored row and reopen the dialog a second time.
+      if (event.key === 'Enter') swallowEnterKeyupUntil = Date.now() + 700
+      if (current) current.click()
+      else if (opts[0]) opts[0].click()
+    }
+  }, true)
+  let dialogReturnEl = null
+  function closeDialog() {
+    const wasOpen = !!dialog
+    if (dialog && dialog.bg && dialog.bg.parentNode) dialog.bg.parentNode.removeChild(dialog.bg)
+    dialog = null
+    if (wasOpen) {
+      try {
+        const api = window.__vistaarSourceApi
+        const screen = $('.screen')
+        if (api && api.scope && screen) api.scope(screen)
+        const back = dialogReturnEl && document.contains(dialogReturnEl) ? dialogReturnEl : null
+        dialogReturnEl = null
+        if (back && window.__v && window.__v.focus) window.__v.focus(back)
+      } catch { /* ignore */ }
+    }
+  }
+  function openOptionDialog(title, subtitle, options, current, onPick) {
+    closeDialog()
+    const screen = $('.screen')
+    if (!screen) return
+    dialogReturnEl = document.querySelector('.screen .focus') || null
+    const bg = document.createElement('div')
+    bg.className = 'dlg-bg vs-dlg'
+    const dlg = document.createElement('div')
+    dlg.className = 'dlg'
+    const h = document.createElement('h3'); h.textContent = title
+    const p = document.createElement('p'); p.textContent = subtitle || ''
+    const list = document.createElement('div'); list.className = 'vs-opts'
+    options.forEach((opt) => {
+      const row = document.createElement('div')
+      row.className = 'vs-opt'
+      row.setAttribute('data-f', '')
+      row.setAttribute('role', 'button')
+      const l = document.createElement('div'); l.className = 'l'
+      const a1 = document.createElement('div'); a1.className = 'a1'; a1.textContent = opt.label
+      const a2 = document.createElement('div'); a2.className = 'a2'; a2.textContent = opt.desc || ''
+      l.appendChild(a1); l.appendChild(a2); row.appendChild(l)
+      if (String(opt.value) === String(current)) {
+        const tick = document.createElement('span'); tick.className = 'tick'; tick.innerHTML = svgIcon('M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z', 24)
+        row.appendChild(tick)
+      }
+      row.addEventListener('click', (event) => {
+        event.preventDefault(); event.stopPropagation()
+        onPick(opt.value)
+        closeDialog()
+      })
+      list.appendChild(row)
+    })
+    const hint = document.createElement('div'); hint.className = 'vs-dlg-hint'; hint.textContent = isTV ? 'Press OK on an option to apply it immediately. Back closes this panel.' : 'Click an option to apply it immediately. Esc closes this panel.'
+    dlg.appendChild(h); dlg.appendChild(p); dlg.appendChild(list); dlg.appendChild(hint)
+    bg.appendChild(dlg)
+    screen.appendChild(bg)
+    bg.addEventListener('click', (event) => { if (event.target === bg) closeDialog() })
+    dialog = { bg }
+    try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+    const v = window.__v
+    const first = list.querySelector('.vs-opt')
+    if (first && v && v.focus) setTimeout(() => v.focus(first), 0)
+  }
+
+  function glassNoteText() {
+    const cap = (glassPerfLevel === 'lite' || glassLowPower) ? GLASS_LOW_BLUR : GLASS_MAX_BLUR
+    const actual = prefs.glass ? Math.round(cap * (prefs.glassBlur / 100)) : 0
+    let text = 'Glass ' + prefs.glassIntensity + '% sets the glass body tint, opacity and edge definition. '
+      + 'Liquid ' + prefs.glassLiquid + '% sets the liquid sheen, specular highlights and colour richness. '
+      + 'Blur ' + prefs.glassBlur + '% (' + actual + 'px) sets only the backdrop softness.'
+    if (!glassBackdropSupported) text += ' Backdrop blur is not available on this renderer; the translucent fallback material is used.'
+    if (glassPerfLevel === 'fallback') text += ' The performance guard switched to the fallback material.'
+    else if (glassPerfLevel === 'lite') text += ' The performance guard reduced the maximum blur.'
+    if (glassLastFps) text += ' Measured ' + glassLastFps + ' fps during the glass probe.'
+    text += ' Video is never blurred; the player uses a translucent control panel.'
+    return text
+  }
+
+  function renderGlassSection(host) {
+    const section = document.createElement('div')
+    section.className = 'vs-glass-section' + (prefs.glass ? '' : ' off')
+    section.setAttribute('data-vs-glass-section', '1')
+
+    const title = document.createElement('h2')
+    title.textContent = 'Liquid Glass'
+    section.appendChild(title)
+    const intro = document.createElement('div')
+    intro.className = 'vs-glass-intro'
+    intro.textContent = 'A layered liquid-glass material for navigation, selectors, dialogs and player controls. Three independent percentage controls: Glass sets the body tint and opacity, Liquid sets sheen and highlights, Blur sets only the backdrop softness. Text, icons, channel logos and video stay sharp.'
+    section.appendChild(intro)
+
+    const card = document.createElement('div')
+    card.className = 'vs-glass-card'
+
+    const toggleRow = document.createElement('div')
+    toggleRow.className = 'vs-glass-toggle'
+    const toggleText = document.createElement('div')
+    toggleText.className = 'l'
+    const toggleTitle = document.createElement('div'); toggleTitle.className = 'a1'; toggleTitle.textContent = 'Liquid Glass'
+    const toggleDesc = document.createElement('div'); toggleDesc.className = 'a2'; toggleDesc.textContent = 'Clear-to-tinted material with three independent % controls: Glass, Liquid and Blur'
+    toggleText.appendChild(toggleTitle); toggleText.appendChild(toggleDesc)
+    toggleRow.appendChild(toggleText)
+    const state = document.createElement('span')
+    state.className = 'vs-glass-state'
+    state.textContent = prefs.glass ? 'ON' : 'OFF'
+    toggleRow.appendChild(state)
+    const sw = document.createElement('div')
+    sw.className = 'vs-switch' + (prefs.glass ? ' on' : '')
+    sw.setAttribute('aria-hidden', 'true')
+    toggleRow.setAttribute('data-f', '')
+    toggleRow.setAttribute('role', 'switch')
+    toggleRow.setAttribute('aria-checked', prefs.glass ? 'true' : 'false')
+    toggleRow.setAttribute('aria-label', 'Liquid Glass')
+    toggleRow.addEventListener('vfocus', () => { try { toggleRow.scrollIntoView({ block: 'nearest' }) } catch { /* ignore */ } })
+    toggleRow.addEventListener('click', (event) => {
+      event.preventDefault(); event.stopPropagation()
+      prefs.glass = !prefs.glass
+      if (prefs.glass) { glassPerfLevel = 'normal'; glassProbed = false; glassLastFps = 0 }
+      savePrefs({ glass: prefs.glass })
+      if (prefs.glass) scheduleGlassProbe()
+      refreshAppearanceRows()
+      toast('Liquid Glass ' + (prefs.glass ? 'enabled' : 'disabled'))
+    })
+    toggleRow.appendChild(sw)
+    card.appendChild(toggleRow)
+
+    let note = null
+    let sampleMeta = null
+    const updateNote = () => { if (note) note.textContent = glassNoteText() }
+    const updatePreviewMeta = () => {
+      if (sampleMeta) sampleMeta.textContent = 'Glass ' + prefs.glassIntensity + '%  \u00b7  Liquid ' + prefs.glassLiquid + '%  \u00b7  Blur ' + prefs.glassBlur + '%'
+    }
+
+    const addControl = (key, label, help, value, max) => {
+      const control = document.createElement('div')
+      control.className = 'vs-glass-control'
+      const head = document.createElement('div')
+      head.className = 'vs-glass-blur-head'
+      const headLabel = document.createElement('div'); headLabel.className = 'a1'; headLabel.textContent = label
+      const headValue = document.createElement('span'); headValue.className = 'vs-glass-blur-value'; headValue.textContent = value + '%'
+      head.appendChild(headLabel); head.appendChild(headValue)
+      control.appendChild(head)
+      const helper = document.createElement('div'); helper.className = 'vs-glass-help'; helper.textContent = help
+      control.appendChild(helper)
+      const range = document.createElement('input')
+      range.className = 'vs-range'
+      range.type = 'range'
+      range.min = '0'; range.max = String(max); range.step = '1'
+      range.value = String(value)
+      range.disabled = !prefs.glass
+      range.setAttribute('aria-label', label)
+      range.setAttribute('aria-valuetext', value + '%')
+      if (!range.disabled) range.setAttribute('data-f', '')
+      range.addEventListener('vfocus', () => {
+        try { range.scrollIntoView({ block: 'nearest' }) } catch { /* ignore */ }
+        try { range.setAttribute('aria-valuetext', range.value + '%') } catch { /* ignore */ }
+      })
+      range.addEventListener('input', () => {
+        const next = Number(range.value)
+        headValue.textContent = next + '%'
+        range.setAttribute('aria-valuetext', next + '%')
+        savePrefs({ [key]: next })
+        updatePreviewMeta()
+        updateNote()
+      })
+      range.addEventListener('keydown', (event) => {
+        if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+          event.stopPropagation()
+        }
+      }, true)
+      control.appendChild(range)
+      const marks = document.createElement('div')
+      marks.className = 'vs-glass-marks'
+      ;['0%', '20%', '40%', '60%', '80%', '100%'].forEach((text) => {
+        const mark = document.createElement('span'); mark.textContent = text; marks.appendChild(mark)
+      })
+      control.appendChild(marks)
+      card.appendChild(control)
+      return control
+    }
+
+    addControl('glassIntensity', 'Glass',
+      'Controls the glass body: tint, surface opacity and edge definition.', prefs.glassIntensity, 100)
+    addControl('glassLiquid', 'Liquid',
+      'Controls the liquid finish: sheen, specular highlights and colour richness.', prefs.glassLiquid, 100)
+    addControl('glassBlur', 'Blur',
+      'Controls how softly the content behind the glass is blurred (max 32px).', prefs.glassBlur, 100)
+
+    const previewLabel = document.createElement('div')
+    previewLabel.className = 'vs-glass-help'
+    previewLabel.style.marginTop = '18px'
+    previewLabel.style.letterSpacing = '.10em'
+    previewLabel.textContent = 'MATERIAL PREVIEW'
+    card.appendChild(previewLabel)
+
+    const preview = document.createElement('div')
+    preview.className = 'vs-glass-preview'
+    const artA = document.createElement('div'); artA.className = 'art-card art-a'; preview.appendChild(artA)
+    const artB = document.createElement('div'); artB.className = 'art-card art-b'; preview.appendChild(artB)
+    const artC = document.createElement('div'); artC.className = 'art-card art-c'; preview.appendChild(artC)
+    const artLogo = document.createElement('div'); artLogo.className = 'art-logo'; preview.appendChild(artLogo)
+    const line1 = document.createElement('div'); line1.className = 'art-line'; line1.style.top = '134px'; line1.style.width = '170px'; preview.appendChild(line1)
+    const line2 = document.createElement('div'); line2.className = 'art-line'; line2.style.top = '154px'; line2.style.width = '112px'; preview.appendChild(line2)
+    const sample = document.createElement('div')
+    sample.className = 'vs-glass-sample'
+    const sampleTitle = document.createElement('div'); sampleTitle.className = 'vs-sample-title'; sampleTitle.textContent = 'LUCIFER'
+    sampleMeta = document.createElement('div'); sampleMeta.className = 'vs-sample-meta'
+    sample.appendChild(sampleTitle); sample.appendChild(sampleMeta)
+    preview.appendChild(sample)
+    card.appendChild(preview)
+
+    note = document.createElement('div')
+    note.className = 'vs-glass-note'
+    note.textContent = glassNoteText()
+    card.appendChild(note)
+    section.appendChild(card)
+    host.appendChild(section)
+    updatePreviewMeta()
+    return section
+  }
+
+  function appearanceRows(host) {
+    if (!host) return
+    const oldGlass = host.querySelector('[data-vs-glass-section]')
+    if (oldGlass) oldGlass.remove()
+    const f = FAMILIES[prefs.family] || FAMILIES['sf-pro']
+    const fi = familyInfo(prefs.family)
+    const rowData = [
+      { key: 'family', label: 'Font Family', desc: 'Interface typeface', value: f.label + (fi.installed ? '' : ' (fallback)') },
+      { key: 'style', label: 'Font Style', desc: 'Normal, SemiBold, Bold or Italic', value: (STYLES[prefs.style] || STYLES.normal).label },
+      { key: 'size', label: 'Font Size', desc: 'Typography scale, fixed 1920x1080 canvas', value: prefs.size + '%' },
+      { key: 'theme', label: 'Theme', desc: 'Dark Mode keeps the original LUCIFER look', value: prefs.theme === 'light' ? 'Light Mode' : 'Dark Mode' },
+      { key: 'keys', label: isTV ? 'Player controls' : 'Keyboard Shortcuts', desc: isTV ? 'Remote and Magic Remote reference' : 'Player and navigation reference', value: 'View' },
+      { key: 'reset', label: 'Reset Appearance', desc: 'Restore SF Pro, Normal, 100%, Dark Mode and Glass On (60/60/50)', value: '' },
+    ]
+    rowData.forEach((d) => {
+      let row = host.querySelector('[data-vs-row="' + d.key + '"]')
+      if (!row) {
+        row = document.createElement('div')
+        row.className = 'srow'
+        row.setAttribute('data-f', '')
+        row.setAttribute('data-vs-row', d.key)
+        row.innerHTML = '<div class="l"><div class="lb p"></div><div class="ds s"></div></div><div class="v s"></div><span class="chev m">' + svgIcon(ICON.right, 18) + '</span>'
+        row.addEventListener('click', () => openAppearanceDialog(d.key))
+        row.addEventListener('vfocus', () => { try { row.scrollIntoView({ block: 'nearest' }) } catch { /* ignore */ } })
+        host.appendChild(row)
+      }
+      row.querySelector('.lb').textContent = d.label
+      row.querySelector('.ds').textContent = d.desc
+      const value = row.querySelector('.v')
+      value.textContent = d.value
+      value.style.display = d.value ? '' : 'none'
+    })
+    const glassSection = renderGlassSection(host)
+    const themeRow = host.querySelector('[data-vs-row="theme"]')
+    if (themeRow) themeRow.after(glassSection)
+  }
+  function openAppearanceDialog(key) {
+    if (key === 'family') {
+      openOptionDialog('Font Family', 'SF fonts are used when installed; Windows-safe fallbacks are used otherwise. No fonts are bundled.', Object.keys(FAMILIES).map((id) => {
+        const f = FAMILIES[id]; const info = familyInfo(id)
+        return { value: id, label: f.label, desc: f.desc + ' - ' + (info.installed ? 'installed' : 'fallback: ' + f.fallback) }
+      }), prefs.family, (v) => { savePrefs({ family: v }); refreshAppearanceRows() })
+    } else if (key === 'style') {
+      openOptionDialog('Font Style', 'Applies to text across LUCIFER. Icons and channel artwork are untouched.', Object.keys(STYLES).map((id) => ({ value: id, label: STYLES[id].label, desc: STYLES[id].desc })), prefs.style, (v) => { savePrefs({ style: v }); refreshAppearanceRows() })
+    } else if (key === 'size') {
+      openOptionDialog('Font Size', 'Scales typography only. The 1920x1080 canvas and video imagery stay fixed.', SIZES.map((n) => ({ value: n, label: n + '%', desc: n === 100 ? 'Default size' : (n < 100 ? 'Smaller typography' : 'Larger typography') })), prefs.size, (v) => { savePrefs({ size: Number(v) }); refreshAppearanceRows() })
+    } else if (key === 'theme') {
+      openOptionDialog('Theme', 'Theme tokens update backgrounds, text, cards, dialogs, focus states and player controls. Channel logos keep their original colours.', Object.keys(THEMES).map((id) => ({ value: id, label: THEMES[id].label, desc: THEMES[id].desc })), prefs.theme, (v) => { savePrefs({ theme: v }); refreshAppearanceRows() })
+    } else if (key === 'keys') {
+      const opts = isTV ? [
+        { value: 'ok', label: 'OK', desc: 'Play / pause, or activate the focused control' },
+        { value: 'dpad', label: 'D-pad', desc: 'Show the player HUD and move between HUD buttons' },
+        { value: 'ch', label: 'Up / Down · CH keys', desc: 'Open the channel list or switch channels' },
+        { value: 'back', label: 'Back', desc: 'Close a panel, hide the HUD, then leave the player' },
+        { value: 'audio', label: 'Mute button · volume bar', desc: 'OK mutes; on the volume bar Left / Right adjust in-app volume' },
+        { value: 'pointer', label: 'Magic Remote pointer', desc: 'Hover cards and drag the seek and volume bars' },
+      ] : [
+        { value: 'space', label: 'Space', desc: 'Play / pause' },
+        { value: 'left', label: 'Left / Right', desc: 'Seek 10 seconds when the stream supports seeking' },
+        { value: 'f', label: 'F / F11', desc: 'Toggle fullscreen' },
+        { value: 'esc', label: 'Escape', desc: 'Exit fullscreen first, then leave the player' },
+        { value: 'm', label: 'M', desc: 'Mute / unmute' },
+        { value: 'home', label: 'Home / End', desc: 'Seek to beginning / end when supported' },
+      ]
+      openOptionDialog(isTV ? 'Player Controls' : 'Keyboard Shortcuts', isTV ? 'The remote keeps its normal TV player behaviour. The glass HUD adds an audio mute button, an in-app volume bar and Magic Remote pointer seeking.' : 'Player shortcuts are active only while the player is open and never intercept text inputs.', opts, '', () => {})
+    } else if (key === 'reset') {
+      prefs = Object.assign({}, DEFAULT_PREFS)
+      glassPerfLevel = 'normal'
+      glassProbed = false
+      glassLastFps = 0
+      try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch {}
+      applyAppearance(); refreshAppearanceRows(); toast('Appearance reset')
+    }
+  }
+  function refreshAppearanceRows() {
+    if (!appearanceScreenEl) return
+    const host = appearanceScreenEl.querySelector('.vs-appearance-rows')
+    if (!host) return
+    const focused = host.querySelector('.focus')
+    let restore = ''
+    if (focused) {
+      const rowKey = focused.getAttribute('data-vs-row')
+      if (rowKey) restore = '[data-vs-row="' + rowKey + '"]'
+      else if (focused.classList.contains('vs-switch') || focused.classList.contains('vs-glass-toggle')) restore = '.vs-glass-toggle'
+      else if (focused.classList.contains('vs-range')) {
+        const idx = Array.from(host.querySelectorAll('.vs-range')).indexOf(focused)
+        if (idx >= 0) restore = 'range:' + idx
+      }
+    }
+    appearanceRows(host)
+    const summary = $('.set-main [data-vs-appearance-row] .v')
+    if (summary) summary.textContent = appearanceSummary()
+    if (restore && !dialog && window.__v && window.__v.focus) {
+      try {
+        let el = restore.indexOf('range:') === 0
+          ? host.querySelectorAll('.vs-range')[Number(restore.slice(6))]
+          : host.querySelector(restore)
+        if (el && el.disabled) el = host.querySelector('.vs-switch')
+        if (el) window.__v.focus(el)
+      } catch { /* ignore */ }
+    }
+  }
+
+  function settingsNavItem(label, iconPath, onClick, active) {
+    const item = document.createElement('div')
+    item.className = 'sitem' + (active ? ' on' : '')
+    item.setAttribute('data-f', '')
+    item.innerHTML = (iconPath ? svgIcon(iconPath, 26) : '') + '<span>' + label + '</span><span class="chev">' + svgIcon(ICON.right, 18) + '</span>'
+    item.addEventListener('click', onClick)
+    return item
+  }
+  function appearanceScreen() {
+    const root = document.createElement('div')
+    root.className = 'screen vs-appearance-screen'
+    appearanceScreenEl = root
+    const side = document.createElement('div'); side.className = 'set-side'; root.appendChild(side)
+    const back = document.createElement('div'); back.className = 'backp'; back.setAttribute('data-f', '')
+    back.innerHTML = svgIcon(ICON.back, 20) + 'Home'
+    back.addEventListener('click', () => { if (window.__v) window.__v.App.go('home') })
+    root.appendChild(back)
+    const nav = document.createElement('div'); nav.className = 'set-nav'
+    const h1 = document.createElement('h1'); h1.textContent = 'Settings'; nav.appendChild(h1)
+    nav.appendChild(settingsNavItem('Library', 'M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z', () => window.__v.App.go('settings'), false))
+    nav.appendChild(settingsNavItem('Appearance', ICON.palette, () => {}, true))
+    nav.appendChild(settingsNavItem('Startup', ICON.play, () => window.__v.App.go('settings', { cat: 1 }), false))
+    nav.appendChild(settingsNavItem('Account', 'M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z', () => window.__v.App.go('settings', { cat: 2 }), false))
+    nav.appendChild(settingsNavItem('About', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z', () => window.__v.App.go('settings', { cat: 3 }), false))
+    root.appendChild(nav)
+    const main = document.createElement('div'); main.className = 'set-main'
+    const title = document.createElement('h1'); title.textContent = 'Appearance'
+    const intro = document.createElement('div'); intro.className = 'intro'; intro.textContent = isTV
+      ? 'Personalise LUCIFER on this TV. Changes apply immediately and persist after restart. Liquid Glass is on by default with independent Glass, Liquid and Blur % controls. Use the remote D-pad: Left / Right adjust a focused slider, Up / Down move between controls.'
+      : 'Personalise LUCIFER Desktop. Changes apply immediately and persist after restart. Liquid Glass is on by default with independent Glass, Liquid and Blur % controls. The 1920x1080 canvas stays fixed and channel artwork is never filtered or recoloured.'
+    const rows = document.createElement('div'); rows.className = 'vs-appearance-rows'
+    main.appendChild(title); main.appendChild(intro); main.appendChild(rows)
+    root.appendChild(main)
+    return {
+      el: root,
+      mount() {
+        appearanceRows(rows)
+        setTimeout(() => {
+          const first = root.querySelector('.srow')
+          if (first && window.__v && window.__v.focus) window.__v.focus(first)
+        }, 0)
+      },
+      unmount() { closeDialog(); appearanceScreenEl = null },
+      onBack() { if (dialog) { closeDialog(); return true } if (window.__v) window.__v.App.go('settings'); return true },
+      onKey(k) { if (k && k.type === 'back' && dialog) { closeDialog(); return true } return false },
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  StreamBox source manager (select, rename, replace ID, remove, add)
+   * ------------------------------------------------------------------ */
+  const SOURCES_KEY = 'vistaar.desktop.sources.v1'
+  const SRC_EDIT_ICON = 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z'
+  const SRC_TRASH_ICON = 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z'
+  const SRC_PLUS_ICON = 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'
+  const SRC_CHECK_ICON = 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'
+  let srcUi = null
+  let srcEditUi = null
+  let srcReloadToken = 0
+
+  function normalizeSourceUri(value) {
+    const s = String(value == null ? '' : value).trim()
+    let m = /^([0-9a-fA-F]{32})$/.exec(s)
+    if (m) return 'streambox://open/' + m[1].toLowerCase()
+    m = /^streambox:\/\/open\/([0-9a-fA-F]{32})\/?$/i.exec(s)
+    return m ? 'streambox://open/' + m[1].toLowerCase() : ''
+  }
+  function cleanSourceName(value, fallback) {
+    const s = String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 48)
+    return s || fallback || 'StreamBox'
+  }
+  function readSourceList() {
+    const api = window.__vistaarSourceApi
+    let live = []
+    if (api && typeof api.list === 'function') { try { live = api.list() || [] } catch { live = [] } }
+    return live.map((s) => ({
+      id: String(s.id),
+      name: cleanSourceName(s.name, 'StreamBox'),
+      uri: normalizeSourceUri(s.uri) || String(s.uri || ''),
+    }))
+  }
+  function saveSourcePrefs(list) {
+    try { localStorage.setItem(SOURCES_KEY, JSON.stringify(list)) } catch { /* private profile */ }
+  }
+  function pushSourceList(list) {
+    const api = window.__vistaarSourceApi
+    if (api && typeof api.setList === 'function') {
+      try { api.setList(list.map((s) => ({ id: s.id, name: s.name, uri: s.uri }))) } catch { /* ignore */ }
+    }
+    saveSourcePrefs(list)
+  }
+  function sourceAvailable(id, Bt) {
+    return !!(Bt && ((Bt.sources && Bt.sources[id]) || (id === 'main-streambox' && Bt.box)))
+  }
+  function syncMainSourceUri() {
+    const v = window.__v
+    if (!v || !v.store) return
+    const list = readSourceList()
+    const main = list.find((s) => s.id === 'main-streambox')
+    const cur = normalizeSourceUri(v.store.playlistUrl)
+    if (main && cur && main.uri !== cur) {
+      main.uri = cur
+      pushSourceList(list)
+    }
+  }
+  function nextSourceName(list) {
+    const names = new Set((list || []).map((s) => String(s.name || '').toLowerCase()))
+    let n = (list || []).length + 1
+    let name = 'StreamBox ' + n
+    while (names.has(name.toLowerCase())) { n++; name = 'StreamBox ' + n }
+    return name
+  }
+  function sourceStatusText(s, Bt) {
+    const token = s.uri.slice(-32)
+    const short = token.length >= 32 ? token.slice(0, 6) + '\u2026' + token.slice(-4) : token
+    const state = sourceAvailable(s.id, Bt) ? 'StreamBox source' : (Bt && Bt.loading ? 'Loading feed\u2026' : 'Unavailable right now')
+    return state + '  \u00b7  ' + short
+  }
+  function updateSourceLabels() {
+    const api = window.__vistaarSourceApi
+    if (!api) return
+    let label = ''
+    try { label = api.label() } catch { return }
+    $$('.col-cats .srccat').forEach((chip) => {
+      const first = chip.firstElementChild
+      if (first && first.textContent.trim() === 'Source') {
+        const n = chip.querySelector('.n')
+        if (n) n.textContent = label
+      }
+    })
+    const rowValue = $('[data-vistaar-sources] .v')
+    if (rowValue) rowValue.textContent = label
+  }
+  async function refreshManagedSources() {
+    const v = window.__v
+    const Bt = v && v.Free
+    if (!Bt || !readSourceList().length) { updateSourceLabels(); return }
+    const token = ++srcReloadToken
+    for (let i = 0; i < 30 && Bt.loading; i++) await new Promise((r) => setTimeout(r, 250))
+    if (token !== srcReloadToken) return
+    // Bt.load(true, ...) tries a fresh resolve/feed first and falls back to the
+    // feed already cached in localStorage when the provider token is briefly
+    // unavailable. Bt.refreshStreamBox() is fresh-only and would drop those
+    // sources, so source edits use the cached-fallback loader instead. The
+    // patched API reload also notifies the app catalogue (Hs) so the merged
+    // lists redraw after the feeds arrive.
+    try {
+      const api = window.__vistaarSourceApi
+      if (api && typeof api.reload === 'function') api.reload()
+      else Bt.load(true, () => {})
+    } catch { /* reported through the source rows */ }
+    setTimeout(() => { if (token === srcReloadToken && srcUi && srcUi.refresh) srcUi.refresh() }, 90)
+    await new Promise((resolve) => {
+      let waited = 0
+      const tick = () => {
+        if (token !== srcReloadToken) { resolve(); return }
+        if (!Bt.loading || waited >= 45000) { resolve(); return }
+        waited += 200
+        setTimeout(tick, 200)
+      }
+      setTimeout(tick, 250)
+    })
+    if (token !== srcReloadToken) return
+    updateSourceLabels()
+    if (srcUi && srcUi.refresh) srcUi.refresh()
+    toast(Bt.error ? 'Sources updated: ' + Bt.error : 'Sources updated')
+  }
+  function applyManagedSourceList(nextList, focusKey) {
+    const v = window.__v
+    const Bt = v && v.Free
+    const he = v && v.store
+    const prev = readSourceList()
+    const prevById = new Map(prev.map((s) => [s.id, s]))
+    const nextById = new Map(nextList.map((s) => [s.id, s]))
+    let structural = prev.length !== nextList.length
+    prev.forEach((s) => { const n = nextById.get(s.id); if (!n || n.uri !== s.uri) structural = true })
+    nextList.forEach((s) => { if (!prevById.has(s.id)) structural = true })
+    pushSourceList(nextList)
+    if (!v || !Bt || !he) return
+    const main = nextList.find((s) => s.id === 'main-streambox')
+    const streamOn = /^streambox:\/\/open\//i.test(String(he.playlistUrl || ''))
+    if (nextList.length) {
+      if (main) he.playlistUrl = main.uri
+      else if (!streamOn) he.playlistUrl = nextList[0].uri
+    } else if (streamOn) {
+      he.playlistUrl = typeof Bt.normalUrl === 'function' ? Bt.normalUrl() : (he.freeBaseUrl || '')
+    }
+    if (structural) {
+      Bt.sources = {}
+      Bt.box = null
+    }
+    try { Bt.publish() } catch { /* best effort before the fresh feeds arrive */ }
+    updateSourceLabels()
+    if (srcUi && srcUi.refresh) srcUi.refresh(focusKey)
+    if (structural && nextList.length) {
+      toast('Refreshing sources\u2026')
+      refreshManagedSources()
+    } else if (structural && !nextList.length) {
+      toast('All StreamBox sources removed')
+    }
+  }
+  function dialogButton(label, cls, key, onClick) {
+    const b = document.createElement('div')
+    b.className = 'btn' + (cls ? ' ' + cls : '')
+    b.setAttribute('data-f', '')
+    b.setAttribute('role', 'button')
+    if (key) b.setAttribute('data-vs-key', key)
+    b.textContent = label
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onClick(e) })
+    return b
+  }
+  function closeSourceEdit(restoreFocus) {
+    const ed = srcEditUi
+    if (!ed) return
+    srcEditUi = null
+    if (ed.bg && ed.bg.parentNode) ed.bg.parentNode.removeChild(ed.bg)
+    if (srcUi) {
+      try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(srcUi.bg) } catch { /* ignore */ }
+      if (restoreFocus !== false) {
+        const target = (ed.beforeFocus && srcUi.dlg.contains(ed.beforeFocus)) ? ed.beforeFocus : srcUi.dlg.querySelector('[data-f]')
+        try { if (target && window.__v && window.__v.focus) window.__v.focus(target) } catch { /* ignore */ }
+      }
+    }
+  }
+  function closeSourceManager(restoreFocus) {
+    if (srcEditUi) closeSourceEdit(false)
+    const ui = srcUi
+    if (!ui) return
+    srcUi = null
+    clearTimeout(ui.state.pendingTimer)
+    if (ui.bg && ui.bg.parentNode) ui.bg.parentNode.removeChild(ui.bg)
+    try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope($('.screen') || document) } catch { /* ignore */ }
+    if (restoreFocus !== false && ui.state.prevFocus && document.contains(ui.state.prevFocus)) {
+      try { window.__v.focus(ui.state.prevFocus) } catch { /* ignore */ }
+    }
+    updateSourceLabels()
+  }
+  function applySourceSelection() {
+    const ui = srcUi
+    if (!ui) return
+    const st = ui.state
+    const ids = st.list.map((s) => s.id).filter((id) => st.selected.indexOf(id) >= 0)
+    const chosen = (!st.allMode && ids.length && ids.length !== st.list.length) ? ids.join(',') : 'all'
+    const after = st.after
+    closeSourceManager()
+    const api = window.__vistaarSourceApi
+    if (api && api.apply) { try { api.apply(chosen) } catch { /* ignore */ } }
+    if (after) { try { after() } catch { /* ignore */ } }
+    updateSourceLabels()
+  }
+  function openSourceEditor(source, mode) {
+    if (!srcUi) return
+    if (srcEditUi) closeSourceEdit(false)
+    const ui = srcUi
+    const isEdit = mode === 'edit' && !!source
+    const beforeFocus = ui.dlg.querySelector('.focus')
+    const bg = document.createElement('div')
+    bg.className = 'dlg-bg vs-dlg vs-srcedit-bg'
+    const dlg = document.createElement('div')
+    dlg.className = 'dlg srcdlg vs-srcedit' + (isTV ? ' tv' : '')
+
+    const title = document.createElement('h3')
+    title.textContent = isEdit ? 'Edit StreamBox Source' : 'Add StreamBox Source'
+    const lead = document.createElement('div')
+    lead.className = 'lead'
+    lead.textContent = isTV
+      ? (isEdit
+        ? 'Choose Title or StreamBox ID, type with the on-screen keyboard, then select Save changes. Changing the ID reloads its channels.'
+        : 'Choose Title or StreamBox ID, type with the on-screen keyboard, then select Add source. Title is optional.')
+      : (isEdit
+        ? 'Rename this source or replace its StreamBox ID. Changing the ID reloads its channels after saving.'
+        : 'Give the new source a title and paste its StreamBox link or 32-character token. Ctrl+V paste works in both fields.')
+
+    const f1 = document.createElement(isTV ? 'div' : 'label'); f1.className = 'vs-field'
+    const l1 = document.createElement('span'); l1.className = 'vs-flabel'; l1.textContent = 'Title'
+    const in1 = document.createElement('input')
+    in1.className = 'vs-text-input'; in1.type = 'text'; in1.maxLength = 48
+    in1.spellcheck = false; in1.autocomplete = 'off'; in1.placeholder = 'e.g. Main StreamBox'
+    in1.value = isEdit ? source.name : ''
+    f1.appendChild(l1); f1.appendChild(in1)
+
+    const f2 = document.createElement(isTV ? 'div' : 'label'); f2.className = 'vs-field'
+    const l2 = document.createElement('span'); l2.className = 'vs-flabel'; l2.textContent = 'StreamBox ID / link'
+    const in2 = document.createElement('input')
+    in2.className = 'vs-text-input mono'; in2.type = 'text'; in2.maxLength = 200
+    in2.spellcheck = false; in2.autocomplete = 'off'; in2.autocapitalize = 'off'
+    in2.placeholder = 'streambox://open/\u2026 or 32-character token'
+    in2.value = isEdit ? source.uri : ''
+    f2.appendChild(l2); f2.appendChild(in2)
+
+    const msg = document.createElement('div'); msg.className = 'vs-msg'
+    const actions = document.createElement('div'); actions.className = 'vs-actions'
+    const cancel = dialogButton('Cancel', 'ghost', 'edit-cancel', () => closeSourceEdit(true))
+    const save = dialogButton(isEdit ? 'Save changes' : 'Add source', '', 'edit-save', () => submit())
+    actions.appendChild(cancel); actions.appendChild(save)
+
+    // TV remote path: native text inputs cannot be driven by a standard D-pad,
+    // so the TV package renders focusable field boxes plus a compact on-screen
+    // keyboard inside the same dialog. A connected USB/Bluetooth keyboard also
+    // types into whichever field is active.
+    let tv = null
+    const tvActiveInput = () => (tv && tv.active === 'name' ? in1 : in2)
+    const tvAppend = (ch) => {
+      if (!tv) return
+      const target = tvActiveInput()
+      const max = target === in1 ? 48 : 200
+      if (target.value.length >= max) return
+      target.value += ch
+      target.dispatchEvent(new Event('input', { bubbles: true }))
+      tvPaint()
+    }
+    const tvBackspace = () => {
+      if (!tv) return
+      const target = tvActiveInput()
+      target.value = String(target.value || '').slice(0, -1)
+      target.dispatchEvent(new Event('input', { bubbles: true }))
+      tvPaint()
+    }
+    const tvClear = () => {
+      if (!tv) return
+      tvActiveInput().value = ''
+      tvActiveInput().dispatchEvent(new Event('input', { bubbles: true }))
+      tvPaint()
+    }
+    const tvPaintActive = () => {
+      if (!tv) return
+      tv.box1.classList.toggle('active', tv.active === 'name')
+      tv.box2.classList.toggle('active', tv.active === 'uri')
+    }
+    function tvPaint() {
+      if (!tv) return
+      const pairs = [
+        [tv.box1, in1, 'Optional title — e.g. JioTv Plus'],
+        [tv.box2, in2, 'streambox://open/… or 32-character token'],
+      ]
+      pairs.forEach(([box, input, placeholder]) => {
+        const val = String(input.value || '')
+        if (val) { if (box.textContent !== val) box.textContent = val; return }
+        box.innerHTML = ''
+        const ph = document.createElement('span'); ph.className = 'ph'; ph.textContent = placeholder
+        box.appendChild(ph)
+      })
+      tvPaintActive()
+    }
+    function tvFocusField(which, moveFocus) {
+      if (!tv) return
+      tv.active = which === 'name' ? 'name' : 'uri'
+      tvPaint()
+      if (moveFocus) {
+        const box = tv.active === 'name' ? tv.box1 : tv.box2
+        try { if (window.__v && window.__v.focus) window.__v.focus(box) } catch { /* ignore */ }
+      }
+    }
+    if (isTV) {
+      in1.style.display = 'none'; in2.style.display = 'none'
+      in1.tabIndex = -1; in2.tabIndex = -1
+      const makeBox = (which, mono) => {
+        const box = document.createElement('div')
+        box.className = 'vs-tvfield' + (mono ? ' mono' : '')
+        box.setAttribute('data-f', ''); box.setAttribute('role', 'textbox')
+        box.setAttribute('data-vs-key', 'field:' + which)
+        box.addEventListener('click', (e) => {
+          e.preventDefault(); e.stopPropagation()
+          if (tv) { tv.active = which === 'name' ? 'name' : 'uri'; tvPaint() }
+        })
+        box.addEventListener('vfocus', () => {
+          if (tv) { tv.active = which === 'name' ? 'name' : 'uri'; tvPaintActive() }
+        })
+        return box
+      }
+      const box1 = makeBox('name', false)
+      const box2 = makeBox('uri', true)
+      f1.appendChild(box1); f2.appendChild(box2)
+      const kb = document.createElement('div'); kb.className = 'vs-tvkb'
+      const makeKey = (label, action, cls, name) => {
+        const key = document.createElement('div')
+        key.className = 'vs-tvkb-key' + (cls ? ' ' + cls : '')
+        key.setAttribute('data-f', ''); key.setAttribute('role', 'button')
+        key.setAttribute('data-vs-key', 'key:' + name)
+        key.textContent = label
+        key.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); action() })
+        return key
+      }
+      const addRow = (keys) => {
+        const row = document.createElement('div'); row.className = 'vs-tvkb-row'
+        keys.forEach((k) => row.appendChild(k)); kb.appendChild(row)
+      }
+      ;[
+        '1234567890'.split(''),
+        'QWERTYUIOP'.split(''),
+        'ASDFGHJKL'.split(''),
+        ['Z', 'X', 'C', 'V', 'B', 'N', 'M', '-', '_', '.', '/', ':'],
+      ].forEach((chars, ri) => addRow(chars.map((ch) => makeKey(ch, () => tvAppend(ch), '', 'ch' + ri + ':' + ch))))
+      addRow([
+        makeKey('Space', () => tvAppend(' '), 'wide', 'space'),
+        makeKey('Backspace', () => tvBackspace(), 'wide', 'back'),
+        makeKey('Clear', () => tvClear(), 'wide', 'clear'),
+      ])
+      tv = {
+        active: isEdit ? 'name' : 'uri',
+        box1, box2, kb,
+        appendChar: tvAppend,
+        backspace: tvBackspace,
+      }
+      tvPaint()
+      dlg.appendChild(title); dlg.appendChild(lead); dlg.appendChild(f1); dlg.appendChild(f2)
+      dlg.appendChild(kb); dlg.appendChild(msg); dlg.appendChild(actions)
+    } else {
+      dlg.appendChild(title); dlg.appendChild(lead); dlg.appendChild(f1); dlg.appendChild(f2); dlg.appendChild(msg); dlg.appendChild(actions)
+    }
+    bg.appendChild(dlg)
+
+    function submit() {
+      const name = cleanSourceName(in1.value, isEdit ? source.name : nextSourceName(ui.state.list))
+      const uri = normalizeSourceUri(in2.value)
+      if (!uri) {
+        msg.textContent = 'Enter a full streambox://open/\u2026 link or its 32-character token.'
+        msg.classList.add('err')
+        if (tv) tvFocusField('uri', true)
+        else { in2.focus(); in2.select() }
+        return
+      }
+      const dup = ui.state.list.find((s) => s.uri === uri && (!isEdit || s.id !== source.id))
+      if (dup) {
+        msg.textContent = 'That StreamBox link is already used by "' + dup.name + '".'
+        msg.classList.add('err')
+        if (tv) tvFocusField('uri', true)
+        else { in2.focus(); in2.select() }
+        return
+      }
+      msg.textContent = ''; msg.classList.remove('err')
+      let nextList
+      let focusKey
+      if (isEdit) {
+        nextList = ui.state.list.map((s) => s.id === source.id ? { id: s.id, name, uri } : s)
+        focusKey = 'edit:' + source.id
+      } else {
+        let id = 'src-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
+        while (ui.state.list.some((s) => s.id === id)) id += 'x'
+        nextList = ui.state.list.concat([{ id, name, uri }])
+        focusKey = 'row:' + id
+      }
+      ui.state.list = nextList
+      closeSourceEdit(false)
+      applyManagedSourceList(nextList, focusKey)
+      toast(isEdit ? 'Source saved' : 'Source added')
+    }
+
+    in1.__vsEnter = submit
+    in2.__vsEnter = submit
+    in1.__vsEscape = () => closeSourceEdit(true)
+    in2.__vsEscape = () => closeSourceEdit(true)
+    const clearMsg = () => { if (msg.textContent) { msg.textContent = ''; msg.classList.remove('err') } }
+    in1.addEventListener('input', clearMsg)
+    in2.addEventListener('input', clearMsg)
+
+    const host = ui.bg.parentNode || $('.screen') || document.getElementById('app')
+    if (host) host.appendChild(bg)
+    bg.addEventListener('click', (e) => { if (e.target === bg) closeSourceEdit(true) })
+    srcEditUi = { bg, dlg, beforeFocus, source: isEdit ? source : null, mode: isEdit ? 'edit' : 'add', tv }
+    try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+    setTimeout(() => {
+      if (tv) {
+        try { if (window.__v && window.__v.focus) window.__v.focus(tv.active === 'name' ? tv.box1 : tv.box2) } catch { /* ignore */ }
+        return
+      }
+      try { in1.focus(); if (isEdit) in1.select() } catch { /* ignore */ }
+    }, 30)
+  }
+  function openSourceManager(after) {
+    const v = window.__v
+    if (!v || !v.Free) return
+    if (srcEditUi) closeSourceEdit(false)
+    if (srcUi) closeSourceManager(false)
+    syncMainSourceUri()
+    const screen = $('.screen')
+    if (!screen) return
+    const Bt = v.Free
+    const prevFocus = (typeof v.focused === 'function' && v.focused()) || null
+    const list = readSourceList()
+    const validIds = new Set(list.map((s) => s.id))
+    const selected = String(Bt.srcSel || 'all').split(',').map((x) => x.trim()).filter((id) => id && id !== 'all' && validIds.has(id))
+    const state = {
+      list,
+      selected,
+      allMode: selected.length === 0,
+      after: typeof after === 'function' ? after : null,
+      prevFocus,
+      pendingRemove: '',
+      pendingTimer: 0,
+    }
+
+    const bg = document.createElement('div')
+    bg.className = 'dlg-bg vs-dlg vs-srcmgr-bg'
+    const dlg = document.createElement('div')
+    dlg.className = 'dlg srcdlg vs-srcmgr'
+    const h = document.createElement('h3'); h.textContent = 'StreamBox Sources'
+    const lead = document.createElement('div'); lead.className = 'lead'
+    lead.textContent = 'Tick the sources to merge, then Apply. Edit renames a source or replaces its StreamBox ID; Remove deletes it; Add Source accepts a new link or 32-character token.'
+    const listEl = document.createElement('div'); listEl.className = 'vs-src-list'
+    const emptyEl = document.createElement('div'); emptyEl.className = 'vs-src-empty'
+    emptyEl.style.marginTop = '8px'
+    emptyEl.textContent = 'No StreamBox sources are configured. Add a StreamBox link or 32-character token to restore channels.'
+    const foot = document.createElement('div'); foot.className = 'vs-src-foot'
+    const addBtn = document.createElement('div'); addBtn.className = 'btn vs-addbtn'
+    addBtn.setAttribute('data-f', ''); addBtn.setAttribute('role', 'button'); addBtn.setAttribute('data-vs-key', 'add')
+    addBtn.innerHTML = svgIcon(SRC_PLUS_ICON, 22) + '<span>Add Source</span>'
+    addBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openSourceEditor(null, 'add') })
+    const spacer = document.createElement('div'); spacer.className = 'vs-src-spacer'
+    const cancelBtn = dialogButton('Cancel', 'ghost', 'cancel', () => closeSourceManager())
+    const applyBtn = dialogButton('Apply', '', 'apply', () => applySourceSelection())
+    foot.appendChild(addBtn); foot.appendChild(spacer); foot.appendChild(cancelBtn); foot.appendChild(applyBtn)
+    dlg.appendChild(h); dlg.appendChild(lead); dlg.appendChild(listEl); dlg.appendChild(emptyEl); dlg.appendChild(foot)
+    bg.appendChild(dlg)
+    screen.appendChild(bg)
+    bg.addEventListener('click', (e) => { if (e.target === bg) closeSourceManager() })
+
+    let rowRefs = []
+    const findByKey = (key) => {
+      if (!key) return null
+      const nodes = dlg.querySelectorAll('[data-vs-key]')
+      for (let i = 0; i < nodes.length; i++) if (nodes[i].getAttribute('data-vs-key') === key) return nodes[i]
+      return null
+    }
+    const disarmRemove = () => {
+      clearTimeout(state.pendingTimer)
+      const id = state.pendingRemove
+      state.pendingRemove = ''
+      if (!id) return
+      const btn = findByKey('remove:' + id)
+      if (btn) {
+        btn.classList.remove('confirm')
+        const sp = btn.querySelector('span:last-child')
+        if (sp) sp.textContent = 'Remove'
+      }
+    }
+    const paint = () => {
+      const ids = state.list.map((s) => s.id)
+      state.selected = state.selected.filter((id) => ids.indexOf(id) >= 0)
+      state.allMode = !state.selected.length
+      const allOn = state.allMode || state.selected.length === ids.length
+      rowRefs.forEach((r) => {
+        const on = r.id === '*' ? allOn : (state.allMode || state.selected.indexOf(r.id) >= 0)
+        r.el.classList.toggle('on', on)
+        r.el.setAttribute('aria-checked', on ? 'true' : 'false')
+        r.box.innerHTML = on ? svgIcon(SRC_CHECK_ICON, 18) : ''
+      })
+    }
+    const armRemove = (btn, s) => {
+      if (state.pendingRemove === s.id) {
+        disarmRemove()
+        const idx = state.list.findIndex((x) => x.id === s.id)
+        const next = state.list.filter((x) => x.id !== s.id)
+        state.list = next
+        state.selected = state.selected.filter((id) => id !== s.id)
+        let focusKey = 'row:*'
+        if (next.length) {
+          const neighbor = next[Math.min(Math.max(idx, 0), next.length - 1)]
+          focusKey = 'row:' + neighbor.id
+        } else {
+          focusKey = 'add'
+        }
+        applyManagedSourceList(next, focusKey)
+        toast('Removed ' + s.name)
+        return
+      }
+      disarmRemove()
+      state.pendingRemove = s.id
+      btn.classList.add('confirm')
+      const sp = btn.querySelector('span:last-child')
+      if (sp) sp.textContent = 'Confirm?'
+      state.pendingTimer = setTimeout(() => { if (state.pendingRemove === s.id) disarmRemove() }, 3500)
+    }
+    const sourceRow = (s) => {
+      const row = document.createElement('div')
+      row.className = 'vs-srcrow'
+      // The selectable part is its own focus target. Keeping Edit / Remove as
+      // siblings (not nested inside the checkbox target) lets TV spatial
+      // navigation move Right from the row onto Edit and Remove.
+      const main = document.createElement('div'); main.className = 'vs-src-main'
+      main.setAttribute('data-f', '')
+      main.setAttribute('role', 'checkbox')
+      main.setAttribute('data-vs-key', 'row:' + s.id)
+      const box = document.createElement('span'); box.className = 'vs-src-box'
+      const info = document.createElement('div'); info.className = 'vs-src-info'
+      const name = document.createElement('div'); name.className = 'vs-src-name'; name.textContent = s.name
+      const sub = document.createElement('div'); sub.className = 'vs-src-sub'; sub.textContent = sourceStatusText(s, Bt)
+      info.appendChild(name); info.appendChild(sub)
+      main.appendChild(box); main.appendChild(info)
+      main.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation()
+        disarmRemove()
+        if (state.allMode || !state.selected.length) state.selected = [s.id]
+        else {
+          const at = state.selected.indexOf(s.id)
+          if (at >= 0) state.selected.splice(at, 1)
+          else state.selected.push(s.id)
+        }
+        paint()
+      })
+      const edit = document.createElement('div')
+      edit.className = 'vs-src-act'
+      edit.setAttribute('data-f', ''); edit.setAttribute('role', 'button')
+      edit.setAttribute('title', 'Edit title or replace StreamBox ID')
+      edit.setAttribute('data-vs-key', 'edit:' + s.id)
+      edit.innerHTML = svgIcon(SRC_EDIT_ICON, 18) + '<span>Edit</span>'
+      edit.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); disarmRemove(); openSourceEditor(s, 'edit') })
+      const remove = document.createElement('div')
+      remove.className = 'vs-src-act danger'
+      remove.setAttribute('data-f', ''); remove.setAttribute('role', 'button')
+      remove.setAttribute('title', 'Remove this source')
+      remove.setAttribute('data-vs-key', 'remove:' + s.id)
+      remove.innerHTML = svgIcon(SRC_TRASH_ICON, 18) + '<span>Remove</span>'
+      remove.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); armRemove(remove, s) })
+      ;[main, edit, remove].forEach((el) => {
+        el.addEventListener('vfocus', () => row.classList.add('row-focus'))
+        el.addEventListener('vblur', () => row.classList.remove('row-focus'))
+      })
+      row.appendChild(main); row.appendChild(edit); row.appendChild(remove)
+      return { id: s.id, el: row, main, box, edit, remove }
+    }
+    const renderRows = (focusKey) => {
+      const active = dlg.querySelector('.focus')
+      const activeInList = active && listEl.contains(active) ? active.getAttribute('data-vs-key') : ''
+      const wanted = focusKey !== undefined ? focusKey : activeInList
+      rowRefs = []
+      listEl.innerHTML = ''
+      const allRow = document.createElement('div')
+      allRow.className = 'vs-srcrow'
+      const allMain = document.createElement('div'); allMain.className = 'vs-src-main'
+      allMain.setAttribute('data-f', ''); allMain.setAttribute('role', 'checkbox')
+      allMain.setAttribute('data-vs-key', 'row:*')
+      const allBox = document.createElement('span'); allBox.className = 'vs-src-box'
+      const allInfo = document.createElement('div'); allInfo.className = 'vs-src-info'
+      const allName = document.createElement('div'); allName.className = 'vs-src-name'; allName.textContent = 'All Sources (Merged)'
+      const allSub = document.createElement('div'); allSub.className = 'vs-src-sub'
+      allSub.textContent = state.list.length ? 'Every configured StreamBox source (' + state.list.length + ')' : 'No StreamBox sources configured'
+      allInfo.appendChild(allName); allInfo.appendChild(allSub)
+      allMain.appendChild(allBox); allMain.appendChild(allInfo)
+      allMain.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); disarmRemove(); state.selected = []; paint() })
+      allMain.addEventListener('vfocus', () => allRow.classList.add('row-focus'))
+      allMain.addEventListener('vblur', () => allRow.classList.remove('row-focus'))
+      allRow.appendChild(allMain)
+      rowRefs.push({ id: '*', el: allRow, box: allBox })
+      listEl.appendChild(allRow)
+      state.list.forEach((s) => {
+        const r = sourceRow(s)
+        rowRefs.push(r)
+        listEl.appendChild(r.el)
+      })
+      emptyEl.style.display = state.list.length ? 'none' : ''
+      paint()
+      if (wanted) {
+        const target = findByKey(wanted) || (focusKey !== undefined ? (findByKey('row:*') || findByKey('add')) : null)
+        if (target) { try { if (v.focus) v.focus(target) } catch { /* ignore */ } }
+      }
+    }
+
+    const ui = {
+      bg, dlg, state,
+      refresh(focusKey) { renderRows(focusKey) },
+    }
+    srcUi = ui
+    renderRows('row:*')
+    try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+    try { const first = findByKey('row:*'); if (first && v.focus) v.focus(first) } catch { /* ignore */ }
+  }
+  function initSourceManager() {
+    const api = window.__vistaarSourceApi
+    if (!api || api.__vsManaged) return
+    api.__vsManaged = true
+    api.open = function (after) { openSourceManager(after) }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Auto-update popup (Later / Update) + Settings "Check for updates"
+   * ------------------------------------------------------------------ */
+  let desktopVersion = ''
+  let updateMask = null
+  let updateInfo = null
+  let updateDownloading = false
+  let updateKeyHandler = null
+  let updateButtons = []
+  let updateActive = 0
+  let updateEls = null
+
+  function updateCss() {
+    if (document.getElementById('vs-update-style')) return
+    const st = document.createElement('style')
+    st.id = 'vs-update-style'
+    st.textContent = [
+      '#vs-update-mask{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62);font-family:inherit;color:#f4f4f5;backdrop-filter:blur(4px)}',
+      '#vs-update-mask .vs-update-card{width:min(780px,76vw);max-height:84vh;overflow:auto;background:linear-gradient(135deg,#141821,#0a0c11);border:1px solid rgba(255,255,255,.18);border-radius:26px;padding:36px 40px 32px;box-shadow:0 30px 90px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.12)}',
+      '#vs-update-mask .vs-update-kicker{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#8ad9ff;margin-bottom:12px}',
+      '#vs-update-mask h2{margin:0 0 12px;font-size:32px;line-height:1.12;font-weight:700;color:#f4f4f5}',
+      '#vs-update-mask .vs-update-meta{font-size:15px;color:#a1a1aa;margin-bottom:18px}',
+      '#vs-update-mask .vs-update-notes{font-size:16px;line-height:1.5;color:#d4d4d8;white-space:pre-wrap;word-break:break-word;margin-bottom:18px}',
+      '#vs-update-mask .vs-update-status{font-size:14px;line-height:1.4;color:#fbbf24;min-height:20px;margin-bottom:16px}',
+      '#vs-update-mask .vs-update-track{height:10px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin-bottom:20px;display:none}',
+      '#vs-update-mask .vs-update-bar{height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#7c5cff,#38e8ff);transition:width .18s}',
+      '#vs-update-mask .vs-update-actions{display:flex;gap:14px}',
+      '#vs-update-mask .vs-update-btn{flex:1;min-height:54px;border-radius:16px;border:2px solid transparent;font-size:18px;font-weight:650;cursor:pointer;background:#232733;color:#f4f4f5;outline:none;transition:transform .12s,box-shadow .12s,border-color .12s}',
+      '#vs-update-mask .vs-update-btn.primary{background:#7c5cff;color:#fff}',
+      '#vs-update-mask .vs-update-btn.focus{border-color:#7ee7ff;box-shadow:0 0 0 4px rgba(126,231,255,.24)}',
+      '#vs-update-mask .vs-update-btn:disabled{opacity:.55;cursor:default}'
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+
+  function updateFocusButton(i) {
+    if (!updateButtons.length) return
+    updateActive = (i + updateButtons.length) % updateButtons.length
+    updateButtons.forEach((b, k) => b.classList.toggle('focus', k === updateActive))
+    try { updateButtons[updateActive].focus() } catch { /* ignore */ }
+  }
+
+  function closeUpdateModal() {
+    if (updateKeyHandler) {
+      try { window.removeEventListener('keydown', updateKeyHandler, true) } catch { /* ignore */ }
+      updateKeyHandler = null
+    }
+    if (updateMask && updateMask.parentNode) updateMask.parentNode.removeChild(updateMask)
+    updateMask = null
+    updateEls = null
+    updateButtons = []
+    updateDownloading = false
+  }
+
+  function applyUpdateProgress(progress) {
+    if (!updateMask || !updateEls || !progress) return
+    const pct = Math.max(0, Math.min(100, Number(progress.percent) || 0))
+    if (progress.phase === 'downloading') {
+      updateEls.status.textContent = 'Downloading update… ' + pct + '%'
+      updateEls.track.style.display = 'block'
+      updateEls.bar.style.width = pct + '%'
+      if (updateButtons[0]) updateButtons[0].textContent = 'Downloading ' + pct + '%'
+    } else if (progress.phase === 'verifying') {
+      updateEls.status.textContent = 'Verifying update…'
+      updateEls.track.style.display = 'block'
+      updateEls.bar.style.width = '100%'
+    } else if (progress.phase === 'installing') {
+      updateEls.status.textContent = 'Installing update — the app will restart…'
+      updateEls.track.style.display = 'block'
+      updateEls.bar.style.width = '100%'
+      if (updateButtons[0]) updateButtons[0].textContent = 'Installing…'
+      if (updateEls.actions) updateEls.actions.style.display = 'none'
+    }
+  }
+
+  function showUpdateError(message) {
+    if (!updateMask) return
+    updateDownloading = false
+    const msg = String(message || 'Update failed').slice(0, 180)
+    if (updateEls) {
+      updateEls.status.textContent = 'Update failed: ' + msg
+      if (updateEls.track) updateEls.track.style.display = 'none'
+    }
+    if (updateButtons[0]) { updateButtons[0].disabled = false; updateButtons[0].textContent = 'Retry Update' }
+    if (updateButtons[1]) updateButtons[1].disabled = false
+  }
+
+  function showUpdateModal(info) {
+    if (!info) return
+    updateCss()
+    closeUpdateModal()
+    updateInfo = info
+    updateMask = document.createElement('div')
+    updateMask.id = 'vs-update-mask'
+    updateMask.setAttribute('role', 'dialog')
+    updateMask.setAttribute('aria-modal', 'true')
+    const card = document.createElement('div'); card.className = 'vs-update-card'
+    const kicker = document.createElement('div'); kicker.className = 'vs-update-kicker'; kicker.textContent = 'LUCIFER OPEN SOURCE IPTV'
+    const title = document.createElement('h2'); title.textContent = 'Update available'
+    const meta = document.createElement('div'); meta.className = 'vs-update-meta'
+    const size = Number(info.size) > 0 ? (Number(info.size) >= 1048576 ? (Number(info.size) / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(Number(info.size) / 1024)) + ' KB') + '  ·  ' : ''
+    meta.textContent = 'Version ' + (info.version || '') + '  ·  ' + size + 'you have ' + (info.current || desktopVersion || '')
+    const notes = document.createElement('div'); notes.className = 'vs-update-notes'
+    notes.textContent = String(info.notes || 'A newer version of LUCIFER OPEN SOURCE IPTV is ready.').replace(/\s+\n/g, '\n').trim().slice(0, 900)
+    const status = document.createElement('div'); status.className = 'vs-update-status'
+    const track = document.createElement('div'); track.className = 'vs-update-track'
+    const bar = document.createElement('div'); bar.className = 'vs-update-bar'
+    track.appendChild(bar)
+    const actions = document.createElement('div'); actions.className = 'vs-update-actions'
+    const updateBtn = document.createElement('button'); updateBtn.type = 'button'; updateBtn.className = 'vs-update-btn primary'; updateBtn.textContent = 'Update'
+    const laterBtn = document.createElement('button'); laterBtn.type = 'button'; laterBtn.className = 'vs-update-btn'; laterBtn.textContent = 'Later'
+    laterBtn.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation()
+      if (updateDownloading) return
+      try { if (window.vistaarDesktop && window.vistaarDesktop.dismissUpdate) window.vistaarDesktop.dismissUpdate() } catch { /* ignore */ }
+      closeUpdateModal()
+    })
+    updateBtn.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation()
+      if (updateDownloading) return
+      const api = window.vistaarDesktop
+      if (!api || typeof api.downloadUpdate !== 'function') { showUpdateError('Updater unavailable'); return }
+      updateDownloading = true
+      updateBtn.disabled = true
+      laterBtn.disabled = true
+      updateBtn.textContent = 'Starting…'
+      status.textContent = 'Downloading update… 0%'
+      track.style.display = 'block'
+      bar.style.width = '0%'
+      Promise.resolve(api.downloadUpdate()).then((res) => {
+        if (res && !res.ok) showUpdateError(res.error || 'Could not start download')
+      }).catch((e) => showUpdateError((e && e.message) || 'Could not start download'))
+    })
+    actions.appendChild(updateBtn); actions.appendChild(laterBtn)
+    card.appendChild(kicker); card.appendChild(title); card.appendChild(meta); card.appendChild(notes)
+    card.appendChild(status); card.appendChild(track); card.appendChild(actions)
+    updateMask.appendChild(card)
+    document.body.appendChild(updateMask)
+    updateButtons = [updateBtn, laterBtn]
+    updateActive = 0
+    updateEls = { status, track, bar, actions }
+    updateFocusButton(0)
+    updateKeyHandler = (ev) => {
+      if (!updateMask) return
+      const k = ev.key || ''
+      if (k === 'ArrowLeft' || k === 'ArrowUp') { ev.preventDefault(); ev.stopPropagation(); updateFocusButton(1); return }
+      if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'Tab') { ev.preventDefault(); ev.stopPropagation(); updateFocusButton(0); return }
+      if (k === 'Enter' || k === ' ') {
+        ev.preventDefault(); ev.stopPropagation()
+        if (updateButtons[updateActive] && !updateButtons[updateActive].disabled) updateButtons[updateActive].click()
+        return
+      }
+      if (k === 'Escape') {
+        ev.preventDefault(); ev.stopPropagation()
+        if (!updateDownloading) laterBtn.click()
+      }
+    }
+    window.addEventListener('keydown', updateKeyHandler, true)
+  }
+
+  if (window.vistaarDesktop && typeof window.vistaarDesktop.onUpdateAvailable === 'function') {
+    window.vistaarDesktop.onUpdateAvailable((info) => { try { showUpdateModal(info) } catch { /* ignore */ } })
+    if (typeof window.vistaarDesktop.onUpdateProgress === 'function') {
+      window.vistaarDesktop.onUpdateProgress((progress) => { try { applyUpdateProgress(progress) } catch { /* ignore */ } })
+    }
+    if (typeof window.vistaarDesktop.onUpdateError === 'function') {
+      window.vistaarDesktop.onUpdateError((err) => { try { showUpdateError(err && err.message) } catch { /* ignore */ } })
+    }
+  }
+
+  /* LUCIFER_REMOTE_BEGIN */
+  /* QR generator: qrcode-generator 1.4.4 (c) Kazuhiko Arase, MIT license. */
+  var qrcode=function(){var P=function(x,w){var g=236,l=17,n=x,s=O[w],t=null,r=0,h=null,i=[],v={},_=function(a,f){r=n*4+17,t=function(e){for(var u=new Array(e),o=0;o<e;o+=1){u[o]=new Array(e);for(var d=0;d<e;d+=1)u[o][d]=null}return u}(r),B(0,0),B(r-7,0),B(0,r-7),E(),T(),m(a,f),n>=7&&N(a),h==null&&(h=nr(n,s,i)),U(h,f)},B=function(a,f){for(var e=-1;e<=7;e+=1)if(!(a+e<=-1||r<=a+e))for(var u=-1;u<=7;u+=1)f+u<=-1||r<=f+u||(0<=e&&e<=6&&(u==0||u==6)||0<=u&&u<=6&&(e==0||e==6)||2<=e&&e<=4&&2<=u&&u<=4?t[a+e][f+u]=!0:t[a+e][f+u]=!1)},y=function(){for(var a=0,f=0,e=0;e<8;e+=1){_(!0,e);var u=k.getLostPoint(v);(e==0||a>u)&&(a=u,f=e)}return f},T=function(){for(var a=8;a<r-8;a+=1)t[a][6]==null&&(t[a][6]=a%2==0);for(var f=8;f<r-8;f+=1)t[6][f]==null&&(t[6][f]=f%2==0)},E=function(){for(var a=k.getPatternPosition(n),f=0;f<a.length;f+=1)for(var e=0;e<a.length;e+=1){var u=a[f],o=a[e];if(t[u][o]==null)for(var d=-2;d<=2;d+=1)for(var c=-2;c<=2;c+=1)d==-2||d==2||c==-2||c==2||d==0&&c==0?t[u+d][o+c]=!0:t[u+d][o+c]=!1}},N=function(a){for(var f=k.getBCHTypeNumber(n),e=0;e<18;e+=1){var u=!a&&(f>>e&1)==1;t[Math.floor(e/3)][e%3+r-8-3]=u}for(var e=0;e<18;e+=1){var u=!a&&(f>>e&1)==1;t[e%3+r-8-3][Math.floor(e/3)]=u}},m=function(a,f){for(var e=s<<3|f,u=k.getBCHTypeInfo(e),o=0;o<15;o+=1){var d=!a&&(u>>o&1)==1;o<6?t[o][8]=d:o<8?t[o+1][8]=d:t[r-15+o][8]=d}for(var o=0;o<15;o+=1){var d=!a&&(u>>o&1)==1;o<8?t[8][r-o-1]=d:o<9?t[8][15-o-1+1]=d:t[8][15-o-1]=d}t[r-8][8]=!a},U=function(a,f){for(var e=-1,u=r-1,o=7,d=0,c=k.getMaskFunction(f),p=r-1;p>0;p-=2)for(p==6&&(p-=1);;){for(var b=0;b<2;b+=1)if(t[u][p-b]==null){var C=!1;d<a.length&&(C=(a[d]>>>o&1)==1);var A=c(u,p-b);A&&(C=!C),t[u][p-b]=C,o-=1,o==-1&&(d+=1,o=7)}if(u+=e,u<0||r<=u){u-=e,e=-e;break}}},H=function(a,f){for(var e=0,u=0,o=0,d=new Array(f.length),c=new Array(f.length),p=0;p<f.length;p+=1){var b=f[p].dataCount,C=f[p].totalCount-b;u=Math.max(u,b),o=Math.max(o,C),d[p]=new Array(b);for(var A=0;A<d[p].length;A+=1)d[p][A]=255&a.getBuffer()[A+e];e+=b;var R=k.getErrorCorrectPolynomial(C),I=K(d[p],R.getLength()-1),S=I.mod(R);c[p]=new Array(R.getLength()-1);for(var A=0;A<c[p].length;A+=1){var X=A+S.getLength()-c[p].length;c[p][A]=X>=0?S.getAt(X):0}}for(var Z=0,A=0;A<f.length;A+=1)Z+=f[A].totalCount;for(var J=new Array(Z),Q=0,A=0;A<u;A+=1)for(var p=0;p<f.length;p+=1)A<d[p].length&&(J[Q]=d[p][A],Q+=1);for(var A=0;A<o;A+=1)for(var p=0;p<f.length;p+=1)A<c[p].length&&(J[Q]=c[p][A],Q+=1);return J},nr=function(a,f,e){for(var u=Y.getRSBlocks(a,f),o=G(),d=0;d<e.length;d+=1){var c=e[d];o.put(c.getMode(),4),o.put(c.getLength(),k.getLengthInBits(c.getMode(),a)),c.write(o)}for(var p=0,d=0;d<u.length;d+=1)p+=u[d].dataCount;if(o.getLengthInBits()>p*8)throw"code length overflow. ("+o.getLengthInBits()+">"+p*8+")";for(o.getLengthInBits()+4<=p*8&&o.put(0,4);o.getLengthInBits()%8!=0;)o.putBit(!1);for(;!(o.getLengthInBits()>=p*8||(o.put(g,8),o.getLengthInBits()>=p*8));)o.put(l,8);return H(o,u)};v.addData=function(a,f){f=f||"Byte";var e=null;switch(f){case"Numeric":e=$(a);break;case"Alphanumeric":e=W(a);break;case"Byte":e=V(a);break;case"Kanji":e=q(a);break;default:throw"mode:"+f}i.push(e),h=null},v.isDark=function(a,f){if(a<0||r<=a||f<0||r<=f)throw a+","+f;return t[a][f]},v.getModuleCount=function(){return r},v.make=function(){if(n<1){for(var a=1;a<40;a++){for(var f=Y.getRSBlocks(a,s),e=G(),u=0;u<i.length;u++){var o=i[u];e.put(o.getMode(),4),e.put(o.getLength(),k.getLengthInBits(o.getMode(),a)),o.write(e)}for(var d=0,u=0;u<f.length;u++)d+=f[u].dataCount;if(e.getLengthInBits()<=d*8)break}n=a}_(!1,y())},v.createTableTag=function(a,f){a=a||2,f=typeof f>"u"?a*4:f;var e="";e+='<table style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: "+f+"px;",e+='">',e+="<tbody>";for(var u=0;u<v.getModuleCount();u+=1){e+="<tr>";for(var o=0;o<v.getModuleCount();o+=1)e+='<td style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: 0px;",e+=" width: "+a+"px;",e+=" height: "+a+"px;",e+=" background-color: ",e+=v.isDark(u,o)?"#000000":"#ffffff",e+=";",e+='"/>';e+="</tr>"}return e+="</tbody>",e+="</table>",e},v.createSvgTag=function(a,f,e,u){var o={};typeof arguments[0]=="object"&&(o=arguments[0],a=o.cellSize,f=o.margin,e=o.alt,u=o.title),a=a||2,f=typeof f>"u"?a*4:f,e=typeof e=="string"?{text:e}:e||{},e.text=e.text||null,e.id=e.text?e.id||"qrcode-description":null,u=typeof u=="string"?{text:u}:u||{},u.text=u.text||null,u.id=u.text?u.id||"qrcode-title":null;var d=v.getModuleCount()*a+f*2,c,p,b,C,A="",R;for(R="l"+a+",0 0,"+a+" -"+a+",0 0,-"+a+"z ",A+='<svg version="1.1" xmlns="http://www.w3.org/2000/svg"',A+=o.scalable?"":' width="'+d+'px" height="'+d+'px"',A+=' viewBox="0 0 '+d+" "+d+'" ',A+=' preserveAspectRatio="xMinYMin meet"',A+=u.text||e.text?' role="img" aria-labelledby="'+F([u.id,e.id].join(" ").trim())+'"':"",A+=">",A+=u.text?'<title id="'+F(u.id)+'">'+F(u.text)+"</title>":"",A+=e.text?'<description id="'+F(e.id)+'">'+F(e.text)+"</description>":"",A+='<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>',A+='<path d="',b=0;b<v.getModuleCount();b+=1)for(C=b*a+f,c=0;c<v.getModuleCount();c+=1)v.isDark(b,c)&&(p=c*a+f,A+="M"+p+","+C+R);return A+='" stroke="transparent" fill="black"/>',A+="</svg>",A},v.createDataURL=function(a,f){a=a||2,f=typeof f>"u"?a*4:f;var e=v.getModuleCount()*a+f*2,u=f,o=e-f;return er(e,e,function(d,c){if(u<=d&&d<o&&u<=c&&c<o){var p=Math.floor((d-u)/a),b=Math.floor((c-u)/a);return v.isDark(b,p)?0:1}else return 1})},v.createImgTag=function(a,f,e){a=a||2,f=typeof f>"u"?a*4:f;var u=v.getModuleCount()*a+f*2,o="";return o+="<img",o+=' src="',o+=v.createDataURL(a,f),o+='"',o+=' width="',o+=u,o+='"',o+=' height="',o+=u,o+='"',e&&(o+=' alt="',o+=F(e),o+='"'),o+="/>",o};var F=function(a){for(var f="",e=0;e<a.length;e+=1){var u=a.charAt(e);switch(u){case"<":f+="&lt;";break;case">":f+="&gt;";break;case"&":f+="&amp;";break;case'"':f+="&quot;";break;default:f+=u;break}}return f},ar=function(a){var f=1;a=typeof a>"u"?f*2:a;var e=v.getModuleCount()*f+a*2,u=a,o=e-a,d,c,p,b,C,A={"\u2588\u2588":"\u2588","\u2588 ":"\u2580"," \u2588":"\u2584","  ":" "},R={"\u2588\u2588":"\u2580","\u2588 ":"\u2580"," \u2588":" ","  ":" "},I="";for(d=0;d<e;d+=2){for(p=Math.floor((d-u)/f),b=Math.floor((d+1-u)/f),c=0;c<e;c+=1)C="\u2588",u<=c&&c<o&&u<=d&&d<o&&v.isDark(p,Math.floor((c-u)/f))&&(C=" "),u<=c&&c<o&&u<=d+1&&d+1<o&&v.isDark(b,Math.floor((c-u)/f))?C+=" ":C+="\u2588",I+=a<1&&d+1>=o?R[C]:A[C];I+=`
+`}return e%2&&a>0?I.substring(0,I.length-e-1)+Array(e+1).join("\u2580"):I.substring(0,I.length-1)};return v.createASCII=function(a,f){if(a=a||1,a<2)return ar(f);a-=1,f=typeof f>"u"?a*2:f;var e=v.getModuleCount()*a+f*2,u=f,o=e-f,d,c,p,b,C=Array(a+1).join("\u2588\u2588"),A=Array(a+1).join("  "),R="",I="";for(d=0;d<e;d+=1){for(p=Math.floor((d-u)/a),I="",c=0;c<e;c+=1)b=1,u<=c&&c<o&&u<=d&&d<o&&v.isDark(p,Math.floor((c-u)/a))&&(b=0),I+=b?C:A;for(p=0;p<a;p+=1)R+=I+`
+`}return R.substring(0,R.length-1)},v.renderTo2dContext=function(a,f){f=f||2;for(var e=v.getModuleCount(),u=0;u<e;u++)for(var o=0;o<e;o++)a.fillStyle=v.isDark(u,o)?"black":"white",a.fillRect(u*f,o*f,f,f)},v};P.stringToBytesFuncs={default:function(x){for(var w=[],g=0;g<x.length;g+=1){var l=x.charCodeAt(g);w.push(l&255)}return w}},P.stringToBytes=P.stringToBytesFuncs.default,P.createStringToBytes=function(x,w){var g=function(){for(var n=rr(x),s=function(){var T=n.read();if(T==-1)throw"eof";return T},t=0,r={};;){var h=n.read();if(h==-1)break;var i=s(),v=s(),_=s(),B=String.fromCharCode(h<<8|i),y=v<<8|_;r[B]=y,t+=1}if(t!=w)throw t+" != "+w;return r}(),l=63;return function(n){for(var s=[],t=0;t<n.length;t+=1){var r=n.charCodeAt(t);if(r<128)s.push(r);else{var h=g[n.charAt(t)];typeof h=="number"?(h&255)==h?s.push(h):(s.push(h>>>8),s.push(h&255)):s.push(l)}}return s}};var D={MODE_NUMBER:1,MODE_ALPHA_NUM:2,MODE_8BIT_BYTE:4,MODE_KANJI:8},O={L:1,M:0,Q:3,H:2},L={PATTERN000:0,PATTERN001:1,PATTERN010:2,PATTERN011:3,PATTERN100:4,PATTERN101:5,PATTERN110:6,PATTERN111:7},k=function(){var x=[[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],[6,26,50,74],[6,30,54,78],[6,30,56,82],[6,30,58,86],[6,34,62,90],[6,28,50,72,94],[6,26,50,74,98],[6,30,54,78,102],[6,28,54,80,106],[6,32,58,84,110],[6,30,58,86,114],[6,34,62,90,118],[6,26,50,74,98,122],[6,30,54,78,102,126],[6,26,52,78,104,130],[6,30,56,82,108,134],[6,34,60,86,112,138],[6,30,58,86,114,142],[6,34,62,90,118,146],[6,30,54,78,102,126,150],[6,24,50,76,102,128,154],[6,28,54,80,106,132,158],[6,32,58,84,110,136,162],[6,26,54,82,110,138,166],[6,30,58,86,114,142,170]],w=1335,g=7973,l=21522,n={},s=function(t){for(var r=0;t!=0;)r+=1,t>>>=1;return r};return n.getBCHTypeInfo=function(t){for(var r=t<<10;s(r)-s(w)>=0;)r^=w<<s(r)-s(w);return(t<<10|r)^l},n.getBCHTypeNumber=function(t){for(var r=t<<12;s(r)-s(g)>=0;)r^=g<<s(r)-s(g);return t<<12|r},n.getPatternPosition=function(t){return x[t-1]},n.getMaskFunction=function(t){switch(t){case L.PATTERN000:return function(r,h){return(r+h)%2==0};case L.PATTERN001:return function(r,h){return r%2==0};case L.PATTERN010:return function(r,h){return h%3==0};case L.PATTERN011:return function(r,h){return(r+h)%3==0};case L.PATTERN100:return function(r,h){return(Math.floor(r/2)+Math.floor(h/3))%2==0};case L.PATTERN101:return function(r,h){return r*h%2+r*h%3==0};case L.PATTERN110:return function(r,h){return(r*h%2+r*h%3)%2==0};case L.PATTERN111:return function(r,h){return(r*h%3+(r+h)%2)%2==0};default:throw"bad maskPattern:"+t}},n.getErrorCorrectPolynomial=function(t){for(var r=K([1],0),h=0;h<t;h+=1)r=r.multiply(K([1,M.gexp(h)],0));return r},n.getLengthInBits=function(t,r){if(1<=r&&r<10)switch(t){case D.MODE_NUMBER:return 10;case D.MODE_ALPHA_NUM:return 9;case D.MODE_8BIT_BYTE:return 8;case D.MODE_KANJI:return 8;default:throw"mode:"+t}else if(r<27)switch(t){case D.MODE_NUMBER:return 12;case D.MODE_ALPHA_NUM:return 11;case D.MODE_8BIT_BYTE:return 16;case D.MODE_KANJI:return 10;default:throw"mode:"+t}else if(r<41)switch(t){case D.MODE_NUMBER:return 14;case D.MODE_ALPHA_NUM:return 13;case D.MODE_8BIT_BYTE:return 16;case D.MODE_KANJI:return 12;default:throw"mode:"+t}else throw"type:"+r},n.getLostPoint=function(t){for(var r=t.getModuleCount(),h=0,i=0;i<r;i+=1)for(var v=0;v<r;v+=1){for(var _=0,B=t.isDark(i,v),y=-1;y<=1;y+=1)if(!(i+y<0||r<=i+y))for(var T=-1;T<=1;T+=1)v+T<0||r<=v+T||y==0&&T==0||B==t.isDark(i+y,v+T)&&(_+=1);_>5&&(h+=3+_-5)}for(var i=0;i<r-1;i+=1)for(var v=0;v<r-1;v+=1){var E=0;t.isDark(i,v)&&(E+=1),t.isDark(i+1,v)&&(E+=1),t.isDark(i,v+1)&&(E+=1),t.isDark(i+1,v+1)&&(E+=1),(E==0||E==4)&&(h+=3)}for(var i=0;i<r;i+=1)for(var v=0;v<r-6;v+=1)t.isDark(i,v)&&!t.isDark(i,v+1)&&t.isDark(i,v+2)&&t.isDark(i,v+3)&&t.isDark(i,v+4)&&!t.isDark(i,v+5)&&t.isDark(i,v+6)&&(h+=40);for(var v=0;v<r;v+=1)for(var i=0;i<r-6;i+=1)t.isDark(i,v)&&!t.isDark(i+1,v)&&t.isDark(i+2,v)&&t.isDark(i+3,v)&&t.isDark(i+4,v)&&!t.isDark(i+5,v)&&t.isDark(i+6,v)&&(h+=40);for(var N=0,v=0;v<r;v+=1)for(var i=0;i<r;i+=1)t.isDark(i,v)&&(N+=1);var m=Math.abs(100*N/r/r-50)/5;return h+=m*10,h},n}(),M=function(){for(var x=new Array(256),w=new Array(256),g=0;g<8;g+=1)x[g]=1<<g;for(var g=8;g<256;g+=1)x[g]=x[g-4]^x[g-5]^x[g-6]^x[g-8];for(var g=0;g<255;g+=1)w[x[g]]=g;var l={};return l.glog=function(n){if(n<1)throw"glog("+n+")";return w[n]},l.gexp=function(n){for(;n<0;)n+=255;for(;n>=256;)n-=255;return x[n]},l}();function K(x,w){if(typeof x.length>"u")throw x.length+"/"+w;var g=function(){for(var n=0;n<x.length&&x[n]==0;)n+=1;for(var s=new Array(x.length-n+w),t=0;t<x.length-n;t+=1)s[t]=x[t+n];return s}(),l={};return l.getAt=function(n){return g[n]},l.getLength=function(){return g.length},l.multiply=function(n){for(var s=new Array(l.getLength()+n.getLength()-1),t=0;t<l.getLength();t+=1)for(var r=0;r<n.getLength();r+=1)s[t+r]^=M.gexp(M.glog(l.getAt(t))+M.glog(n.getAt(r)));return K(s,0)},l.mod=function(n){if(l.getLength()-n.getLength()<0)return l;for(var s=M.glog(l.getAt(0))-M.glog(n.getAt(0)),t=new Array(l.getLength()),r=0;r<l.getLength();r+=1)t[r]=l.getAt(r);for(var r=0;r<n.getLength();r+=1)t[r]^=M.gexp(M.glog(n.getAt(r))+s);return K(t,0).mod(n)},l}var Y=function(){var x=[[1,26,19],[1,26,16],[1,26,13],[1,26,9],[1,44,34],[1,44,28],[1,44,22],[1,44,16],[1,70,55],[1,70,44],[2,35,17],[2,35,13],[1,100,80],[2,50,32],[2,50,24],[4,25,9],[1,134,108],[2,67,43],[2,33,15,2,34,16],[2,33,11,2,34,12],[2,86,68],[4,43,27],[4,43,19],[4,43,15],[2,98,78],[4,49,31],[2,32,14,4,33,15],[4,39,13,1,40,14],[2,121,97],[2,60,38,2,61,39],[4,40,18,2,41,19],[4,40,14,2,41,15],[2,146,116],[3,58,36,2,59,37],[4,36,16,4,37,17],[4,36,12,4,37,13],[2,86,68,2,87,69],[4,69,43,1,70,44],[6,43,19,2,44,20],[6,43,15,2,44,16],[4,101,81],[1,80,50,4,81,51],[4,50,22,4,51,23],[3,36,12,8,37,13],[2,116,92,2,117,93],[6,58,36,2,59,37],[4,46,20,6,47,21],[7,42,14,4,43,15],[4,133,107],[8,59,37,1,60,38],[8,44,20,4,45,21],[12,33,11,4,34,12],[3,145,115,1,146,116],[4,64,40,5,65,41],[11,36,16,5,37,17],[11,36,12,5,37,13],[5,109,87,1,110,88],[5,65,41,5,66,42],[5,54,24,7,55,25],[11,36,12,7,37,13],[5,122,98,1,123,99],[7,73,45,3,74,46],[15,43,19,2,44,20],[3,45,15,13,46,16],[1,135,107,5,136,108],[10,74,46,1,75,47],[1,50,22,15,51,23],[2,42,14,17,43,15],[5,150,120,1,151,121],[9,69,43,4,70,44],[17,50,22,1,51,23],[2,42,14,19,43,15],[3,141,113,4,142,114],[3,70,44,11,71,45],[17,47,21,4,48,22],[9,39,13,16,40,14],[3,135,107,5,136,108],[3,67,41,13,68,42],[15,54,24,5,55,25],[15,43,15,10,44,16],[4,144,116,4,145,117],[17,68,42],[17,50,22,6,51,23],[19,46,16,6,47,17],[2,139,111,7,140,112],[17,74,46],[7,54,24,16,55,25],[34,37,13],[4,151,121,5,152,122],[4,75,47,14,76,48],[11,54,24,14,55,25],[16,45,15,14,46,16],[6,147,117,4,148,118],[6,73,45,14,74,46],[11,54,24,16,55,25],[30,46,16,2,47,17],[8,132,106,4,133,107],[8,75,47,13,76,48],[7,54,24,22,55,25],[22,45,15,13,46,16],[10,142,114,2,143,115],[19,74,46,4,75,47],[28,50,22,6,51,23],[33,46,16,4,47,17],[8,152,122,4,153,123],[22,73,45,3,74,46],[8,53,23,26,54,24],[12,45,15,28,46,16],[3,147,117,10,148,118],[3,73,45,23,74,46],[4,54,24,31,55,25],[11,45,15,31,46,16],[7,146,116,7,147,117],[21,73,45,7,74,46],[1,53,23,37,54,24],[19,45,15,26,46,16],[5,145,115,10,146,116],[19,75,47,10,76,48],[15,54,24,25,55,25],[23,45,15,25,46,16],[13,145,115,3,146,116],[2,74,46,29,75,47],[42,54,24,1,55,25],[23,45,15,28,46,16],[17,145,115],[10,74,46,23,75,47],[10,54,24,35,55,25],[19,45,15,35,46,16],[17,145,115,1,146,116],[14,74,46,21,75,47],[29,54,24,19,55,25],[11,45,15,46,46,16],[13,145,115,6,146,116],[14,74,46,23,75,47],[44,54,24,7,55,25],[59,46,16,1,47,17],[12,151,121,7,152,122],[12,75,47,26,76,48],[39,54,24,14,55,25],[22,45,15,41,46,16],[6,151,121,14,152,122],[6,75,47,34,76,48],[46,54,24,10,55,25],[2,45,15,64,46,16],[17,152,122,4,153,123],[29,74,46,14,75,47],[49,54,24,10,55,25],[24,45,15,46,46,16],[4,152,122,18,153,123],[13,74,46,32,75,47],[48,54,24,14,55,25],[42,45,15,32,46,16],[20,147,117,4,148,118],[40,75,47,7,76,48],[43,54,24,22,55,25],[10,45,15,67,46,16],[19,148,118,6,149,119],[18,75,47,31,76,48],[34,54,24,34,55,25],[20,45,15,61,46,16]],w=function(n,s){var t={};return t.totalCount=n,t.dataCount=s,t},g={},l=function(n,s){switch(s){case O.L:return x[(n-1)*4+0];case O.M:return x[(n-1)*4+1];case O.Q:return x[(n-1)*4+2];case O.H:return x[(n-1)*4+3];default:return}};return g.getRSBlocks=function(n,s){var t=l(n,s);if(typeof t>"u")throw"bad rs block @ typeNumber:"+n+"/errorCorrectionLevel:"+s;for(var r=t.length/3,h=[],i=0;i<r;i+=1)for(var v=t[i*3+0],_=t[i*3+1],B=t[i*3+2],y=0;y<v;y+=1)h.push(w(_,B));return h},g}(),G=function(){var x=[],w=0,g={};return g.getBuffer=function(){return x},g.getAt=function(l){var n=Math.floor(l/8);return(x[n]>>>7-l%8&1)==1},g.put=function(l,n){for(var s=0;s<n;s+=1)g.putBit((l>>>n-s-1&1)==1)},g.getLengthInBits=function(){return w},g.putBit=function(l){var n=Math.floor(w/8);x.length<=n&&x.push(0),l&&(x[n]|=128>>>w%8),w+=1},g},$=function(x){var w=D.MODE_NUMBER,g=x,l={};l.getMode=function(){return w},l.getLength=function(t){return g.length},l.write=function(t){for(var r=g,h=0;h+2<r.length;)t.put(n(r.substring(h,h+3)),10),h+=3;h<r.length&&(r.length-h==1?t.put(n(r.substring(h,h+1)),4):r.length-h==2&&t.put(n(r.substring(h,h+2)),7))};var n=function(t){for(var r=0,h=0;h<t.length;h+=1)r=r*10+s(t.charAt(h));return r},s=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-48;throw"illegal char :"+t};return l},W=function(x){var w=D.MODE_ALPHA_NUM,g=x,l={};l.getMode=function(){return w},l.getLength=function(s){return g.length},l.write=function(s){for(var t=g,r=0;r+1<t.length;)s.put(n(t.charAt(r))*45+n(t.charAt(r+1)),11),r+=2;r<t.length&&s.put(n(t.charAt(r)),6)};var n=function(s){if("0"<=s&&s<="9")return s.charCodeAt(0)-48;if("A"<=s&&s<="Z")return s.charCodeAt(0)-65+10;switch(s){case" ":return 36;case"$":return 37;case"%":return 38;case"*":return 39;case"+":return 40;case"-":return 41;case".":return 42;case"/":return 43;case":":return 44;default:throw"illegal char :"+s}};return l},V=function(x){var w=D.MODE_8BIT_BYTE,g=x,l=P.stringToBytes(x),n={};return n.getMode=function(){return w},n.getLength=function(s){return l.length},n.write=function(s){for(var t=0;t<l.length;t+=1)s.put(l[t],8)},n},q=function(x){var w=D.MODE_KANJI,g=x,l=P.stringToBytesFuncs.SJIS;if(!l)throw"sjis not supported.";(function(t,r){var h=l(t);if(h.length!=2||(h[0]<<8|h[1])!=r)throw"sjis not supported."})("\u53CB",38726);var n=l(x),s={};return s.getMode=function(){return w},s.getLength=function(t){return~~(n.length/2)},s.write=function(t){for(var r=n,h=0;h+1<r.length;){var i=(255&r[h])<<8|255&r[h+1];if(33088<=i&&i<=40956)i-=33088;else if(57408<=i&&i<=60351)i-=49472;else throw"illegal char at "+(h+1)+"/"+i;i=(i>>>8&255)*192+(i&255),t.put(i,13),h+=2}if(h<r.length)throw"illegal char at "+(h+1)},s},j=function(){var x=[],w={};return w.writeByte=function(g){x.push(g&255)},w.writeShort=function(g){w.writeByte(g),w.writeByte(g>>>8)},w.writeBytes=function(g,l,n){l=l||0,n=n||g.length;for(var s=0;s<n;s+=1)w.writeByte(g[s+l])},w.writeString=function(g){for(var l=0;l<g.length;l+=1)w.writeByte(g.charCodeAt(l))},w.toByteArray=function(){return x},w.toString=function(){var g="";g+="[";for(var l=0;l<x.length;l+=1)l>0&&(g+=","),g+=x[l];return g+="]",g},w},z=function(){var x=0,w=0,g=0,l="",n={},s=function(r){l+=String.fromCharCode(t(r&63))},t=function(r){if(!(r<0)){if(r<26)return 65+r;if(r<52)return 97+(r-26);if(r<62)return 48+(r-52);if(r==62)return 43;if(r==63)return 47}throw"n:"+r};return n.writeByte=function(r){for(x=x<<8|r&255,w+=8,g+=1;w>=6;)s(x>>>w-6),w-=6},n.flush=function(){if(w>0&&(s(x<<6-w),x=0,w=0),g%3!=0)for(var r=3-g%3,h=0;h<r;h+=1)l+="="},n.toString=function(){return l},n},rr=function(x){var w=x,g=0,l=0,n=0,s={};s.read=function(){for(;n<8;){if(g>=w.length){if(n==0)return-1;throw"unexpected end of file./"+n}var r=w.charAt(g);if(g+=1,r=="=")return n=0,-1;if(r.match(/^\s$/))continue;l=l<<6|t(r.charCodeAt(0)),n+=6}var h=l>>>n-8&255;return n-=8,h};var t=function(r){if(65<=r&&r<=90)return r-65;if(97<=r&&r<=122)return r-97+26;if(48<=r&&r<=57)return r-48+52;if(r==43)return 62;if(r==47)return 63;throw"c:"+r};return s},tr=function(x,w){var g=x,l=w,n=new Array(x*w),s={};s.setPixel=function(i,v,_){n[v*g+i]=_},s.write=function(i){i.writeString("GIF87a"),i.writeShort(g),i.writeShort(l),i.writeByte(128),i.writeByte(0),i.writeByte(0),i.writeByte(0),i.writeByte(0),i.writeByte(0),i.writeByte(255),i.writeByte(255),i.writeByte(255),i.writeString(","),i.writeShort(0),i.writeShort(0),i.writeShort(g),i.writeShort(l),i.writeByte(0);var v=2,_=r(v);i.writeByte(v);for(var B=0;_.length-B>255;)i.writeByte(255),i.writeBytes(_,B,255),B+=255;i.writeByte(_.length-B),i.writeBytes(_,B,_.length-B),i.writeByte(0),i.writeString(";")};var t=function(i){var v=i,_=0,B=0,y={};return y.write=function(T,E){if(T>>>E)throw"length over";for(;_+E>=8;)v.writeByte(255&(T<<_|B)),E-=8-_,T>>>=8-_,B=0,_=0;B=T<<_|B,_=_+E},y.flush=function(){_>0&&v.writeByte(B)},y},r=function(i){for(var v=1<<i,_=(1<<i)+1,B=i+1,y=h(),T=0;T<v;T+=1)y.add(String.fromCharCode(T));y.add(String.fromCharCode(v)),y.add(String.fromCharCode(_));var E=j(),N=t(E);N.write(v,B);var m=0,U=String.fromCharCode(n[m]);for(m+=1;m<n.length;){var H=String.fromCharCode(n[m]);m+=1,y.contains(U+H)?U=U+H:(N.write(y.indexOf(U),B),y.size()<4095&&(y.size()==1<<B&&(B+=1),y.add(U+H)),U=H)}return N.write(y.indexOf(U),B),N.write(_,B),N.flush(),E.toByteArray()},h=function(){var i={},v=0,_={};return _.add=function(B){if(_.contains(B))throw"dup key:"+B;i[B]=v,v+=1},_.size=function(){return v},_.indexOf=function(B){return i[B]},_.contains=function(B){return typeof i[B]<"u"},_};return s},er=function(x,w,g){for(var l=tr(x,w),n=0;n<w;n+=1)for(var s=0;s<x;s+=1)l.setPixel(s,n,g(s,n));var t=j();l.write(t);for(var r=z(),h=t.toByteArray(),i=0;i<h.length;i+=1)r.writeByte(h[i]);return r.flush(),"data:image/gif;base64,"+r};return P}();(function(){qrcode.stringToBytesFuncs["UTF-8"]=function(P){function D(O){for(var L=[],k=0;k<O.length;k++){var M=O.charCodeAt(k);M<128?L.push(M):M<2048?L.push(192|M>>6,128|M&63):M<55296||M>=57344?L.push(224|M>>12,128|M>>6&63,128|M&63):(k++,M=65536+((M&1023)<<10|O.charCodeAt(k)&1023),L.push(240|M>>18,128|M>>12&63,128|M>>6&63,128|M&63))}return L}return D(P)}})();
+/* ------------------------------------------------------------------ *
+ *  Phone Remote & Sync (Android TV / LG webOS / Windows desktop)
+ *  QR pairing, phone remote keys/search/volume, StreamBox source push,
+ *  and portable sync (sources + favourites + appearance/settings).
+ *  The Tizen widget cannot listen on the LAN (platform limitation), so it
+ *  explains that clearly instead of offering a dead QR.
+ * ------------------------------------------------------------------ */
+const REMOTE_SCHEMA = 'lucifer.sync.v1'
+const REMOTE_ENABLED_KEY = 'lucifer.remote.enabled.v1'
+const REMOTE_CLIENTS_KEY = 'lucifer.remote.clients.v1'
+let remoteInfoCache = null
+let remoteBusyStart = null
+let remoteDialog = null
+let remoteLastPushedSync = ''
+let remoteLoopTimer = 0
+let remotePollCount = 0
+let remoteLoopBusy = false
+let remoteRetryTimer = 0
+
+function remoteHostKind() {
+  if (window.AndroidTV && typeof window.AndroidTV.lunaCall === 'function') return 'androidtv'
+  if (window.vistaarDesktop && typeof window.vistaarDesktop.remoteStart === 'function') return 'desktop'
+  if (isTV && typeof window.PalmServiceBridge === 'function') return 'webos'
+  return 'unsupported'
+}
+
+function remoteUnsupportedText() {
+  return 'Phone remote needs a local pairing server, which Samsung Tizen web widgets cannot host. It works on Android TV, LG webOS and Windows. On the phone, use Export / Import backup to move data manually.'
+}
+
+function remoteUnsupportedInfo() {
+  return { ok: false, running: false, returnValue: false, error: remoteUnsupportedText(), unsupported: true }
+}
+
+function remoteDeviceInfo() {
+  let platform = 'tv'
+  if (window.AndroidTV) platform = 'androidtv'
+  else if (window.vistaarDesktop) platform = 'windows'
+  else if (isTV && typeof window.PalmServiceBridge === 'function') platform = 'webos'
+  else if (typeof navigator !== 'undefined' && /Tizen/i.test(navigator.userAgent || '')) platform = 'tizen'
+  let name = platform === 'windows' ? 'Lucifer AstraX on Windows'
+    : platform === 'webos' ? 'Lucifer AstraX on LG webOS'
+    : platform === 'androidtv' ? 'Lucifer AstraX on Android TV'
+    : platform === 'tizen' ? 'Lucifer AstraX on Tizen'
+    : 'Lucifer AstraX TV'
+  let version = (window.__v && window.__v.version) || (window.LuciferTVUpdater && window.LuciferTVUpdater.version) || ''
+  return { name: name, platform: platform, version: version }
+}
+
+function remoteLoadStoredClients() {
+  try {
+    const a = JSON.parse(localStorage.getItem(REMOTE_CLIENTS_KEY) || '[]')
+    return Array.isArray(a) ? a : []
+  } catch { return [] }
+}
+function remoteSaveStoredClients(list) {
+  try {
+    localStorage.setItem(REMOTE_CLIENTS_KEY, JSON.stringify((list || []).map((c) => ({ token: c.token, name: c.name, addedAt: c.addedAt }))))
+  } catch { /* ignore */ }
+}
+
+function remoteLunaAndroid(method, payload) {
+  try {
+    const raw = window.AndroidTV.lunaCall('luna://com.luciferopensource.iptv/' + method, JSON.stringify(payload || {}))
+    const j = JSON.parse(raw || '{}')
+    return Promise.resolve(j)
+  } catch (e) {
+    return Promise.resolve({ ok: false, returnValue: false, running: false, error: String((e && e.message) || e) })
+  }
+}
+
+function remoteLunaWebOS(method, payload) {
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v) }
+    const timer = setTimeout(() => finish({ ok: false, returnValue: false, running: false, error: 'The TV helper service did not answer.' }), 4500)
+    try {
+      const b = new window.PalmServiceBridge()
+      b.onservicecallback = (raw) => {
+        let j = {}
+        try { j = JSON.parse(raw || '{}') } catch (e) { j = { ok: false, returnValue: false, error: 'Bad helper reply' } }
+        finish(j)
+      }
+      b.call('luna://com.luciferopensource.iptv.webos.service/' + method, JSON.stringify(payload || {}))
+    } catch (e) {
+      clearTimeout(timer)
+      finish({ ok: false, returnValue: false, running: false, error: String((e && e.message) || e) })
+    }
+  })
+}
+
+function remoteHostCall(method, payload) {
+  const kind = remoteHostKind()
+  if (kind === 'unsupported') return Promise.resolve(remoteUnsupportedInfo())
+  if (kind === 'androidtv') return remoteLunaAndroid(method, payload)
+  if (kind === 'webos') return remoteLunaWebOS(method, payload)
+  if (kind === 'desktop') {
+    const api = window.vistaarDesktop
+    try {
+      if (method === 'remoteStart' && typeof api.remoteStart === 'function') return Promise.resolve(api.remoteStart())
+      if (method === 'remoteStop' && typeof api.remoteStop === 'function') return Promise.resolve(api.remoteStop())
+      if (method === 'remoteInfo' && typeof api.remoteInfo === 'function') return Promise.resolve(api.remoteInfo())
+      if (method === 'remoteForgetAll' && typeof api.remoteForgetAll === 'function') return Promise.resolve(api.remoteForgetAll())
+    } catch (e) {
+      return Promise.resolve({ ok: false, running: false, error: String((e && e.message) || e) })
+    }
+    return Promise.resolve({ ok: false, running: false, error: 'Unsupported remote call' })
+  }
+  return Promise.resolve(remoteUnsupportedInfo())
+}
+
+function remoteStartServer() {
+  const kind = remoteHostKind()
+  if (kind === 'unsupported') return Promise.resolve(remoteUnsupportedInfo())
+  if (remoteBusyStart) return remoteBusyStart
+  const payload = kind === 'webos' ? { clients: remoteLoadStoredClients() } : {}
+  remoteBusyStart = remoteHostCall('remoteStart', payload).then((info) => {
+    if (!info) info = { ok: false, running: false, error: 'No reply from the remote service.' }
+    if (info.running && info.returnValue !== false && info.ok !== false) {
+      remoteInfoCache = info
+      if (kind === 'webos' && Array.isArray(info.clients)) remoteSaveStoredClients(info.clients)
+    } else {
+      remoteInfoCache = Object.assign({}, info, { ok: false, running: false })
+    }
+    return remoteInfoCache
+  }).catch((e) => {
+    remoteInfoCache = { ok: false, running: false, error: String((e && e.message) || e) }
+    return remoteInfoCache
+  }).then((info) => { remoteBusyStart = null; return info })
+  return remoteBusyStart
+}
+
+function remoteEnsureStarted(markEnabled) {
+  const kind = remoteHostKind()
+  if (kind === 'unsupported') {
+    remoteInfoCache = remoteUnsupportedInfo()
+    remoteRenderRemoteRow()
+    if (remoteDialog) remoteRenderDialogInfo()
+    return Promise.resolve(remoteInfoCache)
+  }
+  if (markEnabled) {
+    try { localStorage.setItem(REMOTE_ENABLED_KEY, '1') } catch { /* ignore */ }
+  }
+  return remoteStartServer().then((info) => {
+    if (info && info.running) {
+      remoteLastPushedSync = ''
+      remoteScheduleLoop(0)
+    } else if (kind === 'webos' && remoteEnabledFlag()) {
+      if (remoteRetryTimer) clearTimeout(remoteRetryTimer)
+      remoteRetryTimer = setTimeout(() => { remoteRetryTimer = 0; if (remoteEnabledFlag()) remoteStartServer().then(() => { remoteScheduleLoop(0); remoteRenderRemoteRow(); if (remoteDialog) remoteRenderDialogInfo() }) }, 4000)
+    }
+    remoteRenderRemoteRow()
+    if (remoteDialog) remoteRenderDialogInfo()
+    return info
+  })
+}
+
+function remoteEnabledFlag() {
+  try { return localStorage.getItem(REMOTE_ENABLED_KEY) === '1' } catch { return false }
+}
+
+function remoteScheduleLoop(delay) {
+  if (remoteLoopTimer) clearTimeout(remoteLoopTimer)
+  remoteLoopTimer = 0
+  const kind = remoteHostKind()
+  if (kind === 'unsupported') return
+  remoteLoopTimer = setTimeout(remoteLoopTick, typeof delay === 'number' ? delay : (kind === 'webos' ? 380 : 2500))
+}
+
+function remoteLoopTick() {
+  remoteLoopTimer = 0
+  const kind = remoteHostKind()
+  if (kind === 'unsupported') return
+  if (!remoteEnabledFlag() && !remoteDialog) return
+  if (remoteLoopBusy) { remoteScheduleLoop(kind === 'webos' ? 380 : 2500); return }
+  remoteLoopBusy = true
+  const p = kind === 'webos' ? remotePollOnce() : remoteInfoOnce()
+  Promise.resolve(p).catch(() => {}).then(() => {
+    remoteLoopBusy = false
+    remoteScheduleLoop(kind === 'webos' ? 380 : 2500)
+  })
+}
+
+function remotePollOnce() {
+  if (remoteHostKind() !== 'webos') return Promise.resolve()
+  remotePollCount++
+  return remoteHostCall('remotePoll', { state: remoteGetState() }).then((info) => {
+    if (!info || info.ok === false || info.returnValue === false || info.running === false) {
+      remoteInfoCache = Object.assign({ running: false }, info || {})
+      if (remoteEnabledFlag() && !remoteBusyStart) return remoteStartServer()
+      return
+    }
+    if (Array.isArray(info.clients)) remoteSaveStoredClients(info.clients)
+    remoteInfoCache = info
+    let changed = false
+    if (Array.isArray(info.commands) && info.commands.length) {
+      for (let i = 0; i < info.commands.length; i++) {
+        try { remoteReceive(info.commands[i]) } catch (e) { /* ignore bad command */ }
+      }
+      changed = true
+    }
+    if (changed || remotePollCount % 2 === 0 || remoteLastPushedSync === '') {
+      let fresh = ''
+      try { fresh = remoteExportSync() } catch (e) { fresh = '' }
+      if (fresh && fresh !== remoteLastPushedSync) {
+        return remoteHostCall('remoteSync', { json: fresh }).then((ok) => {
+          if (ok && ok.returnValue !== false) remoteLastPushedSync = fresh
+          remoteRenderRemoteRow()
+          if (remoteDialog) remoteRenderDialogInfo()
+        })
+      }
+    }
+    remoteRenderRemoteRow()
+    if (remoteDialog) remoteRenderDialogInfo()
+  })
+}
+
+function remoteInfoOnce() {
+  const kind = remoteHostKind()
+  if (kind === 'webos' || kind === 'unsupported') return Promise.resolve()
+  return remoteHostCall('remoteInfo', {}).then((info) => {
+    if (info && info.returnValue !== false) {
+      remoteInfoCache = info
+      if (!info.running && remoteEnabledFlag() && !remoteBusyStart) {
+        return remoteStartServer().then(() => { remoteRenderRemoteRow(); if (remoteDialog) remoteRenderDialogInfo() })
+      }
+    }
+    remoteRenderRemoteRow()
+    if (remoteDialog) remoteRenderDialogInfo()
+  })
+}
+
+/* ------------------------------------------------------------------ *
+ *  Sync snapshot (portable JSON schema lucifer.sync.v1)
+ * ------------------------------------------------------------------ */
+function remoteNormName(s) {
+  return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function remoteExportSync() {
+  const v = window.__v
+  const cat = v && v.Catalog
+  let sources = []
+  try { sources = readSourceList() } catch { sources = [] }
+  let active = 'all'
+  try { active = String(localStorage.getItem('msSource') || 'all').trim() || 'all' } catch { active = 'all' }
+  const favsRaw = (() => { try { return localStorage.getItem('favs') || '' } catch { return '' } })()
+  const favIds = favsRaw.split(',').map((x) => x.trim()).filter(Boolean)
+  let favOrder = []
+  try { favOrder = (localStorage.getItem('favOrder') || '').split(',').map((x) => x.trim()).filter(Boolean) } catch { favOrder = [] }
+  const ordered = favOrder.filter((id, i) => favIds.indexOf(id) >= 0 && favOrder.indexOf(id) === i)
+    .concat(favIds.filter((id) => favOrder.indexOf(id) < 0))
+  const nameById = Object.create(null)
+  try {
+    if (cat) {
+      const add = (arr) => { if (!Array.isArray(arr)) return; for (let i = 0; i < arr.length; i++) { const c = arr[i]; if (c && c.id && c.name && !nameById[c.id]) nameById[c.id] = String(c.name) } }
+      if (typeof cat.freeChannels === 'function') add(cat.freeChannels())
+      if (typeof cat.playableChannels === 'function') add(cat.playableChannels())
+      if (typeof cat.favourites === 'function') add(cat.favourites())
+      if (Array.isArray(cat.all)) add(cat.all)
+    }
+  } catch { /* best effort */ }
+  const favourites = []
+  for (let i = 0; i < ordered.length; i++) {
+    const id = ordered[i]
+    if (nameById[id]) favourites.push({ name: nameById[id], id: id })
+  }
+  const appearance = {
+    family: prefs.family, style: prefs.style, size: prefs.size, theme: prefs.theme,
+    glass: !!prefs.glass, glassIntensity: prefs.glassIntensity, glassLiquid: prefs.glassLiquid, glassBlur: prefs.glassBlur,
+  }
+  const tvSettings = {}
+  try {
+    for (const k of ['langs', 'langsDone', 'genres', 'freeOnly', 'startTab']) {
+      const val = localStorage.getItem(k)
+      if (val !== null) tvSettings[k] = String(val).slice(0, 400)
+    }
+  } catch { /* ignore */ }
+  const dev = remoteDeviceInfo()
+  return JSON.stringify({
+    schema: REMOTE_SCHEMA,
+    exportedAt: new Date().toISOString(),
+    device: { name: dev.name, platform: dev.platform, version: dev.version },
+    sources: sources,
+    activeSources: active,
+    favourites: favourites,
+    appearance: appearance,
+    tvSettings: tvSettings,
+  })
+}
+
+function remoteApplyAppearance(a) {
+  if (!a || typeof a !== 'object') return false
+  const next = {}
+  if (FAMILIES[a.family]) next.family = a.family
+  if (STYLES[a.style]) next.style = a.style
+  const size = Number(a.size)
+  if (SIZES.indexOf(size) >= 0) next.size = size
+  if (THEMES[a.theme]) next.theme = a.theme
+  if (typeof a.glass === 'boolean') next.glass = a.glass
+  const clamp = (v, fallback) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : fallback }
+  if (a.glassIntensity !== undefined) next.glassIntensity = clamp(a.glassIntensity, prefs.glassIntensity)
+  if (a.glassLiquid !== undefined) next.glassLiquid = clamp(a.glassLiquid, prefs.glassLiquid)
+  if (a.glassBlur !== undefined) next.glassBlur = clamp(a.glassBlur, prefs.glassBlur)
+  savePrefs(next)
+  try { refreshAppearanceRows() } catch { /* ignore */ }
+  return true
+}
+
+function remoteApplySources(sync) {
+  if (!Array.isArray(sync.sources) || !sync.sources.length) return false
+  const seenId = Object.create(null)
+  const seenUri = Object.create(null)
+  const list = []
+  for (let i = 0; i < sync.sources.length; i++) {
+    const raw = sync.sources[i]
+    if (!raw || typeof raw !== 'object') continue
+    const uri = normalizeSourceUri(raw.uri)
+    if (!uri || seenUri[uri]) continue
+    let id = String(raw.id == null ? '' : raw.id).trim()
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(id) || seenId[id]) id = 'src-remote-' + (list.length + 1) + '-' + Date.now().toString(36)
+    seenId[id] = 1
+    seenUri[uri] = 1
+    list.push({ id: id, name: cleanSourceName(raw.name, 'StreamBox'), uri: uri })
+  }
+  if (!list.length) return false
+  applyManagedSourceList(list, null)
+  const valid = Object.create(null)
+  for (let i = 0; i < list.length; i++) valid[list[i].id] = 1
+  let ids = []
+  const rawActive = String(sync.activeSources || 'all').trim()
+  if (rawActive && rawActive !== 'all') {
+    ids = rawActive.split(',').map((x) => x.trim()).filter((id, idx, arr) => id && valid[id] && arr.indexOf(id) === idx)
+  }
+  const chosen = ids.length && ids.length !== list.length ? ids.join(',') : 'all'
+  try {
+    const api = window.__vistaarSourceApi
+    if (api && typeof api.apply === 'function') api.apply(chosen)
+  } catch { /* ignore */ }
+  return true
+}
+
+function remoteApplyFavourites(favourites) {
+  if (!Array.isArray(favourites)) return false
+  const v = window.__v
+  const cat = v && v.Catalog
+  if (!cat) return false
+  let current = []
+  try { current = (localStorage.getItem('favs') || '').split(',').map((x) => x.trim()).filter(Boolean) } catch { current = [] }
+  if (!favourites.length) {
+    try { if (typeof cat.clearFavs === 'function') cat.clearFavs() } catch { /* ignore */ }
+    try { localStorage.removeItem('favs'); localStorage.removeItem('favOrder'); localStorage.removeItem('favNames') } catch { /* ignore */ }
+    return true
+  }
+  const pool = []
+  try {
+    if (typeof cat.freeChannels === 'function') { const a = cat.freeChannels() || []; for (let i = 0; i < a.length; i++) pool.push(a[i]) }
+    if (typeof cat.playableChannels === 'function') { const a = cat.playableChannels() || []; for (let i = 0; i < a.length; i++) pool.push(a[i]) }
+    if (Array.isArray(cat.all)) { for (let i = 0; i < cat.all.length; i++) pool.push(cat.all[i]) }
+  } catch { /* ignore */ }
+  const byName = Object.create(null)
+  for (let i = 0; i < pool.length; i++) {
+    const c = pool[i]
+    if (!c || !c.id || !c.name) continue
+    const key = remoteNormName(c.name)
+    if (key && !byName[key]) byName[key] = c.id
+  }
+  const matched = []
+  const seen = Object.create(null)
+  for (let i = 0; i < favourites.length; i++) {
+    const f = favourites[i]
+    const nm = typeof f === 'string' ? f : (f && (f.name || f.label)) || ''
+    const key = remoteNormName(nm)
+    const id = key ? byName[key] : ''
+    if (id && !seen[id]) { seen[id] = 1; matched.push(id) }
+  }
+  if (!matched.length) return false
+  try {
+    for (let i = 0; i < current.length; i++) {
+      const id = current[i]
+      if (matched.indexOf(id) < 0 && typeof cat.isFav === 'function' && typeof cat.toggleFav === 'function' && cat.isFav(id)) cat.toggleFav(id)
+    }
+    for (let i = 0; i < matched.length; i++) {
+      const id = matched[i]
+      if (typeof cat.isFav === 'function' && typeof cat.toggleFav === 'function' && !cat.isFav(id)) cat.toggleFav(id)
+    }
+  } catch { /* ignore */ }
+  try {
+    localStorage.setItem('favs', matched.join(','))
+    localStorage.setItem('favOrder', matched.join(','))
+    let names = {}
+    try { names = JSON.parse(localStorage.getItem('favNames') || '{}') || {} } catch { names = {} }
+    const nextNames = {}
+    for (let i = 0; i < matched.length; i++) if (names[matched[i]]) nextNames[matched[i]] = names[matched[i]]
+    if (Object.keys(nextNames).length) localStorage.setItem('favNames', JSON.stringify(nextNames))
+    else localStorage.removeItem('favNames')
+  } catch { /* ignore */ }
+  return true
+}
+
+function remoteApplyTvSettings(ts) {
+  if (!ts || typeof ts !== 'object') return false
+  let any = false
+  try {
+    for (const k of ['langs', 'langsDone', 'genres', 'freeOnly', 'startTab']) {
+      if (typeof ts[k] === 'string' && ts[k].length <= 400) { localStorage.setItem(k, ts[k]); any = true }
+    }
+  } catch { /* ignore */ }
+  return any
+}
+
+function remoteImportSync(input) {
+  let data = input
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data) } catch { return { ok: false, error: 'That is not valid sync JSON.' } }
+  }
+  if (!data || typeof data !== 'object' || data.schema !== REMOTE_SCHEMA) return { ok: false, error: 'Unsupported sync backup (expected lucifer.sync.v1).' }
+  const applied = { sources: false, favourites: false, appearance: false, settings: false, favouritesSkipped: false }
+  try { if (Array.isArray(data.sources) && data.sources.length) applied.sources = remoteApplySources(data) } catch { /* ignore */ }
+  try {
+    if (Array.isArray(data.favourites)) {
+      applied.favourites = remoteApplyFavourites(data.favourites)
+      if (!applied.favourites && data.favourites.length) applied.favouritesSkipped = true
+    }
+  } catch { /* ignore */ }
+  try { if (data.appearance && typeof data.appearance === 'object') applied.appearance = remoteApplyAppearance(data.appearance) } catch { /* ignore */ }
+  try { if (data.tvSettings && typeof data.tvSettings === 'object') applied.settings = remoteApplyTvSettings(data.tvSettings) } catch { /* ignore */ }
+  try { if (remoteDialog) remoteRenderDialogInfo() } catch { /* ignore */ }
+  let msg = 'Synced from phone'
+  if (applied.sources) msg += ' - sources'
+  if (applied.favourites) msg += ' - favourites'
+  if (applied.appearance) msg += ' - appearance'
+  if (applied.settings) msg += ' - settings'
+  if (applied.favouritesSkipped) msg += ' (some favourites not found on this TV)'
+  toast(msg)
+  return { ok: true, applied: applied }
+}
+
+function remoteGetState() {
+  let screen = ''
+  let playing = false
+  try {
+    if (window.__v && window.__v.App && window.__v.App.name) screen = String(window.__v.App.name)
+    const vid = document.querySelector('.screen.player video')
+    playing = !!(vid && !vid.paused)
+  } catch { /* ignore */ }
+  return { screen: screen, title: '', channel: '', playing: playing }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Remote command execution (from phone via native server)
+ * ------------------------------------------------------------------ */
+function remoteKeyEvent(type, code) {
+  const target = document.body || document.documentElement
+  if (!target) return
+  let ev
+  try {
+    ev = new KeyboardEvent(type, { bubbles: true, cancelable: true, key: 'Unidentified' })
+  } catch (e) {
+    ev = document.createEvent('Event')
+    ev.initEvent(type, true, true)
+  }
+  try {
+    Object.defineProperty(ev, 'keyCode', { get: () => code })
+    Object.defineProperty(ev, 'which', { get: () => code })
+  } catch (e) { /* old engine fallback */ }
+  try { target.dispatchEvent(ev) } catch (e) { /* ignore */ }
+}
+
+function remoteTapKey(code, holdUpMs) {
+  remoteKeyEvent('keydown', code)
+  setTimeout(() => { try { remoteKeyEvent('keyup', code) } catch (e) {} }, typeof holdUpMs === 'number' ? holdUpMs : 35)
+}
+
+function remoteVolumeBy(delta) {
+  if (playerVideo) {
+    try { adjustVolume(delta); return true } catch (e) { /* ignore */ }
+  }
+  toast('Volume controls work while a channel is playing')
+  return false
+}
+function remoteToggleMute() {
+  if (playerVideo) {
+    try { toggleMute(); return true } catch (e) { /* ignore */ }
+  }
+  toast('Mute works while a channel is playing')
+  return false
+}
+
+const REMOTE_KEY_CODES = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: 461, chup: 427, chdown: 428, play: 415, pause: 19 }
+
+function remoteHandleKey(key) {
+  const k = String(key || '').trim().toLowerCase()
+  if (k === 'volup') return remoteVolumeBy(5)
+  if (k === 'voldown') return remoteVolumeBy(-5)
+  if (k === 'mute') return remoteToggleMute()
+  if (k === 'home') {
+    try { if (srcEditUi) closeSourceEdit(false) } catch { /* ignore */ }
+    try { if (srcUi) closeSourceManager(false) } catch { /* ignore */ }
+    try { if (window.__v && window.__v.App && typeof window.__v.App.go === 'function') window.__v.App.go('home') } catch { /* ignore */ }
+    return true
+  }
+  if (k === 'menu') {
+    try { if (window.__v && window.__v.App && typeof window.__v.App.go === 'function') window.__v.App.go('settings') } catch { /* ignore */ }
+    return true
+  }
+  if (k === 'back' && remoteDialog) { closeRemoteDialog(true); return true }
+  const code = REMOTE_KEY_CODES[k]
+  if (!code) return false
+  remoteTapKey(code, k === 'ok' ? 40 : 35)
+  return true
+}
+
+function remoteTypeSearchQuery(q) {
+  const text = String(q || '').slice(0, 60)
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    let code = 0
+    if (/[a-zA-Z]/.test(ch)) code = ch.toUpperCase().charCodeAt(0)
+    else if (/[0-9]/.test(ch)) code = 48 + (ch.charCodeAt(0) - 48)
+    else if (ch === ' ') code = 32
+    if (!code) continue
+    ;((c) => {
+      setTimeout(() => {
+        remoteKeyEvent('keydown', c)
+        setTimeout(() => { try { remoteKeyEvent('keyup', c) } catch (e) {} }, 15)
+      }, i * 22)
+    })(code)
+  }
+}
+
+function remoteSearch(text) {
+  const v = window.__v
+  if (!v || !v.App || typeof v.App.go !== 'function') return false
+  try {
+    if (srcEditUi) closeSourceEdit(false)
+    if (srcUi) closeSourceManager(false)
+    v.App.go('search')
+  } catch (e) { return false }
+  const q = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 60)
+  if (q) {
+    setTimeout(() => { remoteTypeSearchQuery(q); toast('Search from phone: ' + q) }, 260)
+  } else {
+    toast('Search opened from phone')
+  }
+  return true
+}
+
+function remoteSendStreamBox(uriRaw, nameRaw, modeRaw) {
+  const uri = normalizeSourceUri(uriRaw)
+  if (!uri) { toast('Phone sent an invalid StreamBox link'); return { ok: false, error: 'invalid_link' } }
+  const isAdd = modeRaw === 'add'
+  const list = readSourceList()
+  const mainId = 'main-streambox'
+  const dup = list.find((s) => s.uri === uri && s.id !== (isAdd ? '' : mainId))
+  if (dup) {
+    toast('StreamBox link already used by "' + dup.name + '"')
+    return { ok: false, error: 'duplicate', name: dup.name }
+  }
+  const nm = cleanSourceName(nameRaw, '')
+  let next = []
+  let changedId = mainId
+  if (!isAdd) {
+    const idx = list.findIndex((s) => s.id === mainId)
+    if (idx >= 0) {
+      next = list.map((s) => s.id === mainId ? { id: mainId, name: nm || s.name, uri: uri } : s)
+    } else {
+      next = [{ id: mainId, name: nm || 'Main StreamBox', uri: uri }].concat(list)
+    }
+  } else {
+    changedId = 'src-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
+    while (list.some((s) => s.id === changedId)) changedId += 'x'
+    next = list.concat([{ id: changedId, name: nm || 'StreamBox', uri: uri }])
+  }
+  applyManagedSourceList(next, 'row:' + changedId)
+  if (isAdd) {
+    try {
+      const activeRaw = String(localStorage.getItem('msSource') || 'all').trim()
+      if (activeRaw && activeRaw !== 'all') {
+        const ids = activeRaw.split(',').map((x) => x.trim()).filter(Boolean)
+        if (ids.length && ids.indexOf(changedId) < 0) {
+          ids.push(changedId)
+          const api = window.__vistaarSourceApi
+          if (api && typeof api.apply === 'function') api.apply(ids.join(','))
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  toast(isAdd ? 'New StreamBox source received from phone' : 'StreamBox link updated from phone')
+  return { ok: true, id: changedId }
+}
+
+function remoteHandleText(text) {
+  const q = String(text == null ? '' : text).trim()
+  if (!q) return false
+  try {
+    if (window.__v && window.__v.App && window.__v.App.name === 'search') {
+      remoteTypeSearchQuery(q)
+      return true
+    }
+  } catch { /* ignore */ }
+  return remoteSearch(q)
+}
+
+function remoteReceive(cmd) {
+  if (!cmd || typeof cmd !== 'object') return { ok: false, error: 'bad_command' }
+  const type = String(cmd.type || '').toLowerCase()
+  if (type === 'key') return { ok: remoteHandleKey(cmd.key) }
+  if (type === 'search') return { ok: remoteSearch(cmd.text || '') }
+  if (type === 'text') return { ok: remoteHandleText(cmd.text || '') }
+  if (type === 'streambox') return remoteSendStreamBox(cmd.uri, cmd.name, cmd.mode)
+  if (type === 'sync') return remoteImportSync(cmd.sync)
+  return { ok: false, error: 'unknown_command' }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Remote dialog + Settings row
+ * ------------------------------------------------------------------ */
+function remoteStatusLabel() {
+  const kind = remoteHostKind()
+  if (kind === 'unsupported') return 'Tizen: not available'
+  const info = remoteInfoCache
+  if (info && info.running) {
+    const n = Array.isArray(info.clients) ? info.clients.length : 0
+    return 'On - ' + (n ? (n === 1 ? '1 phone' : n + ' phones') : 'no phones')
+  }
+  if (info && info.error && remoteBusyStart) return 'Starting...'
+  if (info && info.error) return 'Error'
+  return remoteEnabledFlag() ? 'Starting...' : 'Off'
+}
+
+function remoteRenderRemoteRow() {
+  try { ensureRemoteRow() } catch { /* ignore */ }
+}
+
+function ensureRemoteRow() {
+  const main = $('.set-main')
+  if (!main) return
+  if ($('.screen.vs-appearance-screen')) return
+  const title = (main.querySelector('h1') || {}).textContent || ''
+  if (title !== 'Library') return
+  const rowsHost = main.lastElementChild
+  if (!rowsHost) return
+  const anchor = rowsHost.querySelector('[data-vistaar-sources]') || rowsHost.querySelector('.srow')
+  if (!anchor) return
+  let row = rowsHost.querySelector('[data-vs-remote-row]')
+  if (!row) {
+    row = anchor.cloneNode(true)
+    row.setAttribute('data-vs-remote-row', '1')
+    row.setAttribute('data-f', '')
+    row.classList.remove('focus')
+    row.removeAttribute('data-vistaar-sources')
+    const label = row.querySelector('.lb')
+    const desc = row.querySelector('.ds')
+    const value = ensureRowValue(row, false)
+    if (label) label.textContent = 'Phone Remote & Sync'
+    if (desc) desc.textContent = 'Scan the TV QR on the Lucifer AstraX phone app: remote, StreamBox links and sync'
+    value.textContent = remoteStatusLabel()
+    row.addEventListener('click', () => { openRemoteDialog() })
+    anchor.parentNode.insertBefore(row, anchor.nextSibling)
+  } else {
+    const value = ensureRowValue(row, false)
+    const now = remoteStatusLabel()
+    if (value.textContent !== now) value.textContent = now
+  }
+}
+
+function remoteEnsureStyle() {
+  if (document.getElementById('vs-remote-style')) return
+  const st = document.createElement('style')
+  st.id = 'vs-remote-style'
+  st.textContent = [
+    '.vs-remote-dlg{width:1240px!important;max-width:calc(100vw - 120px);box-sizing:border-box;padding:34px 44px 30px!important}',
+    '.vs-remote-dlg h3{font-size:34px!important;margin:0 0 8px!important}',
+    '.vs-remote-dlg .vs-remote-lead{font-size:19px!important;line-height:1.35;color:var(--muted);margin:0 0 20px!important;max-width:1100px}',
+    '.vs-remote-grid{display:flex;align-items:center;gap:34px;margin:8px 0 20px}',
+    '.vs-remote-qr{flex:0 0 360px;width:360px;height:360px;border-radius:20px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#111;text-align:center;font-size:18px;line-height:1.35;padding:10px;box-sizing:border-box}',
+    '.vs-remote-qr svg{display:block;width:100%!important;height:100%!important}',
+    '.vs-remote-qr-empty{padding:22px;color:#222;font-weight:600}',
+    '.vs-remote-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}',
+    '.vs-remote-status{font-size:24px;font-weight:650;color:var(--text)}',
+    '.vs-remote-status.bad{color:#ff8b80}',
+    '.vs-remote-code{font-size:21px;color:var(--text2)}',
+    '.vs-remote-code b{font-family:Consolas,monospace;font-size:36px;letter-spacing:.14em;color:var(--text);margin-left:12px}',
+    '.vs-remote-addr{font-size:20px;color:var(--text2);font-family:Consolas,monospace;word-break:break-all}',
+    '.vs-remote-clients{font-size:19px;color:var(--muted);line-height:1.35}',
+    '.vs-remote-note{font-size:16px;color:var(--muted);line-height:1.35;margin-top:4px}',
+    '.vs-remote-actions{display:flex;justify-content:flex-end;gap:14px;flex-wrap:wrap}',
+    '.vs-remote-actions .btn{flex:0 0 auto!important;margin-left:0!important;min-width:150px;padding-left:24px!important;padding-right:24px!important;font-size:20px!important;min-height:58px}',
+    'html.vs-tv .vs-remote-actions .btn{font-size:22px!important}',
+  ].join('\n')
+  document.head.appendChild(st)
+}
+
+function remoteQrSvg(text, px) {
+  try {
+    const qr = qrcode(0, 'M')
+    qr.addData(String(text))
+    qr.make()
+    const n = qr.getModuleCount()
+    const border = 4
+    const size = n + border * 2
+    let d = ''
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (qr.isDark(r, c)) d += 'M' + (c + border) + ',' + (r + border) + 'h1v1h-1z'
+      }
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size + '" width="' + px + '" height="' + px + '" shape-rendering="crispEdges" aria-label="Pairing QR code"><rect width="' + size + '" height="' + size + '" fill="#ffffff"/><path d="' + d + '" fill="#000000"/></svg>'
+  } catch (e) {
+    return ''
+  }
+}
+
+function remoteClientNames(info) {
+  if (!info || !Array.isArray(info.clients)) return []
+  return info.clients.map((c) => String((c && c.name) || 'Phone')).filter(Boolean)
+}
+
+function remoteRenderDialogInfo() {
+  const ui = remoteDialog
+  if (!ui) return
+  const kind = remoteHostKind()
+  const info = remoteInfoCache
+  ui.exportBtn && (ui.exportBtn.style.display = kind === 'desktop' ? '' : 'none')
+  ui.importBtn && (ui.importBtn.style.display = kind === 'desktop' ? '' : 'none')
+  if (kind === 'unsupported' || (info && info.unsupported)) {
+    ui.status.textContent = 'Phone Remote not supported on this TV'
+    ui.status.classList.add('bad')
+    ui.code.textContent = ''
+    ui.addr.textContent = ''
+    ui.clients.textContent = 'Android TV, LG webOS and Windows can pair with the phone app. On Samsung Tizen, use Export / Import backup in the phone app to move data manually.'
+    ui.qr.innerHTML = '<div class="vs-remote-qr-empty">Tizen web widgets cannot host a local pairing server.</div>'
+    ui.qrUrl = ''
+    return
+  }
+  if (!info) {
+    ui.status.textContent = 'Starting TV remote server...'
+    ui.status.classList.remove('bad')
+    ui.code.textContent = ''
+    ui.addr.textContent = ''
+    ui.clients.textContent = ''
+    if (!ui.qr.querySelector('svg')) ui.qr.innerHTML = '<div class="vs-remote-qr-empty">Preparing pairing QR...</div>'
+    return
+  }
+  ui.status.classList.remove('bad')
+  if (!info.running) {
+    ui.status.textContent = info.error ? ('Remote unavailable: ' + info.error) : 'Remote server is starting...'
+    if (info.error) ui.status.classList.add('bad')
+    ui.code.textContent = ''
+    ui.addr.textContent = ''
+    ui.clients.textContent = ''
+    ui.qr.innerHTML = '<div class="vs-remote-qr-empty">' + (info.error ? 'QR unavailable. Make sure the TV is connected to your home Wi-Fi.' : 'Preparing pairing QR...') + '</div>'
+    ui.qrUrl = ''
+    return
+  }
+  ui.status.textContent = 'Remote is on - scan with Lucifer AstraX phone app'
+  const code = String(info.code || '')
+  ui.code.innerHTML = 'Pairing code<b>' + (code.length === 6 ? code.slice(0, 3) + ' ' + code.slice(3) : code) + '</b>'
+  ui.addr.textContent = 'TV address  ' + String(info.ip || '') + ':' + String(info.port || '')
+  const names = remoteClientNames(info)
+  if (!names.length) ui.clients.textContent = 'No phones paired yet.'
+  else {
+    const shown = names.slice(0, 4).join(', ') + (names.length > 4 ? ' +' + (names.length - 4) + ' more' : '')
+    ui.clients.textContent = 'Paired phones (' + names.length + '): ' + shown
+  }
+  const url = String(info.url || '')
+  if (url && url !== ui.qrUrl) {
+    const svg = remoteQrSvg(url, 340)
+    if (svg) { ui.qr.innerHTML = svg; ui.qrUrl = url }
+  }
+}
+
+function openRemoteDialog() {
+  if (remoteDialog) { remoteRenderDialogInfo(); return }
+  const screen = $('.screen') || document.getElementById('app') || document.body
+  remoteEnsureStyle()
+  const bg = document.createElement('div')
+  bg.className = 'dlg-bg vs-dlg vs-remote-bg'
+  const dlg = document.createElement('div')
+  dlg.className = 'dlg vs-remote-dlg'
+  const h = document.createElement('h3'); h.textContent = 'Phone Remote & Sync'
+  const lead = document.createElement('p'); lead.className = 'vs-remote-lead'
+  lead.textContent = 'Scan this QR with the Lucifer AstraX phone app on the same Wi-Fi. Use the phone as a remote (D-pad, volume, channels, search), send StreamBox IDs/links without TV typing, and sync sources, favourites and settings between devices.'
+  const grid = document.createElement('div'); grid.className = 'vs-remote-grid'
+  const qr = document.createElement('div'); qr.className = 'vs-remote-qr'
+  const info = document.createElement('div'); info.className = 'vs-remote-info'
+  const status = document.createElement('div'); status.className = 'vs-remote-status'
+  const code = document.createElement('div'); code.className = 'vs-remote-code'
+  const addr = document.createElement('div'); addr.className = 'vs-remote-addr'
+  const clients = document.createElement('div'); clients.className = 'vs-remote-clients'
+  const note = document.createElement('div'); note.className = 'vs-remote-note'
+  note.textContent = 'Only works on your home network. Scanning the QR pairs this phone once; the phone keeps a private access token. Use "Forget all phones" to revoke every paired device.'
+  info.appendChild(status); info.appendChild(code); info.appendChild(addr); info.appendChild(clients); info.appendChild(note)
+  grid.appendChild(qr); grid.appendChild(info)
+  const actions = document.createElement('div'); actions.className = 'bs vs-remote-actions'
+  const mkBtn = (label, cls, fn) => {
+    const b = document.createElement('div')
+    b.className = 'btn' + (cls ? ' ' + cls : '')
+    b.setAttribute('data-f', '')
+    b.setAttribute('role', 'button')
+    b.textContent = label
+    b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(ev) })
+    actions.appendChild(b)
+    return b
+  }
+  let exportBtn = null, importBtn = null
+  if (remoteHostKind() === 'desktop') {
+    exportBtn = mkBtn('Export backup', 'ghost', () => remoteDesktopExport())
+    importBtn = mkBtn('Import backup', 'ghost', () => remoteDesktopImport())
+  }
+  const forgetBtn = mkBtn('Forget all phones', 'ghost', () => remoteForgetAll())
+  const doneBtn = mkBtn('Done', '', () => closeRemoteDialog(true))
+  dlg.appendChild(h); dlg.appendChild(lead); dlg.appendChild(grid); dlg.appendChild(actions)
+  bg.appendChild(dlg); screen.appendChild(bg)
+  let prevFocus = null
+  try { prevFocus = window.__v && typeof window.__v.focused === 'function' ? window.__v.focused() : null } catch { prevFocus = null }
+  remoteDialog = { bg: bg, dlg: dlg, qr: qr, status: status, code: code, addr: addr, clients: clients, exportBtn: exportBtn, importBtn: importBtn, forgetBtn: forgetBtn, doneBtn: doneBtn, prevFocus: prevFocus, qrUrl: '' }
+  try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+  try { if (window.__v && typeof window.__v.focus === 'function') window.__v.focus(doneBtn) } catch { /* ignore */ }
+  bg.addEventListener('click', (ev) => { if (ev.target === bg) closeRemoteDialog(true) })
+  remoteEnsureStarted(true).then(() => { remoteRenderDialogInfo(); remoteRenderRemoteRow() })
+  remoteRenderDialogInfo()
+}
+
+function closeRemoteDialog(restoreFocus) {
+  const ui = remoteDialog
+  if (!ui) return
+  remoteDialog = null
+  try { if (ui.bg && ui.bg.parentNode) ui.bg.parentNode.removeChild(ui.bg) } catch { /* ignore */ }
+  try {
+    const api = window.__vistaarSourceApi
+    const screen = $('.screen') || document.getElementById('app')
+    if (api && api.scope) api.scope(screen || document)
+    if (restoreFocus !== false && ui.prevFocus && document.contains(ui.prevFocus) && window.__v && typeof window.__v.focus === 'function') window.__v.focus(ui.prevFocus)
+  } catch { /* ignore */ }
+}
+
+function remoteForgetAll() {
+  const kind = remoteHostKind()
+  if (kind === 'unsupported') return
+  remoteHostCall('remoteForgetAll', {}).then((info) => {
+    if (info && info.returnValue !== false) remoteInfoCache = info
+    if (kind === 'webos') remoteSaveStoredClients([])
+    remoteRenderDialogInfo()
+    remoteRenderRemoteRow()
+    toast('Paired phones forgotten')
+  }).catch(() => toast('Could not forget phones'))
+}
+
+function remoteDesktopExport() {
+  const api = window.vistaarDesktop
+  if (!api || typeof api.remoteSaveFile !== 'function') { toast('Backup export is not available'); return }
+  let json = ''
+  try { json = remoteExportSync() } catch (e) { json = '' }
+  if (!json) { toast('Nothing to export'); return }
+  const d = new Date()
+  const name = 'lucifer-astraX-sync-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '.json'
+  Promise.resolve(api.remoteSaveFile({ json: json, name: name })).then((res) => {
+    if (res && res.ok) toast('Backup saved')
+    else if (!res || !res.canceled) toast((res && res.error) || 'Export failed')
+  }).catch((e) => toast('Export failed'))
+}
+
+function remoteDesktopImport() {
+  const api = window.vistaarDesktop
+  if (!api || typeof api.remoteOpenFile !== 'function') { toast('Backup import is not available'); return }
+  Promise.resolve(api.remoteOpenFile()).then((res) => {
+    if (!res || !res.ok) {
+      if (!res || !res.canceled) toast((res && res.error) || 'Import failed')
+      return
+    }
+    const r = remoteImportSync(res.json)
+    if (!r.ok) toast(r.error || 'Invalid backup file')
+  }).catch(() => toast('Import failed'))
+}
+
+window.__luciferRemote = {
+  receive: remoteReceive,
+  exportSync: remoteExportSync,
+  importSync: remoteImportSync,
+  getState: remoteGetState,
+  status: remoteStatusLabel,
+  open: openRemoteDialog,
+  close: closeRemoteDialog,
+  forgetAll: remoteForgetAll,
+  _test: {
+    key: remoteHandleKey, search: remoteSearch, streamBox: remoteSendStreamBox, sync: remoteImportSync,
+    poll: remotePollOnce, exportSync: remoteExportSync, qrSvg: remoteQrSvg, hostKind: remoteHostKind,
+  },
+}
+
+setTimeout(() => {
+  try {
+    if (remoteEnabledFlag() && remoteHostKind() !== 'unsupported' && !remoteDialog) {
+      remoteEnsureStarted(false).then(() => { if (remoteDialog) remoteRenderDialogInfo() })
+    }
+  } catch { /* ignore */ }
+}, 2600)
+
+  /* LUCIFER_REMOTE_END */
+  /* LUCIFER_EPG_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  EPG Mini Guide, Reminders & Catch-up (TV / Desktop overlay)
+ *  Uses the EPG engine bundled in the patched TV app:
+ *    window.__luciferEpgEngine (Ri)  - Jio EPG fetch + memory cache
+ *    window.__luciferGuideChannels() - channels with a numeric EPG id
+ *    window.__luciferEpgId(ch)       - numeric tvg-id helper
+ *  Adds: Settings row + Guide tools, player NOW/NEXT strip, Remind me
+ *  buttons in the programme preview, programme search (OSK on TV),
+ *  reminders list, start popup with optional auto-switch, catch-up play.
+ * ------------------------------------------------------------------ */
+const EPG_REM_KEY = 'lucifer.reminders.v1'
+const EPG_FIRED_KEY = 'lucifer.reminders.fired.v1'
+const EPG_AUTO_KEY = 'lucifer.reminders.auto.v1'
+const EPG_LABEL_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const EPG_LABEL_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+let epgReminders = []
+let epgFired = []
+let epgAutoSwitch = true
+let epgModalUi = null
+let epgModalReturnFocus = null
+let epgSearchState = null
+let epgReminderPop = null
+let epgPanelKey = ''
+let epgPlayerCache = { chKey: '', at: 0, cur: null, nxt: null, pending: false }
+let epgGuideUiDay = -1
+let epgStyleAdded = false
+let epgTickCount = 0
+
+function epgNotify(msg) { try { toast(msg) } catch (e) { /* ignore */ } }
+
+function epgReadStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw == null) return fallback
+    return JSON.parse(raw)
+  } catch (e) { return fallback }
+}
+function epgWriteStorage(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)) } catch (e) { /* ignore */ }
+}
+
+function epgLoadReminders() {
+  const list = epgReadStorage(EPG_REM_KEY, [])
+  epgReminders = Array.isArray(list) ? list.filter((r) => r && r.id && typeof r.startMs === 'number') : []
+  const fired = epgReadStorage(EPG_FIRED_KEY, [])
+  epgFired = Array.isArray(fired) ? fired.filter((x) => typeof x === 'string') : []
+  try { localStorage.getItem(EPG_AUTO_KEY) === '0' ? (epgAutoSwitch = false) : (epgAutoSwitch = true) } catch (e) { epgAutoSwitch = true }
+}
+epgLoadReminders()
+
+function epgSaveReminders(syncNative) {
+  epgWriteStorage(EPG_REM_KEY, epgReminders)
+  epgWriteStorage(EPG_FIRED_KEY, epgFired.slice(-80))
+  try { localStorage.setItem(EPG_AUTO_KEY, epgAutoSwitch ? '1' : '0') } catch (e) { /* ignore */ }
+  if (syncNative !== false) epgNativeSave()
+}
+
+function epgNativeSave() {
+  try {
+    if (window.AndroidTV && typeof window.AndroidTV.remindersSave === 'function') {
+      window.AndroidTV.remindersSave(JSON.stringify({ autoSwitch: epgAutoSwitch, reminders: epgReminders }))
+    }
+  } catch (e) { /* ignore */ }
+}
+
+function epgNativeSync() {
+  try {
+    if (!window.AndroidTV || typeof window.AndroidTV.remindersGet !== 'function') return
+    const raw = window.AndroidTV.remindersGet()
+    if (!raw) return
+    const o = JSON.parse(raw)
+    if (!o || typeof o !== 'object') return
+    const nativeList = Array.isArray(o.reminders) ? o.reminders.filter((r) => r && r.id && typeof r.startMs === 'number') : null
+    if (nativeList && JSON.stringify(nativeList) !== JSON.stringify(epgReminders)) {
+      epgReminders = nativeList
+      epgWriteStorage(EPG_REM_KEY, epgReminders)
+    }
+    if (typeof o.autoSwitch === 'boolean' && o.autoSwitch !== epgAutoSwitch) {
+      epgAutoSwitch = o.autoSwitch
+      try { localStorage.setItem(EPG_AUTO_KEY, epgAutoSwitch ? '1' : '0') } catch (e) { /* ignore */ }
+    }
+  } catch (e) { /* ignore */ }
+}
+
+function epgEngine() {
+  try { return window.__luciferEpgEngine || null } catch (e) { return null }
+}
+function epgChannels() {
+  try {
+    const a = window.__luciferGuideChannels
+    const list = typeof a === 'function' ? a() : []
+    return Array.isArray(list) ? list : []
+  } catch (e) { return [] }
+}
+function epgIdOf(ch) {
+  try {
+    if (typeof window.__luciferEpgId === 'function') return String(window.__luciferEpgId(ch) || '')
+  } catch (e) { /* ignore */ }
+  if (!ch) return ''
+  const t = String(ch.tvgId || '').trim()
+  if (/^\d{1,4}$/.test(t)) return t
+  return /^\d{1,4}$/.test(String(ch.id || '')) ? String(ch.id) : ''
+}
+function epgLoad(channelOrId, day) {
+  const engine = epgEngine()
+  const eid = typeof channelOrId === 'object' ? epgIdOf(channelOrId) : String(channelOrId || '')
+  if (!engine || !eid || !/^\d{1,4}$/.test(eid)) return Promise.resolve([])
+  try {
+    return Promise.resolve(engine.load(eid, day || 0)).then((list) => Array.isArray(list) ? list : []).catch(() => [])
+  } catch (e) { return Promise.resolve([]) }
+}
+function epgNowNextFrom(list, now) {
+  if (!Array.isArray(list) || !list.length) return { cur: null, nxt: null }
+  let cur = null, nxt = null
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i]
+    if (now >= p.start && now < p.end) { cur = p; break }
+  }
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i]
+    if (p.start > now && (!nxt || p.start < nxt.start)) nxt = p
+  }
+  return { cur: cur, nxt: nxt }
+}
+function epgGet(channel, day) {
+  return epgLoad(channel, day).then((list) => epgNowNextFrom(list, Date.now()))
+}
+
+function epgFmtTime(ms) {
+  try {
+    const d = new Date(ms)
+    let hh = d.getHours()
+    const mm = String(d.getMinutes()).padStart(2, '0')
+    const ap = hh >= 12 ? 'pm' : 'am'
+    hh = hh % 12 || 12
+    return hh + ':' + mm + ' ' + ap
+  } catch (e) { return '' }
+}
+function epgFmtDay(ms) {
+  const d = new Date(ms)
+  return EPG_LABEL_DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + EPG_LABEL_MONTHS[d.getMonth()]
+}
+function epgChannelById(id) {
+  if (!id) return null
+  const list = epgChannels()
+  for (let i = 0; i < list.length; i++) if (String(list[i].id) === String(id)) return list[i]
+  return epgFindInCatalogById(id)
+}
+function epgFindInCatalogById(id) {
+  if (!id) return null
+  try {
+    const cat = window.__v && window.__v.Catalog
+    if (cat) {
+      const pools = []
+      if (typeof cat.freeChannels === 'function') pools.push(cat.freeChannels() || [])
+      if (typeof cat.playableChannels === 'function') pools.push(cat.playableChannels() || [])
+      for (let j = 0; j < pools.length; j++) {
+        for (let i = 0; i < pools[j].length; i++) if (String(pools[j][i].id) === String(id)) return pools[j][i]
+      }
+    }
+    const free = window.__v && window.__v.Free
+    if (free && typeof free.channelView === 'function') {
+      const v = free.channelView(id)
+      if (v) return v
+    }
+  } catch (e) { /* ignore */ }
+  return null
+}
+function epgFindChannelByName(name) {
+  const n = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim()
+  if (!n) return null
+  const tryList = (arr) => {
+    if (!Array.isArray(arr)) return null
+    for (let i = 0; i < arr.length; i++) {
+      const c = arr[i]
+      if (c && String(c.name || '').toLowerCase().replace(/\s+/g, ' ').trim() === n) return c
+    }
+    return null
+  }
+  let c = tryList(epgChannels())
+  if (c) return c
+  try {
+    const cat = window.__v && window.__v.Catalog
+    if (cat) {
+      c = tryList(cat.freeChannels && cat.freeChannels()) || tryList(cat.playableChannels && cat.playableChannels())
+    }
+  } catch (e) { /* ignore */ }
+  return c
+}
+function epgAllPlayable() {
+  const out = []
+  const seen = {}
+  try {
+    const cat = window.__v && window.__v.Catalog
+    const add = (arr) => {
+      if (!Array.isArray(arr)) return
+      for (let i = 0; i < arr.length; i++) {
+        const c = arr[i]
+        if (!c || !c.id || seen[c.id]) continue
+        seen[c.id] = 1
+        out.push(c)
+      }
+    }
+    if (cat) { add(cat.freeChannels && cat.freeChannels()); add(cat.playableChannels && cat.playableChannels()) }
+  } catch (e) { /* ignore */ }
+  return out
+}
+
+/* ------------------------------------------------------------------ *
+ *  Reminders storage / engine
+ * ------------------------------------------------------------------ */
+function epgReminderId(channel, program) {
+  return String((channel && channel.id) || (channel && epgIdOf(channel)) || '') + '|' + String(program && program.start || '') + '|' + String(program && (program.srno || program.title) || '')
+}
+function epgHasReminder(channel, program) {
+  const id = epgReminderId(channel, program)
+  for (let i = 0; i < epgReminders.length; i++) if (epgReminders[i].id === id) return true
+  return false
+}
+function epgAddReminder(channel, program) {
+  epgNativeSync()
+  if (!channel || !program || !program.start || !program.end) { epgNotify('Programme time is missing'); return false }
+  if (program.end < Date.now()) { epgNotify('That programme has already ended'); return false }
+  if (program.start < Date.now() - 95000) { epgNotify('That programme has already started'); return false }
+  const id = epgReminderId(channel, program)
+  for (let i = 0; i < epgReminders.length; i++) {
+    if (epgReminders[i].id === id) { epgNotify('Reminder already set'); return true }
+  }
+  epgReminders.push({
+    id: id,
+    channelId: String(channel.id || ''),
+    channelName: String(channel.name || 'Channel'),
+    channelTvgId: epgIdOf(channel),
+    programTitle: String(program.title || 'Programme'),
+    desc: String(program.desc || '').slice(0, 300),
+    startMs: Number(program.start),
+    endMs: Number(program.end),
+    srno: program.srno || 0,
+    showId: program.showId || '',
+    showtime: program.showtime || '',
+    createdAt: Date.now(),
+  })
+  epgReminders.sort((a, b) => a.startMs - b.startMs)
+  epgSaveReminders()
+  epgNotify('Reminder set: ' + program.title + ' at ' + epgFmtTime(program.start))
+  return true
+}
+function epgRemoveReminderById(id) {
+  epgNativeSync()
+  const before = epgReminders.length
+  epgReminders = epgReminders.filter((r) => r.id !== id)
+  if (epgReminders.length !== before) {
+    epgSaveReminders()
+    epgNotify('Reminder removed')
+    return true
+  }
+  return false
+}
+function epgToggleReminder(channel, program) {
+  const id = epgReminderId(channel, program)
+  if (epgHasReminder(channel, program)) { epgRemoveReminderById(id); return false }
+  return epgAddReminder(channel, program)
+}
+function epgUpcomingReminders() {
+  const now = Date.now()
+  return epgReminders.filter((r) => r.endMs > now - 60000).sort((a, b) => a.startMs - b.startMs)
+}
+
+function epgCurrentPlayerChannel() {
+  try {
+    const app = window.__v && window.__v.App
+    if (!app || app.name !== 'player') return null
+    const cur = window.__luciferEpgCur
+    if (cur && cur.id && Date.now() - (cur.at || 0) < 12000) {
+      const ch = epgChannelById(cur.id)
+      if (ch) return ch
+    }
+    const params = app.params || {}
+    if (params.id) {
+      const ch = epgChannelById(params.id)
+      if (ch) return ch
+    }
+  } catch (e) { /* ignore */ }
+  return null
+}
+
+function epgSameChannel(a, b) {
+  if (!a || !b) return false
+  if (String(a.id) === String(b.id)) return true
+  const ta = epgIdOf(a), tb = epgIdOf(b)
+  return !!(ta && tb && ta === tb)
+}
+
+function epgOpenChannel(channel, opts) {
+  if (!channel) return false
+  const v = window.__v
+  if (!v || !v.App || typeof v.App.go !== 'function') return false
+  const current = epgCurrentPlayerChannel()
+  if (current && epgSameChannel(current, channel) && !(opts && opts.force)) {
+    epgNotify('Already watching ' + (channel.name || 'this channel'))
+    return true
+  }
+  try {
+    const all = epgAllPlayable()
+    let chosen = null
+    for (let i = 0; i < all.length; i++) if (String(all[i].id) === String(channel.id)) { chosen = all[i]; break }
+    if (!chosen) { chosen = channel; all.unshift(channel) }
+    v.App.go('player', { id: chosen.id, chs: all, from: { name: 'home' } })
+    return true
+  } catch (e) { return false }
+}
+
+function epgOpenChannelByRef(id, name) {
+  const ch = (id && epgChannelById(id)) || (name && epgFindChannelByName(name))
+  if (!ch) { epgNotify('Reminder channel is not available right now'); return false }
+  return epgOpenChannel(ch, { force: true })
+}
+function epgOpenChannelByRefPlaceholder() { return false }
+
+/* ------------------------------------------------------------------ *
+ *  Catch-up support
+ * ------------------------------------------------------------------ */
+function epgJioTokensPresent() {
+  try { return !!(localStorage.getItem('auth') && localStorage.getItem('sso')) } catch (e) { return false }
+}
+function epgBuildCatchupUrl(channel, program) {
+  const now = Date.now()
+  if (!channel || !program) return ''
+  if (program.catchupUrl) return String(program.catchupUrl)
+  const tpl = String(channel.catchupSource || '').trim()
+  if (tpl) {
+    if (program.start > now) return ''
+    const days = Number(channel.catchupDays) || 0
+    if (days > 0 && now - program.start > days * 86400000) return ''
+    const start = Math.floor(program.start / 1000)
+    const end = Math.floor(program.end / 1000)
+    const dur = Math.max(0, end - start)
+    const stamp = Math.floor(now / 1000)
+    let built = tpl
+      .replace(/\$\{start\}/g, String(start))
+      .replace(/\$\{end\}/g, String(end))
+      .replace(/\$\{duration\}/g, String(dur))
+      .replace(/\$\{timestamp\}/g, String(stamp))
+      .replace(/\$\{lutc\}/g, String(stamp))
+    const mode = String(channel.catchup || '').toLowerCase()
+    if (mode === 'append' || /^[?&]/.test(built)) {
+      const base = String(channel.url || '').trim()
+      if (base) built = base + (base.indexOf('?') >= 0 && built.charAt(0) === '?' ? '&' + built.slice(1) : built)
+    } else if (!/^https?:\/\//i.test(built)) {
+      try { built = new URL(built, String(channel.url || '')).toString() } catch (e) { built = '' }
+    }
+    if (/^https?:\/\//i.test(built)) return built
+  }
+  return ''
+}
+function epgCatchupPossible(channel, program) {
+  if (!channel || !program) return false
+  if (program.catchupUrl) return true
+  if (epgBuildCatchupUrl(channel, program)) return true
+  if (program.catchup && epgJioTokensPresent()) return true
+  return false
+}
+function epgResolveCatchup(channel, program) {
+  const direct = epgBuildCatchupUrl(channel, program)
+  if (direct) return Promise.resolve(direct)
+  if (!program || !program.catchup) return Promise.resolve('')
+  if (!epgJioTokensPresent()) return Promise.resolve('')
+  // Jio catch-up geturl (needs valid signed-in tokens; public EPG alone cannot replay).
+  try {
+    const auth = localStorage.getItem('auth') || '', sso = localStorage.getItem('sso') || ''
+    const sub = localStorage.getItem('subscriberId') || '', uid = localStorage.getItem('uniqueId') || ''
+    const deviceId = localStorage.getItem('deviceId') || ''
+    const chId = epgIdOf(channel)
+    const srno = String(program.srno || '')
+    const form = new URLSearchParams({
+      stream_type: 'Catchup', channel_id: chId, srno: srno,
+      programId: String(program.showId || srno), showtime: String(program.showtime || '000000').replace(/:/g, ''),
+      begin: String(program.start), end: String(program.end),
+    }).toString()
+    return fetch('https://jiotvapi.media.jio.com/playback/apis/v1.1/geturl?langId=6', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded', appkey: 'NzNiMDhlYzQyNjJm', devicetype: 'phone', os: 'android',
+        osVersion: '11', versionCode: '424', uniqueId: uid, ssotoken: sso, accesstoken: auth, subscriberId: sub,
+        userId: sub, deviceId: deviceId, 'x-platform': 'android', usergroup: 'tvYR7NSNn7rymo3F', lbcookie: '1',
+        channel_id: chId, srno: srno,
+      },
+      body: form,
+    }).then((r) => r.ok ? r.json() : null).then((j) => {
+      if (!j) return ''
+      const u = j.result || (j.mpd && j.mpd.result) || ''
+      return /^https?:\/\//i.test(String(u)) ? String(u) : ''
+    }).catch(() => '')
+  } catch (e) { return Promise.resolve('') }
+}
+function epgPlayCatchup(channel, program) {
+  if (!channel || !program) return
+  epgNotify('Checking catch-up for ' + program.title + 'â€¦')
+  epgResolveCatchup(channel, program).then((url) => {
+    if (!url) {
+      if (program.catchup && !epgJioTokensPresent()) epgNotify('Catch-up is available on this channel, but it needs Jio sign-in for this programme.')
+      else epgNotify('Catch-up is not available for this programme.')
+      return
+    }
+    try {
+      const cid = '__catchup_' + Date.now()
+      const obj = {
+        id: cid,
+        name: (channel.name || 'Catch-up') + ' Â· ' + (program.title || 'Replay'),
+        logo: channel.logo || '',
+        lang: channel.lang || 0,
+        hd: !!channel.hd,
+        cat: channel.cat || 0,
+        url: url,
+        ua: channel.ua || '',
+        ref: channel.ref || '',
+        headers: channel.headers || {},
+        clearKeys: channel.clearKeys || {},
+        catchup: true,
+      }
+      const guideParams = window.__v && window.__v.App && window.__v.App.params ? window.__v.App.params : undefined
+      epgCloseModal()
+      window.__v.App.go('player', { id: cid, chs: [obj], from: { name: 'guide', params: guideParams } })
+      epgNotify('Playing catch-up: ' + program.title)
+    } catch (e) { epgNotify('Could not start catch-up playback') }
+  })
+}
+
+/* ------------------------------------------------------------------ *
+ *  Styles + modal helpers
+ * ------------------------------------------------------------------ */
+function epgEnsureStyle() {
+  if (epgStyleAdded || document.getElementById('vs-epg-style')) return
+  epgStyleAdded = true
+  const st = document.createElement('style')
+  st.id = 'vs-epg-style'
+  st.textContent = [
+    '.vs-epg-tools{display:flex;align-items:center;margin-right:8px}',
+    '.vs-epg-tools .gb{font-size:18px!important;padding:0 16px!important;min-width:0!important;margin-left:8px;white-space:nowrap}',
+    '.vs-epg-actions{display:flex;flex-wrap:wrap;margin-top:10px}',
+    '.vs-epg-actions .btn{width:auto!important;min-width:0!important;height:42px!important;line-height:42px!important;padding:0 16px!important;margin:0 8px 6px 0!important;font-size:16px!important;flex:none!important}',
+    '.vs-epg-note{font-size:15px;color:var(--muted);margin-top:4px}',
+    '.vs-epg-bar{display:flex;flex-wrap:wrap;align-items:center;margin:4px 0 2px;font-size:17px;line-height:1.3;color:var(--text2)}',
+    '.vs-epg-bar b{font-weight:700;color:var(--text);margin-right:6px}',
+    '.vs-epg-bar .vs-epg-piece{margin-right:22px;white-space:nowrap;max-width:900px;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-epg-bar .vs-epg-t{color:var(--muted);margin-left:6px}',
+    '.vs-epg-modal-bg{z-index:40}',
+    '.vs-epg-modal{width:1280px!important;max-width:calc(100vw - 120px);max-height:900px;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;padding:34px 42px 28px!important}',
+    '.vs-epg-modal h3{font-size:32px!important;margin:0 0 6px!important}',
+    '.vs-epg-modal .vs-epg-lead{font-size:18px;color:var(--muted);margin:0 0 14px!important;line-height:1.35}',
+    '.vs-epg-qrow{display:flex;align-items:center;margin:4px 0 10px}',
+    '.vs-epg-qbox{flex:1;min-height:52px;border-radius:14px;background:var(--surface2);border:1px solid var(--hair);padding:10px 16px;font-size:22px;color:var(--text);display:flex;align-items:center;white-space:nowrap;overflow:hidden;box-sizing:border-box}',
+    '.vs-epg-qbox.focus{box-shadow:0 0 0 3px var(--accent)}',
+    '.vs-epg-qbox .ph{color:var(--muted)}',
+    '.vs-epg-qbox input{flex:1;background:transparent;border:0;outline:0;color:var(--text);font-size:22px;font-family:inherit}',
+    '.vs-epg-qbox .caret{width:2px;height:26px;background:var(--accent);margin-left:2px;animation:vs-epg-blink 1s steps(1) infinite}',
+    '@keyframes vs-epg-blink{50%{opacity:0}}',
+    '.vs-epg-osk{margin:4px 0 8px}',
+    '.vs-epg-osk .vs-tvkb-row{margin-top:6px}',
+    '.vs-epg-osk .vs-tvkb-key{min-width:58px;height:46px;line-height:46px;font-size:19px;margin:0 4px}',
+    '.vs-epg-osk .vs-tvkb-key.wide{padding:0 16px}',
+    '.vs-epg-progress{font-size:18px;color:var(--accent2);min-height:24px;margin:4px 0}',
+    '.vs-epg-results{flex:1;min-height:120px;max-height:420px;overflow-y:auto;margin:4px 0 12px;padding-right:4px}',
+    '.vs-epg-result{padding:10px 14px;border-radius:12px;background:var(--surface2);margin-bottom:6px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px}',
+    '.vs-epg-result.focus,.vs-epg-result:hover{outline:3px solid var(--accent);outline-offset:-3px;background:var(--surface)}',
+    '.vs-epg-result .r-main{min-width:0;flex:1}',
+    '.vs-epg-result .r-title{font-size:20px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-epg-result .r-sub{font-size:15px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-epg-result .r-time{font-size:16px;color:var(--text2);font-family:Consolas,monospace;white-space:nowrap}',
+    '.vs-epg-empty{font-size:19px;color:var(--muted);padding:18px 4px}',
+    '.vs-epg-list-row{padding:12px 14px;border-radius:12px;background:var(--surface2);margin-bottom:8px;cursor:pointer}',
+    '.vs-epg-list-row.focus,.vs-epg-list-row:hover{outline:3px solid var(--accent);outline-offset:-3px;background:var(--surface)}',
+    '.vs-epg-list-row .t{font-size:20px;font-weight:600;color:var(--text)}',
+    '.vs-epg-list-row .s{font-size:15px;color:var(--muted);margin-top:3px}',
+    '.vs-epg-desc{font-size:17px;line-height:1.4;color:var(--text2);max-height:130px;overflow-y:auto;margin:6px 0 14px}',
+    '.vs-epg-actions-row{display:flex;flex-wrap:wrap;justify-content:flex-end;margin-top:6px}',
+    '.vs-epg-actions-row .btn{margin-left:12px!important;margin-top:6px}',
+    '.vs-reminder-bg .vs-reminder-card{width:760px!important;max-width:calc(100vw - 120px);padding:38px 42px 32px!important}',
+    '.vs-reminder-card .vs-rem-kicker{font-size:16px;letter-spacing:.14em;color:var(--accent2);font-weight:700;margin-bottom:10px}',
+    '.vs-reminder-card h3{font-size:34px!important;margin:0 0 8px!important}',
+    '.vs-reminder-card .vs-rem-sub{font-size:20px;color:var(--text2);line-height:1.35}',
+    '.vs-reminder-card .vs-rem-time{font-size:17px;color:var(--muted);margin-top:8px}',
+    '.vs-reminder-card .bs{margin-top:24px}',
+    '.screen.player .vs-reminder-card,.screen.player .vs-epg-modal{background:#141821!important;color:#f4f4f5!important;border:1px solid rgba(255,255,255,.16)!important}',
+    '.screen.player .vs-reminder-card h3,.screen.player .vs-reminder-card .vs-rem-sub,.screen.player .vs-epg-modal h3,.screen.player .vs-epg-modal .vs-epg-desc{color:#f4f4f5!important}',
+    '.screen.player .vs-reminder-card .vs-rem-sub{color:#e4e9f2!important}',
+    '.screen.player .vs-reminder-card .vs-rem-time,.screen.player .vs-epg-modal .vs-epg-lead{color:#aab3c4!important}',
+    '.screen.player .vs-reminder-card .vs-rem-kicker{color:#8ad9ff!important}',
+    '.screen.player .vs-reminder-card .btn,.screen.player .vs-epg-modal .btn{color:#f4f4f5!important;background:#252a36!important}',
+    '.screen.player .vs-reminder-card .btn:first-child,.screen.player .vs-epg-modal .btn:last-child{background:#7c5cff!important;color:#ffffff!important}',
+  ].join('\n')
+  document.head.appendChild(st)
+}
+
+function epgScope(el) {
+  try { const api = window.__vistaarSourceApi; if (api && typeof api.scope === 'function') api.scope(el || document) } catch (e) { /* ignore */ }
+}
+function epgFocus(el) { try { if (el && window.__v && typeof window.__v.focus === 'function') window.__v.focus(el) } catch (e) { /* ignore */ } }
+function epgCurrentScreen() { return document.querySelector('.screen') || document.getElementById('app') || document.body }
+
+function epgCloseModal() {
+  const ui = epgModalUi
+  if (!ui) return
+  epgModalUi = null
+  if (epgSearchState && epgSearchState.cancel) { try { epgSearchState.cancel() } catch (e) { /* ignore */ } }
+  epgSearchState = null
+  try { if (ui.bg && ui.bg.parentNode) ui.bg.parentNode.removeChild(ui.bg) } catch (e) { /* ignore */ }
+  try { epgScope(epgCurrentScreen()) } catch (e) { /* ignore */ }
+  if (ui.onClose) { try { ui.onClose() } catch (e) { /* ignore */ } }
+  if (epgModalReturnFocus && document.contains(epgModalReturnFocus)) epgFocus(epgModalReturnFocus)
+  epgModalReturnFocus = null
+}
+
+function epgOpenModal(className, innerEl, focusEl, onClose) {
+  epgCloseModal()
+  epgEnsureStyle()
+  const host = epgCurrentScreen()
+  const bg = document.createElement('div')
+  bg.className = 'dlg-bg vs-dlg vs-epg-modal-bg' + (className ? ' ' + className : '')
+  const dlg = document.createElement('div')
+  dlg.className = 'dlg vs-epg-modal'
+  if (innerEl) dlg.appendChild(innerEl)
+  bg.appendChild(dlg)
+  host.appendChild(bg)
+  let prevFocus = null
+  try { prevFocus = window.__v && typeof window.__v.focused === 'function' ? window.__v.focused() : null } catch (e) { prevFocus = null }
+  epgModalReturnFocus = prevFocus
+  epgModalUi = { bg: bg, dlg: dlg, onClose: onClose }
+  epgScope(bg)
+  if (focusEl) epgFocus(focusEl)
+  bg.addEventListener('click', (ev) => { if (ev.target === bg && !onClose) epgCloseModal() })
+  return dlg
+}
+
+function epgButton(label, cls, onClick) {
+  const b = document.createElement('div')
+  b.className = 'btn' + (cls ? ' ' + cls : '')
+  b.setAttribute('data-f', '')
+  b.setAttribute('role', 'button')
+  b.setAttribute('tabindex', '-1')
+  b.textContent = label
+  b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); onClick(ev) })
+  return b
+}
+
+/* ------------------------------------------------------------------ *
+ *  Programme dialog (from search or reminders)
+ * ------------------------------------------------------------------ */
+function epgOpenProgramDialog(channel, program) {
+  if (!channel || !program) return
+  epgEnsureStyle()
+  const wrap = document.createElement('div')
+  const h = document.createElement('h3'); h.textContent = program.title || 'Programme'
+  const lead = document.createElement('div'); lead.className = 'vs-epg-lead'
+  lead.textContent = (channel.name || 'Channel') + ' Â· ' + epgFmtTime(program.start) + ' â€“ ' + epgFmtTime(program.end) + (program.start <= Date.now() && program.end > Date.now() ? ' Â· LIVE NOW' : '')
+  const desc = document.createElement('div'); desc.className = 'vs-epg-desc'; desc.textContent = program.desc || 'No description available.'
+  const actions = document.createElement('div'); actions.className = 'bs vs-epg-actions-row'
+  wrap.appendChild(h); wrap.appendChild(lead); wrap.appendChild(desc); wrap.appendChild(actions)
+
+  let remindBtn = epgButton('', 'ghost', () => {
+    epgToggleReminder(channel, program)
+    remindBtn.textContent = epgHasReminder(channel, program) ? 'Remove reminder' : 'Remind me'
+    if (epgGuidePanelRefresh) { try { epgGuidePanelRefresh() } catch (e) { /* ignore */ } }
+  })
+  remindBtn.textContent = epgHasReminder(channel, program) ? 'Remove reminder' : 'Remind me'
+  if (program.start < Date.now() - 95000 && !epgHasReminder(channel, program)) remindBtn.style.display = 'none'
+  actions.appendChild(remindBtn)
+  if (epgCatchupPossible(channel, program)) {
+    actions.appendChild(epgButton('Catch-up', '', () => { epgCloseModal(); epgPlayCatchup(channel, program) }))
+  } else if (program.catchup) {
+    const note = document.createElement('div'); note.className = 'vs-epg-note'
+    note.style.width = '100%'; note.style.textAlign = 'right'; note.style.marginBottom = '6px'
+    note.textContent = 'Catch-up is offered by this channel (needs Jio sign-in)'
+    actions.appendChild(note)
+  }
+  if (program.start <= Date.now() && program.end > Date.now()) {
+    actions.appendChild(epgButton('Watch live', '', () => { epgCloseModal(); epgOpenChannel(channel) }))
+  }
+  actions.appendChild(epgButton('Close', 'ghost', () => epgCloseModal()))
+  const focusFirst = remindBtn.style.display !== 'none' ? remindBtn : (actions.querySelector('.btn') || actions.lastChild)
+  epgOpenModal('', wrap, focusFirst)
+}
+
+/* ------------------------------------------------------------------ *
+ *  Programme search modal
+ * ------------------------------------------------------------------ */
+function epgSearchChannels() {
+  const list = epgChannels()
+  const seen = {}
+  const out = []
+  for (let i = 0; i < list.length; i++) {
+    const ch = list[i]
+    const eid = epgIdOf(ch)
+    if (!ch || !eid || !/^\d{1,4}$/.test(eid) || seen[eid]) continue
+    seen[eid] = 1
+    out.push({ eid: eid, ch: ch })
+  }
+  return out
+}
+
+function epgOpenSearchModal() {
+  epgEnsureStyle()
+  const wrap = document.createElement('div')
+  wrap.style.display = 'flex'
+  wrap.style.flexDirection = 'column'
+  wrap.style.flex = '1'
+  wrap.style.minHeight = '0'
+  const h = document.createElement('h3'); h.textContent = 'Search TV Guide'
+  const lead = document.createElement('div'); lead.className = 'vs-epg-lead'
+  lead.textContent = 'Search programme titles and descriptions across EPG channels for ' + (epgGuideDayLabel()) + '.'
+  const qrow = document.createElement('div'); qrow.className = 'vs-epg-qrow'
+  const qbox = document.createElement('div'); qbox.className = 'vs-epg-qbox'
+  qbox.setAttribute('data-f', '')
+  qbox.setAttribute('tabindex', '-1')
+  const qtext = document.createElement('span')
+  const caret = document.createElement('span'); caret.className = 'caret'
+  const ph = document.createElement('span'); ph.className = 'ph'; ph.textContent = 'Type a programme nameâ€¦'
+  let nativeInput = null
+  if (!isTV) {
+    nativeInput = document.createElement('input')
+    nativeInput.type = 'text'
+    nativeInput.maxLength = 60
+    nativeInput.placeholder = 'Programme or show name'
+    qbox.appendChild(nativeInput)
+  } else {
+    qbox.appendChild(qtext); qbox.appendChild(caret); qbox.appendChild(ph)
+  }
+  qrow.appendChild(qbox)
+  wrap.appendChild(h); wrap.appendChild(lead); wrap.appendChild(qrow)
+
+  let query = ''
+  const osk = document.createElement('div'); osk.className = 'vs-epg-osk'
+  if (isTV) {
+    const rows = [
+      '1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM',
+    ]
+    const keyEls = []
+    rows.forEach((rowStr) => {
+      const row = document.createElement('div'); row.className = 'vs-tvkb-row'
+      for (let i = 0; i < rowStr.length; i++) {
+        const ch = rowStr.charAt(i)
+        const k = document.createElement('div')
+        k.className = 'vs-tvkb-key'
+        k.setAttribute('data-f', '')
+        k.setAttribute('role', 'button')
+        k.textContent = ch
+        k.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); epgSearchAppend(ch) })
+        row.appendChild(k); keyEls.push(k)
+      }
+      osk.appendChild(row)
+    })
+    const row2 = document.createElement('div'); row2.className = 'vs-tvkb-row'
+    const mk = (label, wide, fn) => {
+      const k = document.createElement('div'); k.className = 'vs-tvkb-key' + (wide ? ' wide' : '')
+      k.setAttribute('data-f', ''); k.setAttribute('role', 'button'); k.textContent = label
+      k.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn() })
+      row2.appendChild(k); return k
+    }
+    mk('Space', true, () => epgSearchAppend(' '))
+    mk('Backspace', true, () => epgSearchBackspace())
+    mk('Clear', true, () => { query = ''; epgSearchRenderQuery() })
+    osk.appendChild(row2)
+    wrap.appendChild(osk)
+  }
+  const progress = document.createElement('div'); progress.className = 'vs-epg-progress'
+  const results = document.createElement('div'); results.className = 'vs-epg-results'
+  const empty = document.createElement('div'); empty.className = 'vs-epg-empty'
+  empty.textContent = isTV ? 'Type a programme name with the on-screen keyboard and choose Search.' : 'Type a programme name and press Enter or choose Search.'
+  results.appendChild(empty)
+  wrap.appendChild(progress); wrap.appendChild(results)
+  const actions = document.createElement('div'); actions.className = 'bs vs-epg-actions-row'
+  const searchBtn = epgButton('Search', '', () => epgRunSearchFromModal())
+  const clearBtn = epgButton('Clear', 'ghost', () => { query = ''; epgSearchRenderQuery(); if (nativeInput) nativeInput.value = '' })
+  const closeBtn = epgButton('Close', 'ghost', () => epgCloseModal())
+  actions.appendChild(clearBtn); actions.appendChild(closeBtn); actions.appendChild(searchBtn)
+  wrap.appendChild(actions)
+
+  function epgSearchRenderQuery() {
+    if (nativeInput) { if (nativeInput.value !== query) nativeInput.value = query; return }
+    qtext.textContent = query
+    ph.style.display = query ? 'none' : ''
+    caret.style.display = ''
+  }
+  function epgSearchAppend(ch) {
+    if (query.length >= 60) return
+    query += ch
+    epgSearchRenderQuery()
+  }
+  function epgSearchBackspace() {
+    query = query.slice(0, -1)
+    epgSearchRenderQuery()
+  }
+  if (nativeInput) {
+    nativeInput.addEventListener('input', () => { query = nativeInput.value.slice(0, 60) })
+    nativeInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); epgRunSearchFromModal() }
+      ev.stopPropagation()
+    })
+  }
+  let progressRaf = 0
+  let lastResultDraw = 0
+  let foundTotal = 0
+  function renderResults(list, done, scanned, total) {
+    results.innerHTML = ''
+    if (!list.length) {
+      const e = document.createElement('div'); e.className = 'vs-epg-empty'
+      e.textContent = done ? 'No matching programmes found.' : 'Searchingâ€¦'
+      results.appendChild(e)
+      return
+    }
+    const sorted = list.slice().sort((a, b) => a.program.start - b.program.start || String(a.channel.name).localeCompare(String(b.channel.name)))
+    const shown = sorted.slice(0, 160)
+    shown.forEach((hit) => {
+      const row = document.createElement('div'); row.className = 'vs-epg-result'
+      row.setAttribute('data-f', ''); row.setAttribute('tabindex', '-1')
+      const main = document.createElement('div'); main.className = 'r-main'
+      const t = document.createElement('div'); t.className = 'r-title'; t.textContent = hit.program.title || 'Programme'
+      const s = document.createElement('div'); s.className = 'r-sub'; s.textContent = (hit.channel.name || 'Channel') + (hit.program.desc ? ' Â· ' + String(hit.program.desc).slice(0, 110) : '')
+      main.appendChild(t); main.appendChild(s)
+      const tm = document.createElement('div'); tm.className = 'r-time'; tm.textContent = epgFmtTime(hit.program.start) + ' â€“ ' + epgFmtTime(hit.program.end)
+      row.appendChild(main); row.appendChild(tm)
+      row.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); epgOpenProgramDialog(hit.channel, hit.program) })
+      results.appendChild(row)
+    })
+    if (foundTotal > shown.length) {
+      const more = document.createElement('div'); more.className = 'vs-epg-empty'
+      more.textContent = 'Showing first ' + shown.length + ' of ' + foundTotal + ' matches. Refine the search for more specific results.'
+      results.appendChild(more)
+    }
+  }
+  let currentResults = []
+  function updateProgress(scanned, total, hits, done) {
+    const now = Date.now()
+    foundTotal = hits
+    if (done) {
+      progress.textContent = 'Search finished Â· ' + scanned + ' channels checked Â· ' + hits + ' match' + (hits === 1 ? '' : 'es')
+      renderResults(currentResults, true, scanned, total)
+      return
+    }
+    progress.textContent = 'Searching ' + scanned + ' / ' + total + ' channels Â· ' + hits + ' match' + (hits === 1 ? '' : 'es') + 'â€¦'
+    if (now - lastResultDraw > 700) {
+      lastResultDraw = now
+      renderResults(currentResults, false, scanned, total)
+    }
+  }
+  function epgRunSearchFromModal() {
+    if (nativeInput) query = nativeInput.value.trim()
+    const q = query.trim()
+    if (!q) { epgNotify('Type a programme name first'); return }
+    if (epgSearchState && epgSearchState.cancel) epgSearchState.cancel()
+    const day = typeof window.__luciferGuideDay === 'number' ? window.__luciferGuideDay : 0
+    const channels = epgSearchChannels()
+    if (!channels.length) { progress.textContent = 'No EPG channels available.'; return }
+    currentResults = []
+    foundTotal = 0
+    const ql = q.toLowerCase()
+    let idx = 0, active = 0, cancelled = false, done = false
+    const hits = []
+    progress.textContent = 'Searching 0 / ' + channels.length + ' channelsâ€¦'
+    results.innerHTML = '<div class="vs-epg-empty">Searchingâ€¦</div>'
+    const engine = epgEngine()
+    function pump() {
+      if (cancelled) return
+      if (idx >= channels.length && active === 0) {
+        if (done) return
+        done = true
+        currentResults = hits.slice()
+        updateProgress(channels.length, channels.length, hits.length, true)
+        epgSearchState = null
+        return
+      }
+      while (active < 6 && idx < channels.length) {
+        const item = channels[idx++]
+        active++
+        ;((it) => {
+          let p
+          try { p = engine && typeof engine.load === 'function' ? Promise.resolve(engine.load(it.eid, day)) : Promise.resolve([]) } catch (e) { p = Promise.resolve([]) }
+          Promise.resolve(p).then((list) => {
+            if (cancelled || !Array.isArray(list)) return
+            for (let i = 0; i < list.length; i++) {
+              const pr = list[i]
+              if (!pr) continue
+              const hay = (String(pr.title || '') + ' ' + String(pr.desc || '')).toLowerCase()
+              if (hay.indexOf(ql) >= 0) hits.push({ channel: it.ch, program: pr })
+            }
+          }).catch(() => {}).then(() => {
+            active--
+            if (cancelled) return
+            currentResults = hits.slice()
+            updateProgress(idx, channels.length, hits.length, false)
+            pump()
+          })
+        })(item)
+      }
+    }
+    epgSearchState = { cancel: () => { cancelled = true; progress.textContent = 'Search cancelled.' } }
+    pump()
+  }
+  const focusEl = isTV ? osk.querySelector('.vs-tvkb-key') : nativeInput
+  epgOpenModal('vs-epg-search', wrap, focusEl)
+  if (nativeInput) { try { nativeInput.focus() } catch (e) { /* ignore */ } }
+  // physical keyboard support while the search modal is open (TV/desktop)
+  const keyHandler = (ev) => {
+    if (!epgModalUi || !epgModalUi.dlg.querySelector('.vs-epg-search-inner')) return
+    const k = ev.keyCode
+    if (ev.target === nativeInput) return
+    if (k === 8) { ev.preventDefault(); ev.stopPropagation(); query = query.slice(0, -1); epgSearchRenderQuery(); return }
+    if (k === 13) { return } // let focus engine activate focused button/key
+    if (k >= 48 && k <= 57) { ev.preventDefault(); ev.stopImmediatePropagation(); epgSearchAppend(String.fromCharCode(k)); return }
+    if (k >= 65 && k <= 90) { ev.preventDefault(); ev.stopImmediatePropagation(); epgSearchAppend(String.fromCharCode(k).toLowerCase()); return }
+    if (k === 32) { ev.preventDefault(); ev.stopImmediatePropagation(); epgSearchAppend(' '); return }
+  }
+  const timer = setInterval(() => {
+    if (!epgModalUi || !document.body.contains(wrap) || !document.body.contains(results)) {
+      clearInterval(timer)
+      window.removeEventListener('keydown', keyHandler, true)
+    }
+  }, 800)
+  wrap.__vsCleanup = () => { clearInterval(timer); window.removeEventListener('keydown', keyHandler, true) }
+  // attach cleanup through modal close
+  const oldClose = epgModalUi.onClose
+  epgModalUi.onClose = () => { try { wrap.__vsCleanup() } catch (e) {} ; if (oldClose) oldClose() }
+  window.addEventListener('keydown', keyHandler, true)
+  // mark inner so key handler can detect this modal
+  wrap.className = 'vs-epg-search-inner'
+  // also make sure focus remains inside modal
+  epgSearchRenderQuery()
+}
+
+function epgGuideDayLabel() {
+  const d = new Date()
+  const day = typeof window.__luciferGuideDay === 'number' ? window.__luciferGuideDay : 0
+  if (day === 0) return 'today'
+  if (day === 1) return 'tomorrow'
+  d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + day)
+  return epgFmtDay(d.getTime())
+}
+
+/* ------------------------------------------------------------------ *
+ *  Reminders list modal
+ * ------------------------------------------------------------------ */
+function epgOpenRemindersModal() {
+  epgEnsureStyle()
+  const wrap = document.createElement('div')
+  wrap.style.display = 'flex'; wrap.style.flexDirection = 'column'; wrap.style.flex = '1'; wrap.style.minHeight = '0'
+  const h = document.createElement('h3'); h.textContent = 'TV Reminders'
+  const lead = document.createElement('div'); lead.className = 'vs-epg-lead'
+  lead.textContent = 'Reminders show a popup when a programme starts. Auto-switch can move the TV to that channel automatically.'
+  const list = document.createElement('div'); list.className = 'vs-epg-results'
+  wrap.appendChild(h); wrap.appendChild(lead); wrap.appendChild(list)
+  function render() {
+    epgNativeSync()
+    const upcoming = epgUpcomingReminders()
+    list.innerHTML = ''
+    if (!upcoming.length) {
+      const e = document.createElement('div'); e.className = 'vs-epg-empty'
+      e.textContent = 'No reminders set. Open the guide, choose a programme and press Remind me.'
+      list.appendChild(e)
+      return
+    }
+    upcoming.forEach((r) => {
+      const row = document.createElement('div'); row.className = 'vs-epg-list-row'
+      row.setAttribute('data-f', ''); row.setAttribute('tabindex', '-1')
+      const t = document.createElement('div'); t.className = 't'; t.textContent = r.programTitle + ' Â· ' + r.channelName
+      const s = document.createElement('div'); s.className = 's'
+      s.textContent = epgFmtDay(r.startMs) + ' Â· ' + epgFmtTime(r.startMs) + ' â€“ ' + epgFmtTime(r.endMs) + '   (Press OK to remove)'
+      row.appendChild(t); row.appendChild(s)
+      row.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); epgRemoveReminderById(r.id); render(); epgGuidePanelRefresh() })
+      list.appendChild(row)
+    })
+  }
+  render()
+  const actions = document.createElement('div'); actions.className = 'bs vs-epg-actions-row'
+  const autoBtn = epgButton('', 'ghost', () => {
+    epgAutoSwitch = !epgAutoSwitch
+    try { localStorage.setItem(EPG_AUTO_KEY, epgAutoSwitch ? '1' : '0') } catch (e) { /* ignore */ }
+    epgNativeSave()
+    autoBtn.textContent = 'Auto-switch: ' + (epgAutoSwitch ? 'On' : 'Off')
+    epgNotify('Reminder auto-switch ' + (epgAutoSwitch ? 'on' : 'off'))
+  })
+  autoBtn.textContent = 'Auto-switch: ' + (epgAutoSwitch ? 'On' : 'Off')
+  const closeBtn = epgButton('Close', '', () => epgCloseModal())
+  actions.appendChild(autoBtn); actions.appendChild(closeBtn)
+  wrap.appendChild(actions)
+  const focusEl = list.querySelector('.vs-epg-list-row') || closeBtn
+  epgOpenModal('', wrap, focusEl)
+}
+
+/* ------------------------------------------------------------------ *
+ *  Reminder firing + auto-switch popup
+ * ------------------------------------------------------------------ */
+function epgCloseReminderPopup(stay) {
+  const ui = epgReminderPop
+  if (!ui) return
+  epgReminderPop = null
+  if (ui.timer) clearInterval(ui.timer)
+  try { if (ui.bg && ui.bg.parentNode) ui.bg.parentNode.removeChild(ui.bg) } catch (e) { /* ignore */ }
+  try { epgScope(epgCurrentScreen()) } catch (e) { /* ignore */ }
+  if (ui.prevFocus && document.contains(ui.prevFocus)) epgFocus(ui.prevFocus)
+  if (stay) epgNotify('Reminder dismissed')
+}
+
+function epgFireReminder(rem, targetChannel) {
+  if (epgReminderPop) epgCloseReminderPopup(false)
+  epgEnsureStyle()
+  const host = epgCurrentScreen()
+  const bg = document.createElement('div')
+  bg.className = 'dlg-bg vs-dlg vs-reminder-bg'
+  const card = document.createElement('div')
+  card.className = 'dlg vs-reminder-card'
+  const kicker = document.createElement('div'); kicker.className = 'vs-rem-kicker'; kicker.textContent = 'LUCIFER ASTRAX REMINDER Â· STARTING NOW'
+  const h = document.createElement('h3'); h.textContent = rem.programTitle || 'Programme'
+  const sub = document.createElement('div'); sub.className = 'vs-rem-sub'
+  sub.textContent = 'On ' + (rem.channelName || 'your channel') + (rem.desc ? ' Â· ' + String(rem.desc).slice(0, 180) : '')
+  const tm = document.createElement('div'); tm.className = 'vs-rem-time'
+  tm.textContent = epgFmtTime(rem.startMs) + ' â€“ ' + epgFmtTime(rem.endMs) + (targetChannel ? '' : ' Â· channel is not in the current guide')
+  const actions = document.createElement('div'); actions.className = 'bs'
+  let closed = false
+  const current = epgCurrentPlayerChannel()
+  const same = targetChannel && current && epgSameChannel(current, targetChannel)
+  const doSwitch = () => {
+    if (closed) return
+    closed = true; epgCloseReminderPopup(false)
+    if (targetChannel) epgOpenChannel(targetChannel)
+  }
+  let count = 0
+  const watchBtn = epgButton(same ? 'Watching now' : 'Watch now', '', doSwitch)
+  const stayBtn = epgButton('Stay', 'ghost', () => { closed = true; epgCloseReminderPopup(true) })
+  actions.appendChild(watchBtn); actions.appendChild(stayBtn)
+  card.appendChild(kicker); card.appendChild(h); card.appendChild(sub); card.appendChild(tm); card.appendChild(actions)
+  bg.appendChild(card); host.appendChild(bg)
+  let prevFocus = null
+  try { prevFocus = window.__v && typeof window.__v.focused === 'function' ? window.__v.focused() : null } catch (e) { prevFocus = null }
+  epgReminderPop = { bg: bg, timer: 0, prevFocus: prevFocus }
+  epgScope(bg)
+  epgFocus(watchBtn)
+  let auto = epgAutoSwitch && targetChannel && !same
+  if (auto) {
+    count = 8
+    watchBtn.textContent = 'Watch now (' + count + ')'
+    const timer = setInterval(() => {
+      if (closed || !epgReminderPop) { clearInterval(timer); return }
+      count--
+      if (count <= 0) { clearInterval(timer); doSwitch(); return }
+      watchBtn.textContent = 'Watch now (' + count + ')'
+    }, 1000)
+    epgReminderPop.timer = timer
+  }
+  bg.addEventListener('click', (ev) => { if (ev.target === bg) { closed = true; epgCloseReminderPopup(true) } })
+}
+
+function epgCheckReminders() {
+  epgNativeSync()
+  const now = Date.now()
+  let changed = false
+  // Drop reminders that are very old (already finished > 3h ago) and fired ids > 2 days old.
+  for (let i = epgReminders.length - 1; i >= 0; i--) {
+    if (epgReminders[i].endMs && now - epgReminders[i].endMs > 3 * 3600000) { epgReminders.splice(i, 1); changed = true }
+  }
+  for (let i = epgFired.length - 1; i >= 0; i--) {
+    const id = epgFired[i]
+    const m = /\|(\d{10,})/.exec(String(id))
+    if (m && now - Number(m[1]) > 2 * 86400000) { epgFired.splice(i, 1); changed = true }
+  }
+  let due = null
+  for (let i = 0; i < epgReminders.length; i++) {
+    const r = epgReminders[i]
+    if (now >= r.startMs && now < r.startMs + 95000 && epgFired.indexOf(r.id) < 0) { due = r; break }
+  }
+  if (due) {
+    epgFired.push(due.id)
+    epgReminders = epgReminders.filter((r) => r.id !== due.id)
+    changed = true
+    const ch = epgChannelById(due.channelId) || epgFindChannelByName(due.channelName)
+    try { epgFireReminder(due, ch) } catch (e) { epgNotify('Reminder: ' + due.programTitle + ' on ' + due.channelName) }
+  }
+  if (changed) epgSaveReminders()
+}
+
+/* ------------------------------------------------------------------ *
+ *  Guide screen tools + preview Remind / Catch-up buttons
+ * ------------------------------------------------------------------ */
+function epgGuideRoot() {
+  const screen = document.querySelector('.screen')
+  if (!screen) return null
+  return screen.querySelector('.gbar') && screen.querySelector('.ggrid') ? screen : null
+}
+
+function epgGuidePanelRefresh() {
+  try {
+    const root = epgGuideRoot()
+    if (!root) return
+    const sel = window.__luciferEpgSel
+    const panel = root.querySelector('.gpanel')
+    const gtx = panel && panel.querySelector('.gtx')
+    if (!panel || !gtx) return
+    let box = gtx.querySelector('.vs-epg-actions')
+    if (!sel || !sel.channel || !sel.program || !sel.program.start) {
+      if (box) box.style.display = 'none'
+      return
+    }
+    const key = epgReminderId(sel.channel, sel.program)
+    if (!box) {
+      box = document.createElement('div')
+      box.className = 'vs-epg-actions'
+      gtx.appendChild(box)
+    }
+    box.style.display = ''
+    box.innerHTML = ''
+    const program = sel.program, ch = sel.channel
+    const now = Date.now()
+    if (program.start > now || epgHasReminder(ch, program)) {
+      const b = epgButton(epgHasReminder(ch, program) ? 'âœ“ Reminder set' : 'Remind me', 'small', () => {
+        const on = epgToggleReminder(ch, program)
+        b.textContent = on ? 'âœ“ Reminder set' : 'Remind me'; b.className = 'btn small' + (on ? '' : '')
+        epgGuidePanelRefresh()
+      })
+      box.appendChild(b)
+    }
+    const catchPossible = epgCatchupPossible(ch, program)
+    if (catchPossible) {
+      box.appendChild(epgButton('Catch-up', 'small', () => epgPlayCatchup(ch, program)))
+    } else if (program.catchup) {
+      const note = document.createElement('div'); note.className = 'vs-epg-note'
+      note.textContent = 'Catch-up needs Jio sign-in'
+      box.appendChild(note)
+    }
+    if (program.catchup && !catchPossible) {
+      const note = document.createElement('div'); note.className = 'vs-epg-note'
+      note.textContent = 'Catch-up needs Jio sign-in'
+      box.appendChild(note)
+    }
+    epgPanelKey = key + '|' + (epgHasReminder(ch, program) ? '1' : '0') + '|' + (catchPossible ? '1' : '0')
+  } catch (e) { /* ignore */ }
+}
+
+function ensureEpgGuideUi() {
+  const root = epgGuideRoot()
+  if (!root) { epgPanelKey = ''; return }
+  epgEnsureStyle()
+  const gbtns = root.querySelector('.gbar .gbtns')
+  if (gbtns && !gbtns.querySelector('[data-vs-epg-tools]')) {
+    const tools = document.createElement('div')
+    tools.className = 'vs-epg-tools'
+    tools.setAttribute('data-vs-epg-tools', '1')
+    const searchBtn = document.createElement('div')
+    searchBtn.className = 'gb'; searchBtn.setAttribute('data-f', ''); searchBtn.setAttribute('role', 'button'); searchBtn.setAttribute('tabindex', '-1')
+    searchBtn.textContent = 'Search'
+    searchBtn.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); epgOpenSearchModal() })
+    const remBtn = document.createElement('div')
+    remBtn.className = 'gb'; remBtn.setAttribute('data-f', ''); remBtn.setAttribute('role', 'button'); remBtn.setAttribute('tabindex', '-1')
+    remBtn.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); epgOpenRemindersModal() })
+    const autoBtn = document.createElement('div')
+    autoBtn.className = 'gb'; autoBtn.setAttribute('data-f', ''); autoBtn.setAttribute('role', 'button'); autoBtn.setAttribute('tabindex', '-1')
+    autoBtn.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation()
+      epgAutoSwitch = !epgAutoSwitch
+      try { localStorage.setItem(EPG_AUTO_KEY, epgAutoSwitch ? '1' : '0') } catch (e) { /* ignore */ }
+      epgNativeSave(); epgNotify('Reminder auto-switch ' + (epgAutoSwitch ? 'on' : 'off'))
+    })
+    tools.appendChild(searchBtn); tools.appendChild(remBtn); tools.appendChild(autoBtn)
+    gbtns.insertBefore(tools, gbtns.firstChild)
+    tools.__epgRefresh = () => {
+      const n = epgUpcomingReminders().length
+      remBtn.textContent = n ? 'Reminders (' + n + ')' : 'Reminders'
+      autoBtn.textContent = 'Auto: ' + (epgAutoSwitch ? 'On' : 'Off')
+    }
+    tools.__epgRefresh()
+  }
+  const tools = gbtns ? gbtns.querySelector('[data-vs-epg-tools]') : null
+  if (tools && tools.__epgRefresh && (epgTickCount % 4 === 0)) tools.__epgRefresh()
+  // Preview action buttons: rebuilt when focus selection changes or once per tick while guide visible.
+  const sel = window.__luciferEpgSel
+  if (sel && sel.channel && sel.program) {
+    const key = epgReminderId(sel.channel, sel.program) + '|' + (epgHasReminder(sel.channel, sel.program) ? '1' : '0') + '|' + (epgCatchupPossible(sel.channel, sel.program) ? '1' : '0')
+    if (key !== epgPanelKey) epgGuidePanelRefresh()
+  } else {
+    epgGuidePanelRefresh()
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Player HUD NOW / NEXT strip
+ * ------------------------------------------------------------------ */
+function epgUpdatePlayerBar() {
+  const screen = document.querySelector('.screen.player')
+  if (!screen) { epgPlayerCache.chKey = ''; return }
+  const info = screen.querySelector('.hud .info')
+  if (!info) return
+  epgEnsureStyle()
+  let bar = info.querySelector('.vs-epg-bar')
+  const ch = epgCurrentPlayerChannel()
+  if (!ch || !/^\d{1,4}$/.test(epgIdOf(ch))) {
+    if (bar) bar.style.display = 'none'
+    return
+  }
+  if (!bar) {
+    bar = document.createElement('div')
+    bar.className = 'vs-epg-bar'
+    const title = info.querySelector('.ptitle')
+    if (title && title.parentNode === info) info.insertBefore(bar, title.nextSibling)
+    else info.insertBefore(bar, info.firstChild)
+  }
+  bar.style.display = ''
+  const chKey = String(ch.id) + '|' + epgIdOf(ch)
+  const now = Date.now()
+  if (epgPlayerCache.chKey !== chKey || now - epgPlayerCache.at > 25000) {
+    if (!epgPlayerCache.pending || epgPlayerCache.chKey !== chKey) {
+      epgPlayerCache.chKey = chKey
+      epgPlayerCache.at = now
+      epgPlayerCache.pending = true
+      epgGet(ch, 0).then((res) => {
+        epgPlayerCache.cur = res.cur
+        epgPlayerCache.nxt = res.nxt
+        epgPlayerCache.at = Date.now()
+        epgPlayerCache.pending = false
+        if (epgPlayerCache.chKey === chKey) epgRenderPlayerBar(bar)
+      }).catch(() => { epgPlayerCache.pending = false })
+    }
+  } else {
+    epgRenderPlayerBar(bar)
+  }
+}
+function epgRenderPlayerBar(bar) {
+  if (!bar) return
+  const cur = epgPlayerCache.cur
+  const nxt = epgPlayerCache.nxt
+  if (!cur && !nxt) { bar.style.display = 'none'; return }
+  bar.style.display = ''
+  const now = Date.now()
+  let nowP = cur, nextP = nxt
+  if (cur && now >= cur.end) { nowP = nxt; nextP = null }
+  let html = ''
+  if (nowP) {
+    html += '<span class="vs-epg-piece"><b>NOW</b>' + epgEscape(nowP.title || '') + '<span class="vs-epg-t">' + epgFmtTime(nowP.start) + ' â€“ ' + epgFmtTime(nowP.end) + '</span></span>'
+    if (!nextP) {
+      const list = epgPlayerCache.list || null
+      if (list) {
+        for (let i = 0; i < list.length; i++) if (list[i].start >= nowP.end) { nextP = nextP && nextP.start < list[i].start ? nextP : list[i]; break }
+      }
+    }
+  }
+  if (nextP) html += '<span class="vs-epg-piece"><b>NEXT</b>' + epgEscape(nextP.title || '') + '<span class="vs-epg-t">' + epgFmtTime(nextP.start) + '</span></span>'
+  if (bar.__html !== html) { bar.innerHTML = html; bar.__html = html }
+}
+function epgEscape(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+
+/* ------------------------------------------------------------------ *
+ *  Settings row
+ * ------------------------------------------------------------------ */
+function ensureEpgRow() {
+  const main = $('.set-main')
+  if (!main) return
+  if ($('.screen.vs-appearance-screen')) return
+  const title = (main.querySelector('h1') || {}).textContent || ''
+  if (title !== 'Library') return
+  const rowsHost = main.lastElementChild
+  if (!rowsHost) return
+  const anchor = rowsHost.querySelector('[data-vs-remote-row]') || rowsHost.querySelector('[data-vistaar-sources]') || rowsHost.querySelector('.srow')
+  if (!anchor) return
+  let row = rowsHost.querySelector('[data-vs-epg-row]')
+  const count = epgUpcomingReminders().length
+  const valueText = count ? count + ' reminder' + (count === 1 ? '' : 's') : 'Open'
+  if (!row) {
+    row = anchor.cloneNode(true)
+    row.setAttribute('data-vs-epg-row', '1')
+    row.setAttribute('data-f', '')
+    row.classList.remove('focus')
+    row.removeAttribute('data-vs-remote-row')
+    row.removeAttribute('data-vistaar-sources')
+    const label = row.querySelector('.lb')
+    const desc = row.querySelector('.ds')
+    const value = ensureRowValue(row, false)
+    if (label) label.textContent = 'TV Guide & Reminders'
+    if (desc) desc.textContent = 'EPG timeline grid, programme search, reminders and catch-up'
+    value.textContent = valueText
+    row.addEventListener('click', () => { try { window.__v.App.go('guide') } catch (e) { epgNotify('Guide is not available') } })
+    anchor.parentNode.insertBefore(row, anchor.nextSibling)
+  } else {
+    const value = ensureRowValue(row, false)
+    if (value.textContent !== valueText) value.textContent = valueText
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Global key handling for our modals + periodic work
+ * ------------------------------------------------------------------ */
+try {
+  window.addEventListener('keydown', (ev) => {
+    const k = ev.keyCode
+    if (epgReminderPop && (k === 461 || k === 27 || k === 10009)) {
+      ev.preventDefault(); ev.stopImmediatePropagation(); epgCloseReminderPopup(true); return
+    }
+    if (epgModalUi && (k === 461 || k === 27 || k === 10009)) {
+      ev.preventDefault(); ev.stopImmediatePropagation(); epgCloseModal()
+    }
+  }, true)
+} catch (e) { /* ignore */ }
+
+setInterval(() => {
+  epgTickCount++
+  try { ensureEpgRow() } catch (e) { /* ignore */ }
+  try { ensureEpgGuideUi() } catch (e) { /* ignore */ }
+  try { epgUpdatePlayerBar() } catch (e) { /* ignore */ }
+}, 500)
+setInterval(() => { try { epgCheckReminders() } catch (e) { /* ignore */ } }, 5000)
+setTimeout(() => { try { epgCheckReminders() } catch (e) { /* ignore */ } }, 1500)
+
+window.__luciferEpg = {
+  channels: epgChannels,
+  load: epgLoad,
+  nowNext: epgGet,
+  reminders: () => epgUpcomingReminders(),
+  addReminder: epgAddReminder,
+  removeReminder: epgRemoveReminderById,
+  toggleReminder: epgToggleReminder,
+  autoSwitch: () => epgAutoSwitch,
+  setAutoSwitch: (v) => { epgAutoSwitch = !!v; epgSaveReminders(); },
+  catchupUrl: epgBuildCatchupUrl,
+  resolveCatchup: epgResolveCatchup,
+  playCatchup: epgPlayCatchup,
+  openChannel: epgOpenChannel,
+  openReminderChannel: epgOpenChannelByRef,
+  openSearch: epgOpenSearchModal,
+  openReminders: epgOpenRemindersModal,
+  openProgram: epgOpenProgramDialog,
+  check: epgCheckReminders,
+  _test: {
+    buildCatchupUrl: epgBuildCatchupUrl,
+    formatTime: epgFmtTime,
+    panelRefresh: epgGuidePanelRefresh,
+    playerBar: epgUpdatePlayerBar,
+    fired: () => epgFired.slice(),
+  },
+}
+
+  /* LUCIFER_EPG_END */
+
+  /* ------------------------------------------------------------------ *
+   *  Register desktop screens once the patched TV app is ready
+   * ------------------------------------------------------------------ */
+  function whenApp(cb) {
+    let tries = 0
+    const tick = () => {
+      if (window.__v && window.__v.App && window.__v.App.register) { cb(); return }
+      if (++tries > 300) return
+      setTimeout(tick, 100)
+    }
+    tick()
+  }
+  whenApp(() => {
+    try { initSourceManager() } catch { /* source manager stays on the built-in dialog */ }
+    if (!window.__v.App.__vsRegistered) {
+      window.__v.App.register('vsviewall', viewAllScreen)
+      window.__v.App.register('vsappearance', appearanceScreen)
+      window.__v.App.__vsRegistered = true
+    }
+    if (!window.__v.App.__vsGoWrapped) {
+      const appObj = window.__v.App
+      const originalGo = appObj.go
+      appObj.go = function () {
+        const result = originalGo.apply(this, arguments)
+        try { augment() } catch { /* annotation only */ }
+        return result
+      }
+      appObj.__vsGoWrapped = true
+    }
+    // A cheap, bounded observer for preview selection and player lifecycle.
+    setInterval(() => {
+      try { if (isBrowse()) ensurePreviewFav() } catch {}
+      try { if (isPlayer()) initPlayer() } catch {}
+      try { updatePlayerSeek() } catch {}
+    }, 500)
+    queue()
+  })
+
+  // Observe screen content changes (Home rows, Settings redraws, player mount).
+  new MutationObserver(queue).observe(document.documentElement, { childList: true, subtree: true })
+  setTimeout(queue, 0); setTimeout(queue, 800)
+  window.__vsDebug = {
+    queue, ensureViewAll, ensureSettingsExtras, ensurePreviewFav, initPlayer, sectionFromTitle, isTV,
+    prefs: () => prefs,
+    setPrefs: (next) => savePrefs(next || {}),
+    sources: () => ({ key: SOURCES_KEY, stored: (() => { try { return localStorage.getItem(SOURCES_KEY) } catch { return null } })(), live: readSourceList() }),
+    openSources: (after) => openSourceManager(after),
+    glass: () => ({
+      enabled: !!prefs.glass,
+      blur: prefs.glassBlur,
+      intensity: prefs.glassIntensity,
+      liquid: prefs.glassLiquid,
+      supported: glassBackdropSupported,
+      lowPower: glassLowPower,
+      level: glassPerfLevel,
+      measuredFps: glassLastFps,
+      effectivePx: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vs-glass-blur')) || 0,
+    }),
+    setGlassPerf: (level) => {
+      glassPerfLevel = ['normal', 'lite', 'fallback'].includes(level) ? level : 'normal'
+      applyGlass()
+      refreshAppearanceRows()
+    },
+    resetPrefs: () => {
+      prefs = Object.assign({}, DEFAULT_PREFS)
+      glassPerfLevel = 'normal'
+      glassProbed = false
+      glassLastFps = 0
+      try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch {}
+      applyAppearance()
+      refreshAppearanceRows()
+    },
+  }
+})()

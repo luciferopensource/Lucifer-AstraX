@@ -1,0 +1,138 @@
+<p align="center">
+  <img src="updates/branding/astraX-banner-1280.png" alt="Lucifer AstraX — Open Source IPTV" width="100%">
+</p>
+
+<h1 align="center">Lucifer AstraX</h1>
+<p align="center"><b>Your Channels. Your Universe.</b><br>
+Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and Samsung Tizen.</p>
+
+<p align="center">
+  <a href="https://github.com/luciferopensource/Lucifer-AstraX/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Download-Latest%20Release-f4d68c?style=for-the-badge"></a>
+  <a href="https://gitlab.com/luciferopensource/Lucifer-AstraX"><img alt="GitLab mirror" src="https://img.shields.io/badge/Mirror-GitLab-7c5cff?style=for-the-badge"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Android%20%7C%20Android%20TV%20%7C%20webOS%20%7C%20Tizen-38e8ff?style=for-the-badge">
+</p>
+
+## Download
+
+| Platform | Version | Artifact |
+|---|---|---|
+| Android phone | 1.7.0 (code 12) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 1.0.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.8.0 (code 9) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.8.0 | `Lucifer-AstraX-webOS-0.8.0.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.8.0 | `Lucifer-AstraX-Tizen-0.8.0.wgt` |
+
+All builds are published with SHA-256 hashes in
+[`updates/latest.json`](updates/latest.json) and
+[`updates/SHA256SUMS.txt`](updates/SHA256SUMS.txt).
+
+> Package IDs and signing keys are unchanged so Lucifer AstraX installs over
+> the previous Lucifer IPTV builds and keeps your sources, favourites,
+> reminders and settings.
+>
+> Samsung Tizen WGT is unsigned and must be signed with your Samsung/Tizen
+> certificate profile before installing. Tizen web widgets cannot host the
+> inbound LAN phone-remote server (the app explains this).
+
+## Features
+
+- **Multi-source StreamBox + Free TV library** — multiple StreamBox feeds plus
+  Free TV playlists in one merged channel catalogue; source manager, free TV
+  playlist link, source health, language/category filters, favourites, recents.
+- **EPG Mini Guide & Reminders** — full timeline grid for every EPG channel,
+  day chips, programme details, full-channel programme search, Remind me /
+  Remove reminder, reminders list, auto-switch toggle, show-start popup and
+  system notification, player NOW / NEXT strip.
+- **Catch-up** — programme catch-up URLs and M3U `catchup` / `catchup-source` /
+  `catchup-days` templates (`${start}`, `${end}`, `${duration}`,
+  `${timestamp}`, `${lutc}`). Jio-only catch-up that needs a signed-in Jio
+  account shows a sign-in note.
+- **Playback** — native Media3 ExoPlayer on Android phone and Android TV
+  (ClearKey DASH, HLS, `#EXTHTTP` cookies), web player + localhost proxy on
+  Windows and TV, resilient source selection.
+- **Phone Remote & Sync** — pair a phone by scanning the TV QR (or entering
+  TV address + 6-digit code) on Android TV, LG webOS and Windows; D-pad, OK,
+  Back/Home/Menu, volume, channel keys, search typing, StreamBox ID/link push,
+  sources/favourites/appearance sync and JSON backup export/import.
+- **Appearance** — Light/Dark theme, font family/style/size, Liquid Glass
+  (glass/liquid/blur) on supported platforms.
+- **Auto-updates** — shared `updates/latest.json` manifest, native Android /
+  Android TV SHA-256 installers, Windows NSIS updater and TV updater popup.
+
+## Screenshots
+
+| Windows / TV home | Android TV |
+|---|---|
+| ![Desktop home](updates/screenshots/astrax-desktop-home.png) | ![Android TV home](updates/screenshots/astrax-androidtv-home.png) |
+
+| Android phone | EPG Mini Guide |
+|---|---|
+| ![Phone home](updates/screenshots/astrax-phone-home.png) | ![EPG guide](updates/screenshots/desktop-guide-epg.png) |
+
+## Brand & logo
+
+The new Lucifer AstraX emblem combines a gold **A** monogram, an X-shaped
+starlight core, orbital rings and a four-point star on an obsidian-indigo
+nebula. Vector source and generated platform assets live in
+[`updates/branding/`](updates/branding/); regenerate everything with:
+
+```bash
+node updates/branding/build-brand-assets.cjs
+```
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `LUCIFER-OPEN-SOURCE-IPTV/android/` | Android phone app (Java, Media3, catalog, EPG, reminders, phone remote, updater) |
+| `vistaar-desktop/app/` | Android TV native app (Kotlin, WebView UI, Media3 player, EPG pill + reminder bridge, LAN remote server, updater) |
+| `vistaar-desktop/desktop/` | Windows Electron wrapper, shared TV frontend staging (`tv-base`, `overlay`, `scripts`) |
+| `updates/` | Build/publish scripts, TV helper service, Android TV bridge, phone overlays, manifests, reports, branding |
+| `updates/latest.json` | CORS-friendly manifest mirror for TV apps |
+
+## Update feed
+
+```
+https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/latest.json
+https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/latest.json
+```
+
+## Build from source
+
+```bash
+# Windows installer
+cd vistaar-desktop/desktop
+npm ci
+npm run dist:win
+# -> dist/Lucifer-AstraX-Desktop-x64.exe
+
+# Android phone release (JDK 17 + Android SDK + keystore properties)
+cd LUCIFER-OPEN-SOURCE-IPTV/android
+gradle :app:assembleRelease
+# -> app/build/outputs/apk/release/app-release.apk
+
+# Android TV (same debug signing key as previous builds)
+node updates/build-androidtv.cjs 0.8.0 --build
+# -> updates/build/Lucifer-AstraX-AndroidTV-0.8.0.apk
+
+# LG webOS IPK
+node updates/build-tv-ipk.cjs 0.8.0
+
+# Samsung Tizen WGT (unsigned)
+node updates/build-tv-wgt.cjs 0.8.0
+
+# Publish manifest + artifacts to GitHub releases and mirror latest.json
+node updates/publish-update.cjs --github
+```
+
+See [`updates/README.md`](updates/README.md) and
+[`updates/ASTRAX-1.0.0-REPORT.md`](updates/ASTRAX-1.0.0-REPORT.md) for the full
+architecture and verification notes.
+
+## Credits & license
+
+- Based on the open-source Vistaar frontend by Pushkar Jadhao (fortyseven) and
+  the Lucifer IPTV project; rebranded and extended as **Lucifer AstraX**.
+- MIT License — see [`LICENSE`](LICENSE). Channel logos and streams belong to
+  their respective providers; this app is a player and does not provide,
+  sell or bypass any subscription, authentication or DRM.

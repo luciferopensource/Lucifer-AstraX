@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-23T23:21:09.493Z",
+  "repo": "luciferopensource/Lucifer-AstraX",
+  "releaseNotes": "Lucifer AstraX 1.0.0 / TV 0.8.0 / phone 1.7.0 - premium rebrand & new astral logo.\n\nLucifer AstraX is the new identity of the open-source IPTV app, with a brand-new premium gold-and-violet AstraX emblem (star, orbit and AX monogram) across Windows, Android phones, Android TV, LG webOS and Samsung Tizen, plus the new Lucifer AstraX app/installer/banner/splash branding everywhere.\n\nEverything from the EPG Mini Guide & Reminders release is included: timeline TV guide, programme search, Remind me reminders with auto-switch, player NOW/NEXT strip, catch-up where supported, Phone Remote & Sync, StreamBox multi-source playback and self-updates. New GitHub home: https://github.com/luciferopensource/Lucifer-AstraX (GitLab mirror: https://gitlab.com/luciferopensource/Lucifer-AstraX). Existing package IDs and signing keys are unchanged so installs update in place and keep app data. Samsung Tizen WGT remains unsigned and needs your Samsung/Tizen certificate profile.",
+  "platforms": {
+    "android": {
+      "versionName": "1.7.0",
+      "versionCode": 12,
+      "file": "Lucifer-AstraX-Phone.apk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
+      "sha256": "ea816b7cc0f90835d3c6463abc030415f97e72eb09b8b00195d0c0cde2d13664",
+      "size": 4431363,
+      "notes": "Lucifer AstraX 1.7.0 for Android phones (com.luciferopensource.iptv, same release signing key):\n- NEW premium Lucifer AstraX identity + gold astral A/star logo in launcher icons, adaptive icon, splash and header\n- New app name: Lucifer AstraX; updated Remote & Sync names, About dialog and updater messages\n- Update feed moved to github.com/luciferopensource/Lucifer-AstraX\n- Keeps EPG Mini Guide & Reminders (timeline grid, search, reminders + notifications/auto-switch, catch-up, NOW/NEXT player strip), Phone Remote & Sync, and all earlier playback/StreamBox fixes\n- Installs over existing Lucifer IPTV app keeping data."
+    },
+    "windows": {
+      "version": "1.0.0",
+      "versionName": "1.0.0",
+      "file": "Lucifer-AstraX-Desktop-x64.exe",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
+      "sha256": "274ceb764e28d538d1b6c6e63d046cd75170032739cd3645c5488d74632f5570",
+      "size": 122082477,
+      "notes": "Lucifer AstraX 1.0.0 for Windows:\n- NEW Lucifer AstraX brand, premium astral logo icon, window title, installer/shortcut name and in-app branding\n- Starts with the Lucifer AstraX emblem splash; existing user data is migrated automatically\n- Update feed moved to github.com/luciferopensource/Lucifer-AstraX\n- Keeps EPG Mini Guide & Reminders, player NOW/NEXT + reminder auto-switch, Phone Remote & Sync and all earlier playback fixes."
+    },
+    "androidtv": {
+      "version": "0.8.0",
+      "versionName": "0.8.0",
+      "versionCode": 9,
+      "file": "Lucifer-AstraX-AndroidTV.apk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
+      "sha256": "09fdc57ea4c62952ca5849aa8349780fcb39e3268460b594e8d2e2401aaf4c6c",
+      "size": 6959851,
+      "notes": "Lucifer AstraX 0.8.0 for Android TV:\n- NEW Lucifer AstraX brand + premium astral logo in launcher icon, TV banner, splash/header and native player title\n- Update feed moved to github.com/luciferopensource/Lucifer-AstraX\n- Keeps EPG Mini Guide & Reminders, native player NOW/NEXT pill + reminder auto-switch, Phone Remote & Sync native LAN server and all earlier playback fixes\n- Same package (com.vistaar.tv) and signing key so it installs over the previous app keeping data."
+    },
+    "webos": {
+      "version": "0.8.0",
+      "versionName": "0.8.0",
+      "file": "Lucifer-AstraX-webOS-0.8.0.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.8.0.ipk",
+      "sha256": "2d43daf89957ad9c94e484c6d429c617c9ed0725432979c6d3c2b447bc2d03ed",
+      "size": 579414,
+      "notes": "Lucifer AstraX 0.8.0 for LG webOS TV:\n- NEW Lucifer AstraX brand + premium gold/violet astral logo in the TV launcher, splash, header and About/update screens\n- Update manifest moved to github.com/luciferopensource/Lucifer-AstraX\n- Keeps EPG Mini Guide & Reminders, NOW/NEXT HUD, Phone Remote & Sync helper and all earlier playback fixes.\n- Same package ID (com.luciferopensource.iptv.webos) so it updates over the previous app keeping data."
+    },
+    "tizen": {
+      "version": "0.8.0",
+      "versionName": "0.8.0",
+      "file": "Lucifer-AstraX-Tizen-0.8.0.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.8.0.wgt",
+      "sha256": "e60c9b95f9c518a9f19b959e168a5d73ff6cbb9d7d01a4501b05bd0e467f938e",
+      "size": 760866,
+      "notes": "Lucifer AstraX 0.8.0 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile before installing):\n- NEW Lucifer AstraX brand + premium astral logo in splash, header and widget metadata\n- Update feed moved to github.com/luciferopensource/Lucifer-AstraX\n- Keeps EPG Mini Guide & Reminders, NOW/NEXT HUD and all earlier LUCIFER UI fixes\n- Tizen web widgets cannot host the phone-remote LAN server; Phone Remote & Sync explains this. Must be signed and installed over the old widget."
+    }
+  }
+}

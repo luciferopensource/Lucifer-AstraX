@@ -1,0 +1,774 @@
+package com.luciferopensource.iptv.ui;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AlertDialog;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.luciferopensource.iptv.R;
+import com.luciferopensource.iptv.data.CatalogRepository;
+import com.luciferopensource.iptv.data.Prefs;
+import com.luciferopensource.iptv.data.SourceConfig;
+import com.luciferopensource.iptv.data.Sources;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+public final class Dialogs {
+    private Dialogs() {}
+
+    public interface Pick { void pick(int index); }
+    public interface Done { void done(); }
+
+    /** Active-source multi-select. "Manage" opens the full editable source list. */
+    public static void sourcePicker(Context c, Prefs prefs, CatalogRepository repo, Done after) {
+        Ui.Palette p = Ui.palette(c);
+        final List<SourceConfig> list = new ArrayList<>(Sources.ALL);
+        List<String> initial = prefs.activeSources();
+        boolean all = initial.isEmpty();
+        final String[] labels = new String[list.size() + 1];
+        final boolean[] checked = new boolean[list.size() + 1];
+        labels[0] = "All Sources  (merged · " + Ui.fmtCount(repo.channels().size()) + ")";
+        checked[0] = all;
+        for (int i = 0; i < list.size(); i++) {
+            SourceConfig s = list.get(i);
+            CatalogRepository.SourceState state = null;
+            for (CatalogRepository.SourceState st : repo.sources()) if (st.id.equals(s.id)) state = st;
+            String status = state == null ? "" : (state.error.isEmpty()
+                    ? " (" + Ui.fmtCount(state.count) + ")" : " - " + state.error);
+            labels[i + 1] = s.name + status;
+            checked[i + 1] = all || initial.contains(s.id);
+        }
+        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
+                .setTitle("StreamBox sources")
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    if (which == 0) {
+                        checked[0] = isChecked;
+                        for (int i = 1; i < checked.length; i++) {
+                            checked[i] = isChecked;
+                            ((AlertDialog) dialog).getListView().setItemChecked(i, isChecked);
+                        }
+                    } else {
+                        checked[which] = isChecked;
+                        if (checked[0]) {
+                            checked[0] = false;
+                            ((AlertDialog) dialog).getListView().setItemChecked(0, false);
+                        }
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Manage", null)
+                .setPositiveButton("Apply", (dialog, which) -> {
+                    List<String> ids = new ArrayList<>();
+                    for (int i = 1; i < checked.length; i++) {
+                        if (checked[i]) ids.add(list.get(i - 1).id);
+                    }
+                    if (checked[0] || ids.size() == list.size()) ids.clear();
+                    prefs.setActiveSources(ids);
+                    if (after != null) after.done();
+                })
+                .create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                dlg.dismiss();
+                sourceManager(c, prefs, repo, after);
+            });
+        });
+        dlg.show();
+    }
+
+    /**
+     * Editable StreamBox source manager: choose active sources, add a new
+     * source, rename/replace a link and remove a source. All edits persist in
+     * SharedPreferences and trigger a catalogue refresh.
+     */
+    public static void sourceManager(Context ctx, Prefs prefs, CatalogRepository repo, Done after) {
+        Ui.Palette p = Ui.palette(ctx);
+        final boolean[] allSelected = { prefs.activeSources().isEmpty() };
+        final List<String> selected = new ArrayList<>(prefs.activeSources());
+
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 8), Ui.dp(ctx, 20), Ui.dp(ctx, 8));
+        TextView hint = Ui.text(ctx, "Check the sources to show; leave every source unchecked for "
+                + "All Sources (merged). Tap Edit to rename, replace a link/token or remove a source.",
+                12, p.text2);
+        hint.setLineSpacing(0, 1.08f);
+        hint.setPadding(0, 0, 0, Ui.dp(ctx, 6));
+        box.addView(hint);
+
+        final LinearLayout listBox = new LinearLayout(ctx);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        box.addView(listBox);
+
+        TextView reset = actionText(ctx, "Reset built-in sources", p.accent);
+        reset.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = Ui.dp(ctx, 10);
+        box.addView(reset, rlp);
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.addView(box);
+
+        AlertDialog dlg = new MaterialAlertDialogBuilder(ctx)
+                .setTitle("StreamBox sources")
+                .setView(scroll)
+                .setNegativeButton("Close", null)
+                .setNeutralButton("Add source", null)
+                .setPositiveButton("Apply", null)
+                .create();
+
+        final Runnable[] renderRef = new Runnable[1];
+        renderRef[0] = () -> {
+            final List<SourceConfig> list = new ArrayList<>(Sources.ALL);
+            Set<String> valid = new LinkedHashSet<>();
+            for (SourceConfig s : list) valid.add(s.id);
+            for (int i = selected.size() - 1; i >= 0; i--) {
+                if (!valid.contains(selected.get(i))) selected.remove(i);
+            }
+            if (allSelected[0]) selected.clear();
+            listBox.removeAllViews();
+
+            CheckBox allBox = new CheckBox(ctx);
+            allBox.setText("All Sources  (merged · " + Ui.fmtCount(repo.channels().size()) + ")");
+            allBox.setTextColor(p.text);
+            allBox.setChecked(allSelected[0]);
+            allBox.setOnCheckedChangeListener((b, checked) -> {
+                allSelected[0] = checked;
+                if (checked) selected.clear();
+                renderRef[0].run();
+            });
+            listBox.addView(allBox);
+
+            for (SourceConfig s : list) {
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, Ui.dp(ctx, 3), 0, Ui.dp(ctx, 3));
+
+                CheckBox cb = new CheckBox(ctx);
+                cb.setChecked(allSelected[0] || selected.contains(s.id));
+                cb.setContentDescription("Select " + s.name);
+                cb.setOnCheckedChangeListener((b, checked) -> {
+                    if (checked) {
+                        allSelected[0] = false;
+                        if (!selected.contains(s.id)) selected.add(s.id);
+                        if (selected.size() >= Sources.ALL.size()) {
+                            allSelected[0] = true;
+                            selected.clear();
+                        }
+                    } else if (allSelected[0]) {
+                        allSelected[0] = false;
+                        selected.clear();
+                        for (SourceConfig x : Sources.ALL) if (!x.id.equals(s.id)) selected.add(x.id);
+                    } else {
+                        selected.remove(s.id);
+                    }
+                    renderRef[0].run();
+                });
+                row.addView(cb, new LinearLayout.LayoutParams(Ui.dp(ctx, 44), Ui.dp(ctx, 44)));
+
+                LinearLayout texts = new LinearLayout(ctx);
+                texts.setOrientation(LinearLayout.VERTICAL);
+                TextView name = Ui.text(ctx, s.name, 14, p.text);
+                name.setTypeface(name.getTypeface(), Typeface.BOLD);
+                TextView sub = Ui.text(ctx, "ID: " + s.id + "  ·  " + maskLink(s.uri), 11, p.muted);
+                texts.addView(name);
+                texts.addView(sub);
+                row.addView(texts, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView edit = actionText(ctx, "Edit", p.accent);
+                edit.setContentDescription("Edit " + s.name);
+                edit.setOnClickListener(v -> sourceEditor(ctx, prefs, repo, s,
+                        () -> renderRef[0].run()));
+                row.addView(edit);
+                listBox.addView(row);
+            }
+            Ui.applyTypography(listBox);
+        };
+
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                if (allSelected[0] || selected.size() >= Sources.ALL.size()) {
+                    prefs.setActiveSources(new ArrayList<>());
+                } else {
+                    prefs.setActiveSources(selected);
+                }
+                dlg.dismiss();
+                if (after != null) after.done();
+            });
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+                dlg.dismiss();
+                if (after != null) after.done();
+            });
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                    sourceEditor(ctx, prefs, repo, null, () -> renderRef[0].run()));
+            reset.setOnClickListener(v -> confirm(ctx, "Reset StreamBox sources",
+                    "Restore the three built-in sources (JioTv Plus, Airtel Digital and Zee "
+                            + "Network) and discard custom names, links and added sources?",
+                    "Reset", () -> {
+                        prefs.saveSources(Sources.defaults());
+                        allSelected[0] = true;
+                        selected.clear();
+                        prefs.setActiveSources(new ArrayList<>());
+                        repo.refreshAll(null);
+                        renderRef[0].run();
+                        toast(ctx, "Built-in StreamBox sources restored");
+                        if (after != null) after.done();
+                    }));
+        });
+        renderRef[0].run();
+        dlg.show();
+    }
+
+    /** Add or edit one source: rename, replace link/token, or remove it. */
+    private static void sourceEditor(Context ctx, Prefs prefs, CatalogRepository repo,
+                                     SourceConfig existing, Runnable onChanged) {
+        Ui.Palette p = Ui.palette(ctx);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 8), Ui.dp(ctx, 20), Ui.dp(ctx, 4));
+
+        TextView hint = Ui.text(ctx, existing == null
+                ? "Add a custom StreamBox source. Paste a streambox://open/ link or its 32-character token."
+                : "Rename this source, replace its StreamBox link/token, or remove it from the source list.",
+                12, p.text2);
+        hint.setLineSpacing(0, 1.08f);
+        box.addView(hint);
+
+        box.addView(fieldLabel(ctx, "SOURCE TITLE", p));
+        final EditText nameInput = editText(ctx, existing == null ? "" : existing.name,
+                "Source name", true);
+        box.addView(nameInput);
+
+        box.addView(fieldLabel(ctx, "STREAMBOX LINK / TOKEN", p));
+        final EditText linkInput = editText(ctx, existing == null ? "streambox://open/" : existing.uri,
+                "streambox://open/… or 32-char token", false);
+        box.addView(linkInput);
+
+        final TextView error = Ui.text(ctx, "", 12, p.live);
+        error.setPadding(0, Ui.dp(ctx, 6), 0, 0);
+        error.setVisibility(View.GONE);
+        box.addView(error);
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.addView(box);
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(ctx)
+                .setTitle(existing == null ? "Add StreamBox source" : "Edit StreamBox source")
+                .setView(scroll)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", null);
+        if (existing != null) builder.setNeutralButton("Remove", null);
+        final AlertDialog dlg = builder.create();
+
+        dlg.setOnShowListener(x -> {
+            resizeForKeyboard(dlg);
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String name = nameInput.getText().toString().trim();
+                String uri = SourceConfig.normalizeUri(linkInput.getText().toString());
+                if (name.isEmpty()) {
+                    error.setText("Enter a source name.");
+                    error.setVisibility(View.VISIBLE);
+                    nameInput.requestFocus();
+                    return;
+                }
+                if (uri.isEmpty()) {
+                    error.setText("Enter a valid streambox://open/… link or 32-character token.");
+                    error.setVisibility(View.VISIBLE);
+                    linkInput.requestFocus();
+                    return;
+                }
+                String token = new SourceConfig("x", name, uri).token().toLowerCase(Locale.ROOT);
+                List<SourceConfig> list = new ArrayList<>(prefs.sources());
+                for (SourceConfig s : list) {
+                    if (existing != null && s.id.equals(existing.id)) continue;
+                    if (s.token().equalsIgnoreCase(token)) {
+                        error.setText("This StreamBox link is already in the source list.");
+                        error.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                }
+                List<SourceConfig> next = new ArrayList<>();
+                if (existing == null) {
+                    next.addAll(list);
+                    SourceConfig added = new SourceConfig(uniqueId(name, list), name, uri);
+                    next.add(added);
+                    prefs.saveSources(next);
+                    if (!prefs.activeSources().isEmpty()) {
+                        List<String> active = new ArrayList<>(prefs.activeSources());
+                        if (!active.contains(added.id)) active.add(added.id);
+                        prefs.setActiveSources(active);
+                    }
+                } else {
+                    for (SourceConfig s : list) {
+                        if (s.id.equals(existing.id)) next.add(new SourceConfig(s.id, name, uri));
+                        else next.add(s);
+                    }
+                    prefs.saveSources(next);
+                }
+                repo.refreshAll(null);
+                dlg.dismiss();
+                toast(ctx, existing == null ? "Source added — refreshing…" : "Source updated — refreshing…");
+                if (onChanged != null) onChanged.run();
+            });
+            if (existing != null) {
+                dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(p.live);
+                dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                        confirm(ctx, "Remove StreamBox source",
+                                "Remove \"" + existing.name + "\"? Its channels will be removed from the merged catalogue.",
+                                "Remove", () -> {
+                                    List<SourceConfig> list = new ArrayList<>(prefs.sources());
+                                    if (list.size() <= 1) {
+                                        toast(ctx, "Keep at least one StreamBox source");
+                                        return;
+                                    }
+                                    List<SourceConfig> next = new ArrayList<>();
+                                    for (SourceConfig s : list) {
+                                        if (!s.id.equals(existing.id)) next.add(s);
+                                    }
+                                    prefs.saveSources(next);
+                                    repo.refreshAll(null);
+                                    dlg.dismiss();
+                                    toast(ctx, "Source removed — refreshing…");
+                                    if (onChanged != null) onChanged.run();
+                                }));
+            }
+        });
+        dlg.show();
+    }
+
+    /**
+     * Free TV / StreamBox playlist field: paste a StreamBox share link, check
+     * it with the resolver, then save it as the Main StreamBox source.
+     */
+    public static void freeTvLinkDialog(Context ctx, Prefs prefs, CatalogRepository repo, Done after) {
+        Ui.Palette p = Ui.palette(ctx);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 8), Ui.dp(ctx, 20), Ui.dp(ctx, 4));
+
+        TextView desc = Ui.text(ctx, "Paste a StreamBox share link (streambox://open/…) or its "
+                + "32-character token. Saving checks the link with the resolver and stores it as the "
+                + "Main StreamBox source.", 12, p.text2);
+        desc.setLineSpacing(0, 1.08f);
+        box.addView(desc);
+
+        box.addView(fieldLabel(ctx, "FREE TV · STREAMBOX LINK", p));
+        final EditText linkInput = editText(ctx, currentMainUri(prefs), "streambox://open/…", false);
+        linkInput.setMinLines(2);
+        linkInput.setMaxLines(4);
+        linkInput.setGravity(Gravity.TOP | Gravity.START);
+        box.addView(linkInput);
+
+        LinearLayout tools = new LinearLayout(ctx);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setPadding(0, Ui.dp(ctx, 4), 0, 0);
+        final TextView paste = actionText(ctx, "Paste", p.accent);
+        final TextView clear = actionText(ctx, "Clear", p.text2);
+        tools.addView(paste);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = Ui.dp(ctx, 6);
+        tools.addView(clear, clp);
+        box.addView(tools);
+
+        final TextView status = Ui.text(ctx, "", 12, p.text2);
+        status.setPadding(0, Ui.dp(ctx, 6), 0, 0);
+        status.setVisibility(View.GONE);
+        box.addView(status);
+        final TextView error = Ui.text(ctx, "", 12, p.live);
+        error.setPadding(0, Ui.dp(ctx, 6), 0, 0);
+        error.setVisibility(View.GONE);
+        box.addView(error);
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.addView(box);
+
+        final AlertDialog dlg = new MaterialAlertDialogBuilder(ctx)
+                .setTitle("Free TV playlist link")
+                .setView(scroll)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", null)
+                .create();
+
+        dlg.setOnShowListener(x -> {
+            resizeForKeyboard(dlg);
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            final Button save = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
+            save.setTextColor(p.accent);
+
+            paste.setOnClickListener(v -> {
+                String clip = readClipboard(ctx);
+                if (clip == null || clip.trim().isEmpty()) {
+                    toast(ctx, "Clipboard is empty");
+                    return;
+                }
+                linkInput.setText(clip.trim());
+                linkInput.setSelection(linkInput.getText().length());
+                error.setVisibility(View.GONE);
+            });
+            clear.setOnClickListener(v -> {
+                linkInput.setText("");
+                linkInput.requestFocus();
+                error.setVisibility(View.GONE);
+            });
+            save.setOnClickListener(v -> {
+                final String uri = SourceConfig.normalizeUri(linkInput.getText().toString());
+                if (uri.isEmpty()) {
+                    error.setText("Enter a valid streambox://open/… link or 32-character token.");
+                    error.setVisibility(View.VISIBLE);
+                    return;
+                }
+                error.setVisibility(View.GONE);
+                save.setEnabled(false);
+                save.setAlpha(0.5f);
+                status.setText("Checking link with the resolver…");
+                status.setVisibility(View.VISIBLE);
+                final SourceConfig candidate = new SourceConfig(Sources.MAIN_ID, "JioTv Plus", uri);
+                new Thread(() -> {
+                    final CatalogRepository.Validation result = repo.validate(candidate);
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        if (!dlg.isShowing()) return;
+                        save.setEnabled(true);
+                        save.setAlpha(1f);
+                        status.setVisibility(View.GONE);
+                        // A syntactically valid StreamBox link is always saved. The
+                        // resolver/provider can be briefly offline or rate-limited while
+                        // a fresh ID is still valid; hard-blocking here made replacing an
+                        // expired StreamBox ID appear to work only some of the time. The
+                        // source now refreshes in the background and can be retried any time.
+                        List<SourceConfig> list = new ArrayList<>(prefs.sources());
+                        boolean found = false;
+                        for (int i = 0; i < list.size(); i++) {
+                            SourceConfig s = list.get(i);
+                            if (s.id.equals(Sources.MAIN_ID)) {
+                                list.set(i, new SourceConfig(s.id, s.name, uri));
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (!found) {
+                            list.add(0, new SourceConfig(Sources.MAIN_ID, "JioTv Plus", uri));
+                        }
+                        prefs.saveSources(list);
+                        List<String> active = new ArrayList<>(prefs.activeSources());
+                        if (!active.isEmpty() && !active.contains(Sources.MAIN_ID)) {
+                            active.add(0, Sources.MAIN_ID);
+                            prefs.setActiveSources(active);
+                        }
+                        dlg.dismiss();
+                        if (result.ok) {
+                            toast(ctx, "Link saved to Main StreamBox source ("
+                                    + Ui.fmtCount(result.channels) + " channels)");
+                        } else {
+                            toast(ctx, "Link saved — feed check failed ("
+                                    + (result.error.isEmpty() ? "provider unavailable" : result.error)
+                                    + "). Refreshing…");
+                        }
+                        if (after != null) after.done();
+                        repo.refreshAll((ok, message) -> {
+                            if (after != null) after.done();
+                            if (!ok && message != null && !message.isEmpty()) toast(ctx, message);
+                        });
+                    });
+                }, "lucifer-link-validate").start();
+            });
+        });
+        dlg.show();
+    }
+
+    private static String currentMainUri(Prefs prefs) {
+        for (SourceConfig s : prefs.sources()) {
+            if (s.id.equals(Sources.MAIN_ID)) return s.uri;
+        }
+        return Sources.DEFAULT_MAIN_URI;
+    }
+
+    private static String readClipboard(Context ctx) {
+        try {
+            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return "";
+            ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return "";
+            CharSequence text = clip.getItemAt(0).coerceToText(ctx);
+            return text == null ? "" : text.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static TextView fieldLabel(Context ctx, String label, Ui.Palette p) {
+        TextView t = Ui.text(ctx, label, 10, p.muted);
+        t.setLetterSpacing(0.08f);
+        t.setPadding(0, Ui.dp(ctx, 12), 0, Ui.dp(ctx, 5));
+        return t;
+    }
+
+    private static void resizeForKeyboard(AlertDialog dlg) {
+        Window w = dlg == null ? null : dlg.getWindow();
+        if (w != null) w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    }
+
+    private static EditText editText(Context ctx, String value, String hint, boolean singleLine) {
+        Ui.Palette p = Ui.palette(ctx);
+        EditText e = new EditText(ctx);
+        e.setText(value == null ? "" : value);
+        e.setSelection(e.getText().length());
+        e.setHint(hint);
+        e.setTextColor(p.text);
+        e.setHintTextColor(p.muted);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        e.setSingleLine(singleLine);
+        int type = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        if (!singleLine) type |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+        e.setInputType(type);
+        e.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        int pad = Ui.dp(ctx, 12);
+        e.setPadding(pad, pad, pad, pad);
+        GradientDrawable bg = Ui.rounded(p.surface2, Ui.dp(ctx, 12));
+        bg.setStroke(Math.max(1, Ui.dp(ctx, 1)), p.hair);
+        e.setBackground(bg);
+        return e;
+    }
+
+    private static TextView actionText(Context ctx, String label, int color) {
+        TextView t = Ui.text(ctx, label, 12, color);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 8), Ui.dp(ctx, 10), Ui.dp(ctx, 8));
+        t.setBackground(Ui.selectable(ctx));
+        t.setClickable(true);
+        t.setFocusable(true);
+        return t;
+    }
+
+    private static String uniqueId(String name, List<SourceConfig> list) {
+        String base = name == null ? "" : name.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        if (base.isEmpty()) base = "source";
+        if (base.length() > 24) base = base.substring(0, 24).replaceAll("-+$", "");
+        String id = base;
+        int n = 2;
+        while (idExists(id, list)) {
+            id = base + "-" + n;
+            n++;
+        }
+        return id;
+    }
+
+    private static boolean idExists(String id, List<SourceConfig> list) {
+        for (SourceConfig s : list) if (s.id.equalsIgnoreCase(id)) return true;
+        return false;
+    }
+
+    private static String maskLink(String uri) {
+        String token = new SourceConfig("x", "x", uri).token();
+        if (token.length() <= 4) return "streambox://open/…";
+        return "streambox://open/…" + token.substring(token.length() - 4);
+    }
+
+    private static void toast(Context ctx, String message) {
+        Activity a = Ui.activity(ctx);
+        if (a != null) Ui.toast(a, message);
+    }
+
+    public static void languagePicker(Context c, Prefs prefs, CatalogRepository repo, Done after) {
+        Ui.Palette p = Ui.palette(c);
+        List<String> languages = repo.languages(prefs.activeSource());
+        List<String> initial = prefs.languages();
+        Set<String> selected = new LinkedHashSet<>(initial);
+        boolean all = initial.isEmpty();
+
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(Ui.dp(c, 20), Ui.dp(c, 8), Ui.dp(c, 20), Ui.dp(c, 8));
+        TextView lead = Ui.text(c, "Select one or more languages. Empty selection means All Languages.", 12, p.text2);
+        lead.setPadding(0, 0, 0, Ui.dp(c, 8));
+        root.addView(lead);
+
+        CheckBox master = new CheckBox(c);
+        master.setText("All Languages");
+        master.setTextColor(p.text);
+        master.setChecked(all);
+        root.addView(master);
+
+        List<CheckBox> boxes = new ArrayList<>();
+        for (String lang : languages) {
+            CheckBox cb = new CheckBox(c);
+            cb.setText(lang);
+            cb.setTextColor(p.text);
+            cb.setChecked(all || selected.contains(lang));
+            cb.setTag(lang);
+            boxes.add(cb);
+            root.addView(cb);
+        }
+        master.setOnCheckedChangeListener((buttonView, checked) -> {
+            for (CheckBox cb : boxes) cb.setChecked(checked);
+        });
+        for (CheckBox cb : boxes) {
+            cb.setOnCheckedChangeListener((buttonView, checked) -> {
+                boolean allChecked = true;
+                for (CheckBox x : boxes) if (!x.isChecked()) allChecked = false;
+                master.setOnCheckedChangeListener(null);
+                master.setChecked(allChecked);
+                master.setOnCheckedChangeListener((bv, v) -> {
+                    for (CheckBox x : boxes) x.setChecked(v);
+                });
+            });
+        }
+
+        ScrollView scroll = new ScrollView(c);
+        scroll.addView(root);
+        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
+                .setTitle("Languages")
+                .setView(scroll)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("OK", null)
+                .create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                List<String> out = new ArrayList<>();
+                if (!master.isChecked()) {
+                    for (CheckBox cb : boxes) if (cb.isChecked()) out.add(String.valueOf(cb.getTag()));
+                }
+                prefs.setLanguages(out);
+                dlg.dismiss();
+                if (after != null) after.done();
+            });
+        });
+        dlg.show();
+    }
+
+    public static void options(Context c, String title, String[] items, int selected, Pick pick) {
+        Ui.Palette p = Ui.palette(c);
+        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
+                .setTitle(title)
+                .setSingleChoiceItems(items, selected, null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getListView().setOnItemClickListener((parent, view, position, id) -> {
+                dlg.dismiss();
+                if (pick != null) pick.pick(position);
+            });
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+        });
+        dlg.show();
+    }
+
+    public static void confirm(Context c, String title, String message, String positive, Runnable action) {
+        Ui.Palette p = Ui.palette(c);
+        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
+                .setTitle(title)
+                .setMessage(message)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton(positive, (d, w) -> { if (action != null) action.run(); })
+                .create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+        });
+        dlg.show();
+    }
+
+    public static void about(Context c, Prefs prefs, CatalogRepository repo) {
+        Ui.Palette p = Ui.palette(c);
+        int sourcesOk = 0;
+        for (CatalogRepository.SourceState s : repo.sources()) if (s.ok()) sourcesOk++;
+        String text = "LUCIFER ASTRAX\n"
+                + "Version " + com.luciferopensource.iptv.BuildConfig.VERSION_NAME + "\n\n"
+                + "Premium open-source IPTV for Android.\n\n"
+                + "Channels: " + Ui.fmtCount(repo.channels().size()) + "\n"
+                + "Sources: " + sourcesOk + " / " + Sources.ALL.size() + " available\n"
+                + "Data location: app-private storage\n"
+                + "Playback: AndroidX Media3 / ExoPlayer\n\n"
+                + "Original channel logos and stream references remain the property of their providers. "
+                + "This app does not bypass DRM or provider authentication. Some DASH/Widevine channels "
+                + "may be unavailable on devices without the required CDM.";
+        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
+                .setTitle("About")
+                .setMessage(text)
+                .setPositiveButton("Close", null)
+                .create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+        });
+        dlg.show();
+    }
+
+    public static void status(Context c, CatalogRepository repo) {
+        Ui.Palette p = Ui.palette(c);
+        StringBuilder b = new StringBuilder();
+        for (CatalogRepository.SourceState s : repo.sources()) {
+            b.append(s.name).append(": ");
+            if (s.error.isEmpty()) b.append(Ui.fmtCount(s.count)).append(" channels");
+            else b.append(s.error);
+            b.append('\n');
+        }
+        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
+                .setTitle("StreamBox source status")
+                .setMessage(b.toString().trim())
+                .setPositiveButton("Close", null)
+                .create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+        });
+        dlg.show();
+    }
+}

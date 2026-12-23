@@ -1,0 +1,721 @@
+package com.luciferopensource.iptv.remote;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.core.widget.NestedScrollView;
+
+import com.luciferopensource.iptv.BaseActivity;
+import com.luciferopensource.iptv.R;
+import com.luciferopensource.iptv.SettingsActivity;
+import com.luciferopensource.iptv.data.CatalogRepository;
+import com.luciferopensource.iptv.data.Prefs;
+import com.luciferopensource.iptv.data.SourceConfig;
+import com.luciferopensource.iptv.ui.Ui;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URLDecoder;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Phone side of LUCIFER Phone Remote & Sync: scan the TV QR or enter the TV
+ * address + 6-digit code, then use the phone as a remote, type/send StreamBox
+ * links without TV OSK, and sync sources / favourites / settings.
+ */
+public class RemoteActivity extends BaseActivity {
+    private static final int REQ_SCAN = 901;
+    private static final int REQ_EXPORT = 902;
+    private static final int REQ_IMPORT = 903;
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private RemoteStore store;
+    private RemoteDevice current;
+    private LinearLayout content;
+    private TextView statusLine;
+    private EditText hostInput, codeInput;
+    private EditText searchInput, linkInput, nameInput;
+    private TextView modeBtn;
+    private boolean addMode = false;
+    private boolean busy = false;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        store = new RemoteStore(this);
+        current = store.active();
+        buildRoot();
+        render();
+        if (current != null) verifySaved(current);
+    }
+
+    private void buildRoot() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(ui.bg);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(16), dp(14), dp(16), dp(8));
+        TextView title = Ui.text(this, "Phone remote & sync", 26, ui.text);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        TextView sub = Ui.text(this, "Scan TV QR, control TV, send StreamBox links and sync", 12, ui.muted);
+        header.addView(title);
+        header.addView(sub);
+        root.addView(header);
+
+        NestedScrollView scroll = new NestedScrollView(this);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(12), 0, dp(12), dp(84));
+        scroll.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        addBottom(root, SettingsActivity.class);
+        setContentView(root);
+    }
+
+    private int dp(int v) { return Ui.dp(this, v); }
+
+    private void render() {
+        if (content == null) return;
+        content.removeAllViews();
+        hostInput = codeInput = searchInput = linkInput = nameInput = null;
+        modeBtn = null;
+        if (current == null) renderPairing();
+        else renderRemote();
+        Ui.applyTypography(content);
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.setBackground(Ui.surface(this, dp(18)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(6), 0, dp(10));
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    private TextView heading(String text) {
+        TextView t = Ui.text(this, text, 17, ui.text);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        return t;
+    }
+
+    private TextView desc(String text) {
+        TextView t = Ui.text(this, text, 12, ui.muted);
+        t.setLineSpacing(0, 1.12f);
+        t.setPadding(0, dp(4), 0, dp(8));
+        return t;
+    }
+
+    private TextView button(String label, boolean primary, View.OnClickListener click) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(15);
+        t.setGravity(Gravity.CENTER);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setTextColor(primary ? 0xFFFFFFFF : ui.text);
+        t.setPadding(dp(12), dp(12), dp(12), dp(12));
+        t.setBackground(primary ? Ui.rounded(ui.accent, dp(14)) : Ui.surface(this, dp(14)));
+        t.setClickable(true);
+        t.setFocusable(true);
+        t.setMinHeight(dp(46));
+        t.setOnClickListener(click);
+        return t;
+    }
+
+    private EditText field(String hint, String value, int inputType) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setText(value == null ? "" : value);
+        e.setTextSize(15);
+        e.setTextColor(ui.text);
+        e.setHintTextColor(ui.muted);
+        e.setInputType(inputType);
+        e.setSingleLine(true);
+        e.setPadding(dp(12), dp(4), dp(12), dp(4));
+        e.setBackground(Ui.surface(this, dp(12)));
+        return e;
+    }
+
+    private LinearLayout.LayoutParams rowLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(6), 0, 0);
+        return lp;
+    }
+
+    private LinearLayout row() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        return r;
+    }
+
+    private void addRowButton(LinearLayout row, TextView btn, int leftMarginDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (leftMarginDp > 0) lp.leftMargin = dp(leftMarginDp);
+        row.addView(btn, lp);
+    }
+
+    /* ------------------------------------------------------------------ pairing */
+
+    private void renderPairing() {
+        LinearLayout c = card();
+        c.addView(heading("Pair with your TV"));
+        c.addView(desc("On the TV open Settings → Phone Remote & Sync, then scan the QR with this phone. Both devices must be on the same Wi-Fi."));
+        TextView scan = button("Scan TV QR", true, v -> startActivityForResult(new Intent(this, QrScanActivity.class), REQ_SCAN));
+        c.addView(scan, rowLp());
+        content.addView(c);
+        // Don't auto-open the soft keyboard on entering this screen; keep the
+        // primary Scan button focused until the user taps a text field.
+        scan.setFocusableInTouchMode(true);
+        scan.requestFocus();
+
+        LinearLayout m = card();
+        m.addView(heading("Enter TV code manually"));
+        m.addView(desc("Use this if the camera is unavailable. The TV shows the address (IP:port) and 6-digit pairing code."));
+        hostInput = field("TV address (IP or IP:port)", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        codeInput = field("6-digit pairing code", "", InputType.TYPE_CLASS_NUMBER);
+        m.addView(hostInput, rowLp());
+        m.addView(codeInput, rowLp());
+        TextView connect = button("Connect", false, v -> connectManual());
+        m.addView(connect, rowLp());
+        content.addView(m);
+
+        List<RemoteDevice> devices = store.devices();
+        if (!devices.isEmpty()) {
+            LinearLayout s = card();
+            s.addView(heading("Saved TVs"));
+            s.addView(desc("Tap a TV to reconnect. Remove it if you no longer use that TV."));
+            for (final RemoteDevice d : devices) {
+                LinearLayout r = row();
+                LinearLayout texts = new LinearLayout(this);
+                texts.setOrientation(LinearLayout.VERTICAL);
+                TextView n = Ui.text(this, d.tvName + "  ·  " + d.address(), 14, ui.text);
+                n.setTypeface(n.getTypeface(), Typeface.BOLD);
+                TextView sub = Ui.text(this, (d.platform.isEmpty() ? "Lucifer AstraX TV" : d.platform) + (d.version.isEmpty() ? "" : "  ·  " + d.version), 11, ui.muted);
+                texts.addView(n);
+                texts.addView(sub);
+                texts.setPadding(dp(8), dp(6), dp(4), dp(6));
+                texts.setOnClickListener(v -> selectDevice(d));
+                r.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView rm = button("Remove", false, v -> {
+                    store.forgetDevice(d.key());
+                    render();
+                    Ui.toast(this, "Saved TV removed");
+                });
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                r.addView(rm, rlp);
+                LinearLayout.LayoutParams wrap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                wrap.setMargins(0, dp(6), 0, 0);
+                s.addView(r, wrap);
+            }
+            content.addView(s);
+        }
+    }
+
+    private void connectManual() {
+        if (busy) return;
+        String raw = hostInput == null ? "" : hostInput.getText().toString().trim();
+        String code = codeInput == null ? "" : codeInput.getText().toString().replaceAll("\\D", "");
+        if (raw.isEmpty()) { Ui.toast(this, "Enter the TV address shown on the TV"); return; }
+        if (code.length() != 6) { Ui.toast(this, "Enter the 6-digit pairing code from the TV"); return; }
+        String[] hp = RemoteTvClient.normalizeAddress(raw, 47831);
+        if (hp == null) { Ui.toast(this, "That TV address does not look right"); return; }
+        pairWith(hp[0], Integer.parseInt(hp[1]), code);
+    }
+
+    private void pairWith(final String host, final int port, final String code) {
+        if (busy) return;
+        busy = true;
+        setStatus("Pairing with TV…");
+        final String phoneName = phoneName();
+        io.execute(() -> {
+            try {
+                final RemoteDevice d = RemoteTvClient.pair(host, port, code, phoneName);
+                main.post(() -> {
+                    busy = false;
+                    store.saveDevice(d);
+                    current = d;
+                    render();
+                    Ui.toast(RemoteActivity.this, "Paired with " + d.tvName);
+                });
+            } catch (final Exception e) {
+                main.post(() -> {
+                    busy = false;
+                    Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Pairing failed" : e.getMessage());
+                });
+            }
+        });
+    }
+
+    private String phoneName() {
+        String m = ((Build.MANUFACTURER == null ? "" : Build.MANUFACTURER) + " " + (Build.MODEL == null ? "" : Build.MODEL)).replaceAll("\\s+", " ").trim();
+        if (m.isEmpty()) m = "Android phone";
+        return "Lucifer AstraX on " + m;
+    }
+
+    /** Parses a TV QR payload: http://IP:PORT/pair?c=CODE or lucifer://pair?host=...&port=...&code=... */
+    public static String[] parsePairQr(String text) {
+        if (text == null) return null;
+        String s = text.trim();
+        try {
+            if (s.toLowerCase(Locale.ROOT).startsWith("http://") || s.toLowerCase(Locale.ROOT).startsWith("https://")) {
+                Uri u = Uri.parse(s);
+                String host = u.getHost();
+                int port = u.getPort();
+                if (port <= 0 || port > 65535) port = 47831;
+                String code = u.getQueryParameter("c");
+                if (code == null) code = u.getQueryParameter("code");
+                if (host != null && code != null) {
+                    code = code.replaceAll("\\D", "");
+                    if (code.length() == 6) return new String[]{host, String.valueOf(port), code};
+                }
+            }
+            if (s.toLowerCase(Locale.ROOT).startsWith("lucifer://")) {
+                Uri u = Uri.parse(s);
+                String host = u.getQueryParameter("host");
+                String port = u.getQueryParameter("port");
+                String code = u.getQueryParameter("code");
+                if (code == null) code = u.getQueryParameter("c");
+                if (host != null && code != null) {
+                    int p = 47831;
+                    try { if (port != null) p = Integer.parseInt(port); } catch (Exception ignored) { }
+                    code = code.replaceAll("\\D", "");
+                    if (code.length() == 6 && p > 0 && p < 65536) return new String[]{host, String.valueOf(p), code};
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private void selectDevice(final RemoteDevice d) {
+        current = d;
+        store.setActive(d.key());
+        render();
+        verifySaved(d);
+    }
+
+    private void verifySaved(final RemoteDevice d) {
+        io.execute(() -> {
+            try {
+                JSONObject j = RemoteTvClient.state(d);
+                JSONObject tv = j.optJSONObject("tv");
+                final RemoteDevice updated = tv == null ? d : new RemoteDevice(d.host, d.port, d.token,
+                        tv.optString("name", d.tvName), tv.optString("platform", d.platform), tv.optString("version", d.version));
+                main.post(() -> {
+                    if (current != null && current.key().equals(d.key())) {
+                        current = updated;
+                        store.saveDevice(updated);
+                        setStatus("Connected");
+                    }
+                });
+            } catch (RemoteTvClient.AuthException ae) {
+                main.post(() -> {
+                    store.forgetDevice(d.key());
+                    if (current != null && current.key().equals(d.key())) {
+                        current = null;
+                        render();
+                        Ui.toast(RemoteActivity.this, "Pairing expired. Scan the TV QR again.");
+                    }
+                });
+            } catch (Exception e) {
+                main.post(() -> setStatus("TV unreachable - check both devices are on the same Wi-Fi"));
+            }
+        });
+    }
+
+    /* ------------------------------------------------------------------ connected */
+
+    private void renderRemote() {
+        final RemoteDevice d = current;
+
+        LinearLayout top = card();
+        LinearLayout tr = row();
+        TextView dot = Ui.text(this, "●", 18, 0xFF34D399);
+        tr.addView(dot);
+        LinearLayout tt = new LinearLayout(this);
+        tt.setOrientation(LinearLayout.VERTICAL);
+        tt.setPadding(dp(8), 0, 0, 0);
+        TextView name = heading(d.tvName);
+        String subText = (d.platform.isEmpty() ? "Lucifer AstraX TV" : d.platform) + (d.version.isEmpty() ? "" : "  ·  v" + d.version) + "  ·  " + d.address();
+        TextView sub = Ui.text(this, subText, 12, ui.muted);
+        tt.addView(name);
+        tt.addView(sub);
+        tr.addView(tt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(tr);
+        statusLine = Ui.text(this, "Connected", 12, ui.accent2);
+        statusLine.setPadding(0, dp(6), 0, 0);
+        top.addView(statusLine);
+        TextView switchBtn = button("Switch TV / Pair new", false, v -> { current = null; store.setActive(""); render(); });
+        top.addView(switchBtn, rowLp());
+        content.addView(top);
+
+        // D-pad
+        LinearLayout padCard = card();
+        padCard.addView(heading("Remote"));
+        GridLayout pad = new GridLayout(this);
+        pad.setColumnCount(3);
+        pad.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
+        addPad(pad, "", null);
+        addPad(pad, "▲", "up");
+        addPad(pad, "", null);
+        addPad(pad, "◀", "left");
+        addPad(pad, "OK", "ok", true);
+        addPad(pad, "▶", "right");
+        addPad(pad, "", null);
+        addPad(pad, "▼", "down");
+        addPad(pad, "", null);
+        padCard.addView(pad, rowLp());
+        LinearLayout r1 = row();
+        addRowButton(r1, button("Back", false, v -> sendKey("back")), 0);
+        addRowButton(r1, button("Home", false, v -> sendKey("home")), 8);
+        addRowButton(r1, button("Menu", false, v -> sendKey("menu")), 8);
+        padCard.addView(r1, rowLp());
+        LinearLayout r2 = row();
+        addRowButton(r2, button("CH −", false, v -> sendKey("chdown")), 0);
+        addRowButton(r2, button("CH +", false, v -> sendKey("chup")), 8);
+        padCard.addView(r2, rowLp());
+        content.addView(padCard);
+
+        // Volume
+        LinearLayout vol = card();
+        vol.addView(heading("Volume"));
+        LinearLayout vr = row();
+        addRowButton(vr, button("Vol −", false, v -> sendKey("voldown")), 0);
+        addRowButton(vr, button("Mute", false, v -> sendKey("mute")), 8);
+        addRowButton(vr, button("Vol +", false, v -> sendKey("volup")), 8);
+        vol.addView(vr, rowLp());
+        content.addView(vol);
+
+        // Search
+        LinearLayout search = card();
+        search.addView(heading("Search on TV"));
+        search.addView(desc("Type here and send — no TV keyboard needed. Letters, numbers and spaces work on the TV search screen."));
+        searchInput = field("Channel or show name", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        searchInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        searchInput.setOnEditorActionListener((v, actionId, event) -> { sendSearch(); return true; });
+        search.addView(searchInput, rowLp());
+        search.addView(button("Search on TV", true, v -> sendSearch()), rowLp());
+        content.addView(search);
+
+        // StreamBox send
+        LinearLayout sb = card();
+        sb.addView(heading("Send StreamBox ID / link to TV"));
+        sb.addView(desc("Type or paste the new StreamBox ID, token or streambox://open/ link here. TV updates immediately without its on-screen keyboard."));
+        linkInput = field("streambox://open/… or 32-character token", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        sb.addView(linkInput, rowLp());
+        nameInput = field("Title (optional, e.g. JioTv Plus)", "", InputType.TYPE_CLASS_TEXT);
+        sb.addView(nameInput, rowLp());
+        modeBtn = button("Mode: Replace Main StreamBox source", false, v -> { addMode = !addMode; updateModeLabel(); });
+        updateModeLabel();
+        sb.addView(modeBtn, rowLp());
+        sb.addView(button("Send to TV", true, v -> sendStreamBox()), rowLp());
+        content.addView(sb);
+
+        // Sync
+        LinearLayout sync = card();
+        sync.addView(heading("Sync & backup"));
+        sync.addView(desc("Sources, favourites and appearance move between this phone and the TV. Favourites match by channel name; TV-only settings are carried when hopping between TVs."));
+        sync.addView(button("Pull from TV → Phone", false, v -> pullSync()), rowLp());
+        sync.addView(button("Push Phone → TV", false, v -> pushSync()), rowLp());
+        LinearLayout br = row();
+        addRowButton(br, button("Export backup file", false, v -> exportBackup()), 0);
+        addRowButton(br, button("Import backup file", false, v -> importBackup()), 8);
+        sync.addView(br, rowLp());
+        content.addView(sync);
+
+        statusLine.setText("Connected");
+    }
+
+    private void addPad(GridLayout pad, String label, final String key) {
+        addPad(pad, label, key, false);
+    }
+
+    private void addPad(GridLayout pad, String label, final String key, boolean primary) {
+        int cell = (getResources().getDisplayMetrics().widthPixels - dp(12 + 16 + 62)) / 3;
+        if (label == null || label.isEmpty() || key == null) {
+            View spacer = new View(this);
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+            lp.width = cell; lp.height = dp(52);
+            lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+            spacer.setLayoutParams(lp);
+            pad.addView(spacer);
+            return;
+        }
+        TextView b = button(label, primary, v -> sendKey(key));
+        if (primary) b.setTextSize(18);
+        GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+        lp.width = cell; lp.height = dp(52);
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        b.setLayoutParams(lp);
+        pad.addView(b);
+    }
+
+    private void updateModeLabel() {
+        if (modeBtn == null) return;
+        modeBtn.setText(addMode ? "Mode: Add as a new StreamBox source" : "Mode: Replace Main StreamBox source");
+        modeBtn.setBackground(addMode ? Ui.rounded(ui.accent, dp(14)) : Ui.surface(this, dp(14)));
+        modeBtn.setTextColor(addMode ? 0xFFFFFFFF : ui.text);
+    }
+
+    private void setStatus(String text) {
+        if (statusLine != null) statusLine.setText(text);
+    }
+
+    private void authLost() {
+        main.post(() -> {
+            if (current != null) {
+                store.forgetDevice(current.key());
+                current = null;
+                render();
+            }
+            Ui.toast(this, "Pairing expired. Scan the TV QR again.");
+        });
+    }
+
+    private void sendKey(final String key) {
+        final RemoteDevice d = current;
+        if (d == null || busy) return;
+        io.execute(() -> {
+            try {
+                RemoteTvClient.key(d, key);
+                main.post(() -> setStatus("Sent: " + key));
+            } catch (RemoteTvClient.AuthException ae) {
+                authLost();
+            } catch (final Exception e) {
+                main.post(() -> setStatus("TV not reachable: " + (e.getMessage() == null ? "network error" : e.getMessage())));
+            }
+        });
+    }
+
+    private void sendSearch() {
+        final RemoteDevice d = current;
+        if (d == null) return;
+        final String q = searchInput == null ? "" : searchInput.getText().toString().trim();
+        io.execute(() -> {
+            try {
+                RemoteTvClient.search(d, q);
+                main.post(() -> {
+                    Ui.toast(RemoteActivity.this, q.isEmpty() ? "Search opened on TV" : "Search sent to TV");
+                    setStatus("Search sent");
+                });
+            } catch (RemoteTvClient.AuthException ae) {
+                authLost();
+            } catch (final Exception e) {
+                main.post(() -> Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not send search" : e.getMessage()));
+            }
+        });
+    }
+
+    private void sendStreamBox() {
+        final RemoteDevice d = current;
+        if (d == null || busy) return;
+        final String raw = linkInput == null ? "" : linkInput.getText().toString().trim();
+        final String uri = SourceConfig.normalizeUri(raw);
+        if (uri.isEmpty()) {
+            Ui.toast(this, "Enter a valid streambox://open/ link or 32-character token");
+            return;
+        }
+        final String name = nameInput == null ? "" : nameInput.getText().toString().trim();
+        busy = true;
+        setStatus("Sending StreamBox link…");
+        io.execute(() -> {
+            try {
+                RemoteTvClient.sendStreamBox(d, uri, name, addMode ? "add" : "replace-main");
+                main.post(() -> {
+                    busy = false;
+                    setStatus("StreamBox link sent to TV");
+                    Ui.toast(RemoteActivity.this, "Sent to TV" + (addMode ? " as new source" : " (Main source updated)"));
+                });
+            } catch (RemoteTvClient.AuthException ae) {
+                busy = false;
+                authLost();
+            } catch (final Exception e) {
+                main.post(() -> {
+                    busy = false;
+                    setStatus("Send failed");
+                    Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not send StreamBox link" : e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void pullSync() {
+        final RemoteDevice d = current;
+        if (d == null || busy) return;
+        busy = true;
+        setStatus("Pulling sources, favourites and settings from TV…");
+        io.execute(() -> {
+            try {
+                JSONObject j = RemoteTvClient.exportSync(d);
+                JSONObject sync = j.optJSONObject("sync");
+                if (sync == null) throw new Exception("TV did not share sync data");
+                store.setLastSync(sync.toString());
+                final SyncMapper.ApplyResult res = SyncMapper.applyToPhone(prefs, repo(), store, sync);
+                main.post(() -> {
+                    busy = false;
+                    setStatus(res.summary);
+                    Ui.toast(RemoteActivity.this, res.summary);
+                    try { repo().refreshAll(null); } catch (Exception ignored) { }
+                    if (res.appearanceChanged) main.postDelayed(() -> { try { recreate(); } catch (Exception ignored) { } }, 350);
+                });
+            } catch (RemoteTvClient.AuthException ae) {
+                busy = false;
+                authLost();
+            } catch (final Exception e) {
+                main.post(() -> {
+                    busy = false;
+                    setStatus("Pull failed");
+                    Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not pull from TV" : e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void pushSync() {
+        final RemoteDevice d = current;
+        if (d == null || busy) return;
+        busy = true;
+        setStatus("Sending phone data to TV…");
+        io.execute(() -> {
+            try {
+                final JSONObject sync = SyncMapper.exportPhone(prefs, repo(), store);
+                RemoteTvClient.importSync(d, sync);
+                main.post(() -> {
+                    busy = false;
+                    setStatus("Phone data sent to TV");
+                    Ui.toast(RemoteActivity.this, "Phone data sent - TV applies it now");
+                });
+            } catch (RemoteTvClient.AuthException ae) {
+                busy = false;
+                authLost();
+            } catch (final Exception e) {
+                main.post(() -> {
+                    busy = false;
+                    setStatus("Push failed");
+                    Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not send to TV" : e.getMessage());
+                });
+            }
+        });
+    }
+
+    /* ------------------------------------------------------------------ backup files */
+
+    private void exportBackup() {
+        try {
+            JSONObject snapshot = SyncMapper.exportPhone(prefs, repo(), store);
+            String json = snapshot.toString(2);
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/json");
+            String name = "lucifer-sync-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new java.util.Date()) + ".json";
+            i.putExtra(Intent.EXTRA_TITLE, name);
+            startActivityForResult(i, REQ_EXPORT);
+        } catch (Exception e) {
+            Ui.toast(this, "Could not prepare backup");
+        }
+    }
+
+    private void importBackup() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain"});
+        startActivityForResult(i, REQ_IMPORT);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SCAN && resultCode == RESULT_OK && data != null) {
+            String text = data.getStringExtra(QrScanActivity.EXTRA_RESULT);
+            String[] pair = parsePairQr(text);
+            if (pair == null) {
+                Ui.toast(this, "That QR is not a Lucifer AstraX TV pairing code");
+            } else {
+                pairWith(pair[0], Integer.parseInt(pair[1]), pair[2]);
+            }
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (requestCode == REQ_EXPORT) {
+            final Uri uri = data.getData();
+            io.execute(() -> {
+                try {
+                    JSONObject snapshot = SyncMapper.exportPhone(prefs, repo(), store);
+                    String json = snapshot.toString(2);
+                    OutputStream os = getContentResolver().openOutputStream(uri, "w");
+                    if (os == null) throw new Exception("Cannot open file");
+                    os.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    os.flush();
+                    os.close();
+                    main.post(() -> { Ui.toast(RemoteActivity.this, "Backup saved"); setStatus("Backup saved"); });
+                } catch (final Exception e) {
+                    main.post(() -> Ui.toast(RemoteActivity.this, "Could not save backup"));
+                }
+            });
+        } else if (requestCode == REQ_IMPORT) {
+            final Uri uri = data.getData();
+            io.execute(() -> {
+                try {
+                    InputStream in = getContentResolver().openInputStream(uri);
+                    if (in == null) throw new Exception("Cannot open file");
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n, total = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > 512 * 1024) throw new Exception("Backup file is too large");
+                        bos.write(buf, 0, n);
+                    }
+                    in.close();
+                    String raw = new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+                    JSONObject sync = new JSONObject(raw);
+                    if (!SyncMapper.SCHEMA.equals(sync.optString("schema", ""))) throw new Exception("Unsupported backup file");
+                    store.setLastSync(sync.toString());
+                    final SyncMapper.ApplyResult res = SyncMapper.applyToPhone(prefs, repo(), store, sync);
+                    main.post(() -> {
+                        setStatus(res.summary);
+                        Ui.toast(RemoteActivity.this, res.summary);
+                        try { repo().refreshAll(null); } catch (Exception ignored) { }
+                        if (res.appearanceChanged) main.postDelayed(() -> { try { recreate(); } catch (Exception ignored) { } }, 350);
+                    });
+                } catch (final Exception e) {
+                    main.post(() -> Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not import backup" : e.getMessage()));
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { io.shutdownNow(); } catch (Exception ignored) { }
+        super.onDestroy();
+    }
+}

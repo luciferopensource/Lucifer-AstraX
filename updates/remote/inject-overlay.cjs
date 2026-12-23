@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+/* Injects the vendored QR generator (qrcode-generator 1.4.4, MIT), the Phone
+ * Remote & Sync section and the EPG / Reminders / Catch-up section into
+ * desktop-overlay.js between their LUCIFER_* markers. Run after editing
+ * overlay-remote-section.js or overlay-epg-section.js. */
+const fs = require('node:fs')
+const path = require('node:path')
+const ROOT = path.resolve(__dirname, '..', '..')
+const OVERLAY = path.join(ROOT, 'vistaar-desktop', 'desktop', 'overlay', 'desktop-overlay.js')
+const REMOTE_SECTION = path.join(ROOT, 'updates', 'remote', 'overlay-remote-section.js')
+const EPG_SECTION = path.join(ROOT, 'updates', 'epg', 'overlay-epg-section.js')
+const QR = path.join(ROOT, 'updates', 'remote', 'qrcode-generator.min.js')
+
+function replaceBlock(text, begin, end, body, label) {
+  const b = text.indexOf(begin)
+  const e = text.indexOf(end)
+  if (b < 0 || e < 0 || e < b) throw new Error('overlay ' + label + ' markers missing')
+  return text.slice(0, b) + begin + '\n' + body + '\n  ' + end + text.slice(e + end.length)
+}
+
+let overlay = fs.readFileSync(OVERLAY, 'utf8')
+let qr = fs.readFileSync(QR, 'utf8').trim()
+if (qr.endsWith(';')) qr = qr.slice(0, -1)
+const remote = fs.readFileSync(REMOTE_SECTION, 'utf8')
+const epg = fs.readFileSync(EPG_SECTION, 'utf8')
+overlay = replaceBlock(overlay, '/* LUCIFER_REMOTE_BEGIN */', '/* LUCIFER_REMOTE_END */',
+  '  /* QR generator: qrcode-generator 1.4.4 (c) Kazuhiko Arase, MIT license. */\n  ' + qr + ';\n' + remote, 'remote')
+overlay = replaceBlock(overlay, '/* LUCIFER_EPG_BEGIN */', '/* LUCIFER_EPG_END */', epg, 'epg')
+fs.writeFileSync(OVERLAY, overlay)
+try {
+  const esbuild = require(path.join(ROOT, 'vistaar-desktop', 'web', 'node_modules', 'esbuild'))
+  esbuild.transformSync(overlay, { loader: 'js', target: 'chrome52' })
+  console.log('[overlay-remote] remote + EPG injected and syntax verified, overlay bytes:', overlay.length)
+} catch (err) {
+  console.error('[overlay-remote] syntax check failed:', err.message)
+  process.exit(1)
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="screen_padding">24dp</dimen>
+    <dimen name="grid_padding">12dp</dimen>
+    <dimen name="card_radius">18dp</dimen>
+    <dimen name="chip_height">44dp</dimen>
+    <dimen name="touch_target">48dp</dimen>
+    <dimen name="logo_height">168dp</dimen>
+</resources>

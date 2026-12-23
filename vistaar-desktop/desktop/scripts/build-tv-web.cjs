@@ -1,0 +1,441 @@
+'use strict'
+/*
+  Build the desktop web assets from the already-patched TV 0.4.2 frontend.
+  The patched webOS app is the visual/functional authority; this script only
+  injects the desktop source catalogue, an automatic main-source selection,
+  and the mouse/scroll overlay.
+*/
+const fs = require('node:fs')
+const path = require('node:path')
+const { SOURCES } = require('../sources.cjs')
+
+const root = path.resolve(__dirname, '..')
+const base = path.join(root, 'tv-base')
+const out = path.join(root, 'web')
+const appSrc = path.join(base, 'app.js')
+const pkg = require(path.join(root, 'package.json'))
+
+if (!fs.existsSync(appSrc)) {
+  console.error('[tv-web] missing tv-base assets')
+  process.exit(1)
+}
+
+let app = fs.readFileSync(appSrc, 'utf8')
+const before = app
+
+// 1. Replace the single-source catalogue with all seven configured sources.
+//    A desktop-managed source list (rename / replace ID / remove / add) is
+//    stored in localStorage; the app falls back to the built-in defaults.
+const srcRe = /var __MS_SOURCES=\[[\s\S]*?\];/
+if (!srcRe.test(app)) { console.error('[tv-web] source config anchor missing'); process.exit(1) }
+const sourceDefaults = JSON.stringify(SOURCES).replace(/</g, '\\u003c')
+const sourceLoader = `var __MS_SOURCE_DEFAULTS=${sourceDefaults};var __MS_SOURCES=(function(){function norm(v){var s=String(v==null?"":v).trim();var m=/^([0-9a-fA-F]{32})$/.exec(s);if(m)return"streambox://open/"+m[1].toLowerCase();m=/^streambox:\\/\\/open\\/([0-9a-fA-F]{32})\\/?$/i.exec(s);return m?"streambox://open/"+m[1].toLowerCase():""}try{var raw=localStorage.getItem("vistaar.desktop.sources.v1");if(raw!=null){var list=JSON.parse(raw);if(Array.isArray(list)){var out=[],seen={};for(var i=0;i<list.length;i++){var x=list[i];if(!x||typeof x!=="object")continue;var id=String(x.id||""),uri=norm(x.uri),name=String(x.name==null?"":x.name).replace(/\\s+/g," ").trim().slice(0,48);if(!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(id)||!uri||seen[id])continue;seen[id]=1;out.push({id:id,name:name||"StreamBox",uri:uri})}return out}}}catch(e){}return __MS_SOURCE_DEFAULTS.slice()})();`
+app = app.replace(srcRe, sourceLoader)
+
+// 2. The 2nd source is a top-level JSON array of VOD objects.
+const parseArray = `function __msParseArray(h){\n  var r;try{r=JSON.parse(h)}catch(e){return null}\n  if(!Array.isArray(r))return null;\n  var u=[],f=new Set;\n  for(var i=0;i<r.length;i++){\n    var T=r[i];\n    if(!T||typeof T!=="object")continue;\n    var S=String(T.title||T.name||"").trim(),A=String(T.stream_url||T.url||"").trim();\n    if(!S||!/^https?:/i.test(A))continue;\n    var K=String(T.page_url||T.id||A),I=Yf("feed:"+K+"|"+S);\n    if(f.has(I))continue;f.add(I);\n    u.push({id:I,name:S,cat:String(T.category||"General").trim()||"General",hd:uF.test(S),logo:String(T.thumbnail||T.logo||""),url:A,ua:"",ref:"",headers:{},keys:{}})\n  }\n  if(!u.length)return null;\n  var p=new Map;u.forEach(function(T){p.set(T.cat,(p.get(T.cat)||0)+1)});\n  var c=Array.from(p.entries()).sort(function(T,S){return S[1]-T[1]}).map(function(T){return T[0]});\n  return{channels:u.map(function(T,S){return{id:T.id,name:T.name,order:S,lang:-(c.indexOf(T.cat)+1),hd:T.hd,logo:T.logo,lg:"",url:T.url,ua:T.ua,ref:T.ref,cat:0,premium:!1,headers:T.headers,clearKeys:T.keys}}),cats:c}\n}\n`
+if (!app.includes('function __msParseArray')) {
+  const v = app.indexOf('function __msView')
+  if (v < 0) { console.error('[tv-web] __msView anchor missing'); process.exit(1) }
+  app = app.slice(0, v) + parseArray + app.slice(v)
+}
+
+const skOld = 'function sk(h){let r=h.trimStart();return r.startsWith("#EXTM3U")?rk(h):r.startsWith("{")?YL(h):null}'
+const skNew = 'function sk(h){let r=h.trimStart();return r.startsWith("#EXTM3U")?rk(h):r.startsWith("{")?YL(h):r.startsWith("[")?__msParseArray(h):null}'
+if (!app.includes(skOld)) { console.error('[tv-web] sk anchor missing'); process.exit(1) }
+app = app.replace(skOld, skNew)
+
+// 3. Settings needs a reachable picker even though the compiled chip lives on
+//    the Free TV screen. Expose the existing dialog to the overlay.
+const bt = app.indexOf('var Bt={channels:[]')
+if (bt < 0) { console.error('[tv-web] Bt anchor missing'); process.exit(1) }
+const api = `window.__vistaarSourceApi={open:function(after){__openSourceDialog(Bt.srcSel||"all",function(id){__msApply(id);if(after)after()})},apply:function(id){__msApply(id)},label:function(){return __msChipLabel(Bt.srcSel||"all")},scope:function(el){try{Uc(el||document)}catch(e){}},list:function(){return __MS_SOURCES.map(function(s){return{id:s.id,name:s.name,uri:s.uri}})},setList:function(list){__MS_SOURCES.length=0;(list||[]).forEach(function(s){__MS_SOURCES.push({id:String(s.id),name:String(s.name||"StreamBox"),uri:String(s.uri||"")})})},reload:function(done){try{Bt.load(true,function(){try{Hs()}catch(e){}if(done)done()})}catch(e){if(done)done()}}};\nfunction __vsSplitPipeUrl(raw){var s=String(raw||""),out={url:s,ua:"",ref:"",headers:{}};var i=s.indexOf("|");if(i<=0)return out;out.url=s.slice(0,i);var q=s.slice(i+1);q.split("&").forEach(function(kv){var e=kv.indexOf("=");if(e<=0)return;var k=kv.slice(0,e).trim(),v=kv.slice(e+1).trim();try{k=decodeURIComponent(k)}catch(x){}try{v=decodeURIComponent(v)}catch(x){}if(/^user-agent$/i.test(k))out.ua=v;else if(/^referer$|^referrer$/i.test(k))out.ref=v;else if(k)out.headers[k]=v});return out}\nfunction __vsLinkMain(o){var m=null;for(var i=0;i<__MS_SOURCES.length;i++)if(__MS_SOURCES[i].id==="main-streambox")m=__MS_SOURCES[i];if(m)m.uri=o;else{m={id:"main-streambox",name:"Main StreamBox",uri:o};__MS_SOURCES.unshift(m)}try{localStorage.setItem("vistaar.desktop.sources.v1",JSON.stringify(__MS_SOURCES.map(function(s){return{id:s.id,name:s.name,uri:s.uri}})))}catch(e){}var ids=__msIds(Bt.srcSel||"all");if(ids.length&&ids.indexOf("main-streambox")<0){ids.unshift("main-streambox");Bt.srcSel=ids.join(",");Vi("msSource",Bt.srcSel)}setTimeout(function(){try{if(window.__vsOnMainSourceChanged)window.__vsOnMainSourceChanged(o)}catch(e){}},0)}\nfunction __vsB64Hex(s){try{var t=String(s||"").replace(/-/g,"+").replace(/_/g,"/");t+="=".repeat((4-t.length%4)%4);var b=atob(t),o="";for(var i=0;i<b.length;i++)o+=("0"+b.charCodeAt(i).toString(16)).slice(-2);return o.toLowerCase()}catch(e){return""}}\nasync function __vsLoadClearKeys(url,headers,proxy){var h=Object.assign({},headers||{});for(var k of Object.keys(h))if(/^user-agent$/i.test(k))delete h[k];h["User-Agent"]="AniTV";h["Accept"]="application/json";var target=String(url||"").trim();if(!/^https?:\\/\\//i.test(target))throw new Error("bad license url");var fetchUrl=(proxy||jr)?Ao(target,h):target;var res=await fetch(fetchUrl,{headers:(proxy||jr)?undefined:h,redirect:"follow"});if(!res.ok)throw new Error("license HTTP "+res.status);var j=await res.json(),out={};var keys=Array.isArray(j)?j:(Array.isArray(j.keys)?j.keys:[]);for(var it of keys){var kid=__vsB64Hex(it&&it.kid),kk=__vsB64Hex(it&&it.k);if(/^[0-9a-f]{32}$/.test(kid)&&/^[0-9a-f]{32}$/.test(kk))out[kid]=kk}if(!Object.keys(out).length)throw new Error("no ClearKey keys");return out};`
+app = app.slice(0, bt) + api + app.slice(bt)
+
+// 4. The desktop overlay needs a few internal catalogue helpers. They are
+//    read-only views over the existing patched data, not a second catalogue.
+const previewOld = 'function sn(oe){c&&c.id===oe.id||(c=oe,_.style.background=Gr(oe.id)'
+const previewNew = 'function sn(oe){c&&c.id===oe.id||(c=oe,Bt.preview=oe,_.style.background=Gr(oe.id)'
+if (!app.includes(previewOld)) { console.error('[tv-web] preview anchor missing'); process.exit(1) }
+app = app.replace(previewOld, previewNew)
+
+const versionOld = 'var kT="0.4.2"'
+if (!app.includes(versionOld)) { console.error('[tv-web] version anchor missing'); process.exit(1) }
+app = app.replace(versionOld, 'var kT="' + pkg.version + '"')
+
+const vOld = 'window.__v={Api:aa,Catalog:ve,Free:Bt,logoBox:Di,resolve:Ys,App:Xe};'
+if (!app.includes(vOld)) { console.error('[tv-web] __v anchor missing'); process.exit(1) }
+const vNew = 'window.__v={Api:aa,Catalog:ve,Free:Bt,logoBox:Di,resolve:Ys,App:Xe,focus:_t,focused:dn,homeSections:function(){return C2(ve.playableChannels(),ve.freeChannels(),he.genres,he.langs,function(f){return Bt.catName(f.lang)})},langName:function(c){return c.url?Bt.catName(c.lang):Sr(c.lang)},cardBg:Gr,icon:At,el:G,store:he,version:kT,resetProxy:lv};'
+app = app.replace(vOld, vNew)
+
+// 5. Free TV playlist field: turn the TV-only display div into a real desktop
+//    text field so users can click to place the caret, select, edit, copy
+//    (Ctrl+C) and paste (Ctrl+V). The on-screen keyboard still drives the same
+//    value through the existing c() render function.
+const plInputOld = `u=G("div",{style:{font:'26px "Roboto Mono",Consolas,monospace',wordBreak:"break-all",maxHeight:"80px",overflow:"hidden"}})`
+const plInputNew = `u=G("textarea",{class:"vs-playlist-input",rows:"2",spellcheck:"false",autocomplete:"off",autocapitalize:"off",autocorrect:"off",placeholder:"https://",style:{font:'26px "Roboto Mono",Consolas,monospace',resize:"none",overflow:"hidden"}})`
+app = replaceOnce(app, plInputOld, plInputNew, 'playlist input')
+
+const plSyncOld = `c=()=>{u.textContent=r||"https://",u.style.color=r?"var(--text)":"var(--dim)"};async function y(M)`
+const plSyncNew = `c=()=>{if(u.value!==r)u.value=r;u.style.color=r?"var(--text)":"var(--dim)"};u.addEventListener("input",()=>{r=u.value;u.style.color=r?"var(--text)":"var(--dim)"});async function y(M)`
+app = replaceOnce(app, plSyncOld, plSyncNew, 'playlist sync')
+
+const plHintOld = `G("div",{class:"qbox",style:{height:"104px",display:"block",padding:"14px 24px",overflow:"hidden"}},u),G("div",{style:{marginTop:"12px"}},S),A,f)`
+const plHintNew = `G("div",{class:"qbox",style:{height:"104px",display:"block",padding:"14px 24px",overflow:"hidden"}},u),G("div",{class:"vs-field-hint"},"Type directly or click to edit. Ctrl+A select all, Ctrl+C copy, Ctrl+V paste, Enter loads the link."),G("div",{style:{marginTop:"9px"}},S),A,f)`
+app = replaceOnce(app, plHintOld, plHintNew, 'playlist hint')
+
+// 5b. The Source chip on Free TV should use the same desktop source manager
+//     as the Settings row so rename / replace ID / remove / add are always
+//     reachable.
+const chipOld = `onclick:function(){__openSourceDialog(Bt.srcSel||"all",function(id){__msApply(id);after&&after();el.lastChild.textContent=__msChipLabel(Bt.srcSel||"all")})}`
+const chipNew = `onclick:function(){var done=function(){after&&after();el.lastChild.textContent=__msChipLabel(Bt.srcSel||"all")};if(window.__vistaarSourceApi&&window.__vistaarSourceApi.open){window.__vistaarSourceApi.open(done)}else{__openSourceDialog(Bt.srcSel||"all",function(id){__msApply(id);done()})}}`
+app = replaceOnce(app, chipOld, chipNew, 'source chip')
+
+// 6. Typography scale. Theme values are px-based, so wrap them in the desktop
+//    scale variable. This keeps the 1920x1080 canvas fixed while text resizes.
+app = app.replace(/fontSize:"([0-9.]+)px"/g, (m, n) => 'fontSize:"calc(' + n + 'px * var(--vs-font-scale,1))"')
+
+// 6. Multi-source selection. The patched TV build originally stores one source
+//    id and opens a single-choice dialog. Keep its list/streaming helpers but
+//    accept a comma-separated selection and render checkboxes in the same native
+//    dialog shell.
+function replaceOnce(text, from, to, label) {
+  if (!text.includes(from)) {
+    console.error('[tv-web] anchor missing: ' + label)
+    process.exit(1)
+  }
+  return text.replace(from, () => to)
+}
+
+app = replaceOnce(app,
+  'function __msRead(){var v=Gn("msSource");return v&&(v==="all"||__MS_SOURCES.some(function(s){return s.id===v}))?v:"all"}',
+  'function __msIds(value){if(!value||value==="all")return [];var seen=[];String(value).split(",").forEach(function(raw){var id=raw.trim();if(!id||id==="all"||seen.indexOf(id)>=0)return;if(__MS_SOURCES.some(function(s){return s.id===id}))seen.push(id)});return seen}\nfunction __msRead(){var v=Gn("msSource");if(!v||v==="all")return"all";var ids=__msIds(v);return ids.length?ids.join(","):"all"}',
+  'read')
+
+app = replaceOnce(app,
+  'function __msChipLabel(id){return id==="all"?"All Sources":__msName(id)}',
+  'function __msChipLabel(id){if(!id||id==="all")return"All Sources";var ids=__msIds(id);if(ids.length>1)return ids.length+" sources";return ids.length?__msName(ids[0]):"All Sources"}',
+  'chip label')
+
+app = replaceOnce(app,
+  'function __msApply(id){if(id!=="all"&&!__msAvailable(id))id="all";Bt.srcSel=id;Vi("msSource",id);Bt.publish()}',
+  'function __msApply(id){var ids=__msIds(id);Bt.srcSel=ids.length?ids.join(","):"all";Vi("msSource",Bt.srcSel);Bt.publish()}',
+  'apply')
+
+app = replaceOnce(app,
+  'function __msView(c,id){var m=c&&c.__srcMap&&c.__srcMap[id];if(!m)return c;var o=Object.assign({},c);o.url=m.url!==undefined?m.url:o.url;o.ua=m.ua||"";o.ref=m.ref||"";o.headers=m.headers||{};o.clearKeys=m.clearKeys||{};return o}',
+  'function __msChannelIn(c,id){var ids=__msIds(id);if(!ids.length)return true;return ids.some(function(x){return c.__srcIds&&c.__srcIds.indexOf(x)>=0})}\nfunction __msView(c,id){var m=null;if(c&&c.__srcMap){var ids=__msIds(id);for(var i=0;i<ids.length;i++){if(c.__srcMap[ids[i]]){m=c.__srcMap[ids[i]];break}}}if(!m)return c;var o=Object.assign({},c);o.url=m.url!==undefined?m.url:o.url;o.ua=m.ua||"";o.ref=m.ref||"";o.headers=m.headers||{};o.clearKeys=m.clearKeys||{};o.licenseUrl=m.licenseUrl!==undefined?m.licenseUrl:(o.licenseUrl||"");return o}',
+  'view')
+app = replaceOnce(app,
+  'c.__srcMap[id]={url:c.url,ua:c.ua,ref:c.ref,headers:c.headers,clearKeys:c.clearKeys}',
+  'c.__srcMap[id]={url:c.url,ua:c.ua,ref:c.ref,headers:c.headers,clearKeys:c.clearKeys,licenseUrl:c.licenseUrl||""}',
+  'source map licenseUrl')
+
+app = replaceOnce(app,
+  'get shown(){let h=this.langIds,o=!h||!this.channels.some(r=>h.has(r.id))?this.channels:this.channels.filter(r=>h.has(r.id)||this.boxIds.has(r.id)),s=this.srcSel||"all";return s==="all"?o:o.filter(r=>r.__srcIds&&r.__srcIds.indexOf(s)>=0).map(r=>__msView(r,s))}',
+  'get shown(){let h=this.langIds,o=!h||!this.channels.some(r=>h.has(r.id))?this.channels:this.channels.filter(r=>h.has(r.id)||this.boxIds.has(r.id)),s=this.srcSel||"all";return s==="all"?o:o.filter(r=>__msChannelIn(r,s)).map(r=>__msView(r,s))}',
+  'shown')
+
+app = replaceOnce(app,
+  'let __sel=this.srcSel||"all";if(__sel!=="all"&&!__ms.some(__x=>__x.id===__sel)){this.srcSel="all";Vi("msSource","all")}',
+  'let __sel=this.srcSel||"all";if(__sel!=="all"){let __ids=__msIds(__sel);if(!__ids.length){this.srcSel="all";Vi("msSource","all")}else{this.srcSel=__ids.join(",");Vi("msSource",this.srcSel)}}',
+  'publish selection')
+
+app = replaceOnce(app,
+  'return __s==="all"?__r:__r.filter(oe=>oe.__srcIds&&oe.__srcIds.indexOf(__s)>=0)',
+  'return __s==="all"?__r:__r.filter(oe=>__msChannelIn(oe,__s))',
+  'free list filter')
+
+const dlgStart = app.indexOf('function __openSourceDialog(')
+const dlgEnd = app.indexOf('window.__vistaarSourceApi=', dlgStart)
+if (dlgStart < 0 || dlgEnd < 0) {
+  console.error('[tv-web] source dialog anchors missing')
+  process.exit(1)
+}
+const multiDialog = `function __openSourceDialog(cur,cb){
+  ua();Du=dn();
+  var allIds=__MS_SOURCES.map(function(s){return s.id});
+  var selected=__msIds(cur);
+  var allMode=!selected.length;
+  var rowRefs=[];
+  function paint(){
+    allMode=!selected.length;
+    rowRefs.forEach(function(r){
+      var on=r.id==="*"?(allMode||selected.length===allIds.length):(allMode||selected.indexOf(r.id)>=0);
+      r.el.classList.toggle("on",on);
+      r.box.innerHTML="";if(on)r.box.appendChild(At("check",18));
+    });
+  }
+  function row(id,label,sub,off){
+    var box=G("span",{class:"box"});
+    var el=G("div",{class:"langopt srcopt"+(off?" off":""),f:!0,onclick:function(){
+      if(off)return;
+      if(id==="*"){selected=[];paint();return}
+      if(allMode||!selected.length){selected=[id]}
+      else{
+        var at=selected.indexOf(id);
+        if(at>=0)selected.splice(at,1);else selected.push(id)
+      }
+      paint();
+    }},box,G("div",{class:"sopt"},G("div",{class:"lbl"},label),sub?G("div",{class:"sub"},sub):null));
+    rowRefs.push({id:id,el:el,box:box});return el
+  }
+  var grid=G("div",{class:"sgrid"});
+  grid.appendChild(row("*","All Sources (Merged)","Every enabled StreamBox source",false));
+  __MS_SOURCES.forEach(function(s){var av=__msAvailable(s.id);grid.appendChild(row(s.id,s.name,av?"StreamBox source":"Unavailable right now",!av))});
+  paint();
+  function chosenIds(){
+    if(allMode||!selected.length)return [];
+    var ids=allIds.filter(function(id){return selected.indexOf(id)>=0});
+    return ids.length===allIds.length?[]:ids
+  }
+  var cancel=G("div",{class:"btn ghost",f:!0,onclick:function(){ua()}},"Cancel");
+  var apply=G("div",{class:"btn",f:!0,onclick:function(){var ids=chosenIds();ua();cb(ids.length?ids.join(","):"all")}},"Apply");
+  var actions=G("div",{class:"bs"},cancel,apply);
+  var dlg=G("div",{class:"dlg srcdlg"},G("h3",null,"Select Sources"),G("div",{class:"lead"},"Choose one or more StreamBox sources. Apply merges their catalogues."),grid,actions);
+  xr=G("div",{class:"dlg-bg"},dlg);
+  document.getElementById("app").appendChild(xr);Uc(xr);_t(rowRefs[0].el)
+}
+`
+app = app.slice(0, dlgStart) + multiDialog + app.slice(dlgEnd)
+
+// 7. Desktop playback and link persistence.
+// 7a. M3U metadata: #EXTHTTP:{"cookie":"..."} CDN auth headers (required by
+//     live JioTv Plus feeds; the CDN answers 403 without the cookie),
+//     #KODIPROP license_key with every KID:KEY pair (audio + video), and
+//     IPTV pipe headers (url|User-Agent=...&Referer=...) from M3U/JSON feeds.
+app = replaceOnce(app,
+  `if(A===""||A.startsWith("#")||u===null)continue;let I=u;if(u=null,!/^https?:/i.test(A)||A.includes("youtube.com")||A.includes("youtu.be"))continue;`,
+  `if(A===""||A.startsWith("#")||u===null)continue;let __pp=__vsSplitPipeUrl(A);A=__pp.url;if(__pp.ua)f=__pp.ua;if(__pp.ref)p=__pp.ref;let I=u;if(u=null,!/^https?:/i.test(A)||A.includes("youtube.com")||A.includes("youtu.be"))continue;`,
+  'm3u pipe url')
+app = replaceOnce(app,
+  `r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p})`,
+  `r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk})`,
+  'm3u pipe headers')
+app = replaceOnce(app,
+  `return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,cat:0,premium:!1})),cats:y}}`,
+  `return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,cat:0,premium:!1})),cats:y}}`,
+  'm3u channel headers')
+app = replaceOnce(app,
+  `function rk(h){let r=[],o=new Set,u=null,f="",p="";for(let S of h.split(/\\r?\\n/)){let A=S.trim();if(A.startsWith("#EXTINF")){u=A,f="",p="";continue}`,
+  `function rk(h){let r=[],o=new Set,u=null,f="",p="",__ck={},__lk="",__eh={};for(let S of h.split(/\\r?\\n/)){let A=S.trim();if(A.startsWith("#EXTINF")){u=A,f="",p="",__ck={},__lk="",__eh={};continue}if(A.startsWith("#EXTHTTP:")){try{let __ej=JSON.parse(A.slice(9).trim());if(__ej&&typeof __ej==="object"&&!Array.isArray(__ej))Object.keys(__ej).forEach(function(__k){let __v=String(__ej[__k]==null?"":__ej[__k]);if(__k&&!/^(origin|host|content-length|connection)$/i.test(__k)&&__v&&__v.length<8192&&!/[\\r\\n]/.test(__v))__eh[__k]=__v})}catch(__e){}continue}`,
+  'm3u kodiprop state')
+app = replaceOnce(app,
+  `H==="http-user-agent"?f=X:H==="http-referrer"&&(p=X);continue}if(A===""||A.startsWith("#")||u===null)continue;let __pp=__vsSplitPipeUrl(A);`,
+  `H==="http-user-agent"?f=X:H==="http-referrer"&&(p=X);continue}if(A.startsWith("#KODIPROP:")){let __kv=A.slice(10).trim(),__eq=__kv.indexOf("=");if(__eq>0){let __k=__kv.slice(0,__eq).trim().toLowerCase(),__v=__kv.slice(__eq+1).trim();if(__k==="inputstream.adaptive.license_key"){if(/^https?:\\/\\//i.test(__v))__lk=__v.split("|")[0];let __pairs=__v.split(",");for(let __pi=0;__pi<__pairs.length;__pi++){let __m=/^([0-9a-fA-F]{32})\\s*:\\s*([0-9a-fA-F]{32})/.exec(__pairs[__pi].trim());if(__m)__ck[__m[1].toLowerCase()]=__m[2].toLowerCase()}}}continue}if(A===""||A.startsWith("#")||u===null)continue;let __pp=__vsSplitPipeUrl(A);`,
+  'm3u kodiprop')
+app = replaceOnce(app,
+  `let S=String(T.name||"").trim(),A=String(T.url||"").trim();if(!S||!/^https?:/i.test(A))continue;`,
+  `let S=String(T.name||"").trim(),A=String(T.url||"").trim(),__pp=__vsSplitPipeUrl(A);A=__pp.url;if(!S||!/^https?:/i.test(A))continue;`,
+  'json pipe url')
+app = replaceOnce(app,
+  `let b="",O="",_={};for(let H of Object.keys(R))/^user-agent$/i.test(H)?b=R[H]:/^referer$|^referrer$/i.test(H)?O=R[H]:_[H]=R[H];u.push({id:I,name:S,cat:String(T.category||"").trim()||"General",hd:uF.test(S),logo:String(T.logo||""),url:A,ua:b,ref:O,headers:_,keys:M})`,
+  `let b="",O="",_={};for(let H of Object.keys(R))/^user-agent$/i.test(H)?b=R[H]:/^referer$|^referrer$/i.test(H)?O=R[H]:_[H]=R[H];if(__pp.ua)b=__pp.ua;if(__pp.ref)O=__pp.ref;Object.keys(__pp.headers).forEach(function(H){if(!(H in _))_[H]=__pp.headers[H]});u.push({id:I,name:S,cat:String(T.category||"").trim()||"General",hd:uF.test(S),logo:String(T.logo||""),url:A,ua:b,ref:O,headers:_,keys:M})`,
+  'json pipe headers')
+
+// 7b. Player: use hls.js (not native HLS) for HLS channels, proxy stream
+//     requests through the desktop helper service, and attach feed headers.
+app = replaceOnce(app,
+  `return{cur:null,nxt:null,play:{url:h.url,dash:u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{}},at:Date.now()}}`,
+  `return{cur:null,nxt:null,play:{url:h.url,dash:u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||""},at:Date.now()}}`,
+  'direct play license url')
+app = replaceOnce(app,
+  `async load(r,o){this.stop(),this.ch=r,this.audioApplied="";let u=this.gen,f=this.video;f.muted=this.preview;try{if(o.play.dash)return await this.loadDash(r,o,u);if(r.url){let p=$f(r);if(Object.keys(p).length>0||Object.keys(r.clearKeys||{}).length>0)return await this.loadHls(r,o,u,!0);f.src=o.play.url,f.play().catch(()=>{});return}return await this.loadHls(r,o,u,!1)}catch(p){u===this.gen&&this.onError&&this.onError(p.message||String(p))}}`,
+  `async load(r,o){this.stop(),this.ch=r,this.audioApplied="";let u=this.gen,f=this.video;f.muted=this.preview;try{if(o.play.dash)return await this.loadDash(r,o,u);if(r.url){let p=$f(r),raw=String(o.play.url||""),clean=raw.split("?")[0].toLowerCase(),helper="";try{helper=await Mc()||""}catch(e){}if(u!==this.gen)return;let meta=Object.keys(p).length>0||Object.keys(r.clearKeys||{}).length>0;let adv=/\.(m3u8|m3u)$/.test(clean)||/mpegurl/i.test(String(r.format||""));if(adv||(meta&&!/\.(mp4|m4v|webm|mov|mkv)$/.test(clean)))return await this.loadHls(r,o,u,!0);if(!helper&&meta)return await this.loadHls(r,o,u,!0);f.src=helper?Ao(raw,p,cv(raw)):raw,f.play().catch(()=>{});return}return await this.loadHls(r,o,u,!1)}catch(p){u===this.gen&&this.onError&&this.onError(p.message||String(p))}}`,
+  'player load')
+app = replaceOnce(app,
+  `if(f){if(b.url&&/^https?:/i.test(b.url)&&!KL(b.url))T?b.url=c8(b.url,T):b.url=Ao(b.url,c,y);return super.load(b,O,_)}`,
+  `if(f){if(b.url&&/^https?:/i.test(b.url)&&!KL(b.url)){let __u=rF();if(__u&&b.url.indexOf(__u+"/")===0)b.url=(y||"")+b.url.slice(__u.length);let __ck=c.Cookie||c.cookie;if(T&&!__ck)b.url=c8(b.url,T);let __w=Ao(b.url,c,y);b.url=__w!==b.url?__w:(T&&!__ck?c8(b.url,T):b.url)}return super.load(b,O,_)}`,
+  'hls wrap')
+app = replaceOnce(app,
+  `T&&b.indexOf("__hdnea__")<0&&M.open("GET",c8(b,T),!0)`,
+  `T&&b.indexOf("__hdnea__")<0&&(!KL(b)||!(c.Cookie||c.cookie))&&M.open("GET",c8(b,T),!0)`,
+  'hls xhr')
+app = replaceOnce(app,
+  `R.loadSource(f?(T?o.play.url:Ao(o.play.url,c)):o.play.url)`,
+  `R.loadSource(f?(()=>{let __w=Ao(o.play.url,c,y);return __w!==o.play.url?__w:(T?o.play.url:c8(o.play.url,T))})():o.play.url)`,
+  'hls source')
+app = replaceOnce(app,
+  `let __tok=l8(o.play.url);if(Object.keys(p).length>0&&!__tok){if(!await Mc())throw new Error("StreamBox needs the Vistaar helper service on this TV");if(u!==this.gen)return}if(Object.keys(f).length){`,
+  `let __tok=l8(o.play.url);let __proxy="";try{__proxy=await Mc()||""}catch(__e){}if(u!==this.gen)return;if(Object.keys(p).length>0&&!__proxy&&!__tok)throw new Error("StreamBox needs the Lucifer AstraX helper service on this TV");let __ckUrl=o.play.clearKeyUrl||r.clearKeyUrl||r.licenseUrl||"";if(!Object.keys(f).length&&__ckUrl){try{f=await __vsLoadClearKeys(__ckUrl,p,__proxy);if(u!==this.gen)return;if(Object.keys(f).length){o.play.clearKeys=f;r.clearKeys=f}}catch(__e){}}if(Object.keys(f).length){`,
+  'dash helper')
+app = replaceOnce(app,
+  `A&&A.registerRequestFilter((I,R)=>{R.uris=R.uris.map(M=>/^https?:/i.test(M)?(__tok?c8(M,__tok):Ao(M,p,c)):M)}),await T.load(__tok?o.play.url:Ao(o.play.url,p)),u===this.gen&&this.video.play().catch(()=>{})}`,
+  `A&&A.registerRequestFilter((I,R)=>{R.uris=R.uris.map(M=>{if(!/^https?:/i.test(M))return M;if(__proxy){let __ck=p.Cookie||p.cookie;if(__tok&&!__ck)M=c8(M,__tok);if(M.indexOf(jr)!==0){let __o=rF();if(__o&&M.indexOf(__o+"/")===0)M=c+M.slice(__o.length)}return Ao(M,p,c)}return __tok?c8(M,__tok):Ao(M,p,c)})}),await T.load(__proxy?Ao(o.play.url,p):(__tok?o.play.url:Ao(o.play.url,p))),u===this.gen&&this.video.play().catch(()=>{})}`,
+  'dash filter')
+
+// 7c. Saving a StreamBox link from Free TV & StreamBox (Free TV playlist)
+//     updates and persists the Main StreamBox source immediately.
+app = replaceOnce(app,
+  `(y.ok&&y.value&&(this.base=y.value),this.box=T.value,this.sources=Object.assign({},this.sources,{"main-streambox":T.value}),he.freeBaseUrl=f,he.playlistUrl=o,this.publish(),null)`,
+  `(y.ok&&y.value&&(this.base=y.value),this.box=T.value,this.sources=Object.assign({},this.sources,{"main-streambox":T.value}),he.freeBaseUrl=f,he.playlistUrl=o,__vsLinkMain(o),this.publish(),null)`,
+  'switchTo main persistence')
+
+// 7. EPG: keep tvg-id/catch-up metadata from M3U, enrich Jio EPG with the
+//    catch-up flag, make Home/Guide/Player use free/StreamBox channels that
+//    have a numeric EPG id, and load current/next programme info for them.
+const epgPatches = [
+  [
+    'M3U tvg-id parse',
+    'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk})',
+    'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,tvgId:Av(I,"tvg-id")||"",catchup:Av(I,"catchup")||"",catchupDays:parseInt(Av(I,"catchup-days")||"0",10)||0,catchupSource:Av(I,"catchup-source")||""})',
+  ],
+  [
+    'M3U channel metadata',
+    'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,cat:0,premium:!1})),cats:y}}',
+    'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,tvgId:S.tvgId,catchup:S.catchup,catchupDays:S.catchupDays,catchupSource:S.catchupSource,cat:0,premium:!1})),cats:y}}',
+  ],
+  [
+    'EPG catchup fields + local day offset',
+    'async function Qf(h,r=0){try{let o=JSON.parse(await ZL(qL+`v1.3/getepg/get?offset=${r}&channel_id=${h}&langId=6`)).epg,u=f=>f<1e11?f*1e3:f;return(o||[]).map(f=>({srno:Number(f.srno)||0,title:String(f.showname||""),showtime:String(f.showtime||""),start:u(Number(f.startEpoch)),end:u(Number(f.endEpoch)),desc:String(f.description||"")})).sort((f,p)=>f.start-p.start)}catch{return[]}}',
+    'async function Qf(h,r=0){try{let __tz=(Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5)-Math.floor(Date.now()/864e5)),__off=r+__tz,o=JSON.parse(await ZL(qL+`v1.3/getepg/get?offset=${__off}&channel_id=${h}&langId=6`)).epg,u=f=>f<1e11?f*1e3:f;return(o||[]).map(f=>({srno:Number(f.srno)||0,title:String(f.showname||""),showtime:String(f.showtime||""),start:u(Number(f.startEpoch)),end:u(Number(f.endEpoch)),desc:String(f.description||""),catchup:!!f.isCatchupAvailable,showId:String(f.showId||""),catchupUrl:String(f.catchupUrl||f.catchup_url||"")})).sort((f,p)=>f.start-p.start)}catch{return[]}}',
+  ],
+  [
+    'resolve with free-channel EPG',
+    'async function Ys(h){if(h.url){let u=h.url.split("?")[0].toLowerCase();return{cur:null,nxt:null,play:{url:h.url,dash:u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||""},at:Date.now()}}let r=await Ri.load(h.id),o=Ri.now(r);return{cur:o,nxt:Ri.next(r),play:await Cu(h,o),at:Date.now()}}',
+    'function __luciferEpgId(ch){if(!ch)return "";let t=String(ch.tvgId||"").trim();if(/^\\d{1,4}$/.test(t))return t;let i=String(ch.id||"");return /^\\d{1,4}$/.test(i)?i:i}function __luciferHasEpg(ch){return /^\\d{1,4}$/.test(__luciferEpgId(ch))}function __luciferGuideChannels(){let out=[],seen={};let add=function(arr){if(!Array.isArray(arr))return;for(let i=0;i<arr.length;i++){let c=arr[i];if(!c||!c.id)continue;let eid=__luciferEpgId(c);if(!/^\\d{1,4}$/.test(eid))continue;let k=c.id+"|"+eid;if(seen[k])continue;seen[k]=1;out.push(c)}};try{add(ve.playableChannels())}catch(e){}try{add(ve.freeChannels())}catch(e){}return out}async function Ys(h){window.__luciferEpgCur={id:h&&h.id,at:Date.now()};let __eid=__luciferEpgId(h);if(h.url){let u=h.url.split("?")[0].toLowerCase(),__cur=null,__nxt=null;if(/^\\d{1,4}$/.test(__eid)){try{let __l=await Promise.race([Ri.load(__eid,0),new Promise(function(r){setTimeout(function(){r(null)},1400)})]);if(Array.isArray(__l)&&__l.length){__cur=Ri.now(__l)||null;__nxt=Ri.next(__l)||null}}catch(e){}}return{cur:__cur,nxt:__nxt,play:{url:h.url,dash:u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||""},at:Date.now()}}let r=await Ri.load(__eid,0),o=Ri.now(r);return{cur:o,nxt:Ri.next(r),play:await Cu(h,o),at:Date.now()}}window.__luciferEpgEngine=Ri;window.__luciferEpgId=__luciferEpgId;window.__luciferGuideChannels=__luciferGuideChannels;',
+  ],
+  [
+    'guide free channels',
+    'function ln(){r.update();let Ee=ve.playableChannels();',
+    'function ln(){r.update();let Ee=__luciferGuideChannels();',
+  ],
+  [
+    'guide EPG id cache',
+    'Sn=o,ui=Ri.cached(De.id,Sn);return ui?(cn.programs=ui,sn(cn)):Ri.load(De.id,Sn).then(at=>{',
+    'Sn=o,ui=Ri.cached(__luciferEpgId(De),Sn);return ui?(cn.programs=ui,sn(cn)):Ri.load(__luciferEpgId(De),Sn).then(at=>{',
+  ],
+  [
+    'guide selected program hook',
+    'function Tt(Ee,Ne){if(!Ee){',
+    'function Tt(Ee,Ne){window.__luciferEpgSel=Ee&&Ne?{channel:Ee,program:Ne}:null;if(!Ee){',
+  ],
+  [
+    'guide day hook',
+    'function it(Ee,Ne=!1){let De=Math.max(0,Math.min(w2-1,Ee));De===o&&!Ne||(',
+    'function it(Ee,Ne=!1){let De=Math.max(0,Math.min(w2-1,Ee));window.__luciferGuideDay=De;De===o&&!Ne||(',
+  ],
+  [
+    'home guide button for free EPG',
+    'y.appendChild(G("div",{class:"hb"},Se,r?qe:null,Je))',
+    'y.appendChild(G("div",{class:"hb"},Se,(r||__luciferGuideChannels().length>0)?qe:null,Je))',
+  ],
+  [
+    'home EPG id',
+    'Ri.load(q.id).then(B=>{if(o!==q)return;',
+    'Ri.load(__luciferEpgId(q)).then(B=>{if(o!==q)return;',
+  ],
+  [
+    'home free EPG note',
+    'q.url&&!ve.twinOf(q.id)&&(ge.textContent="Free channel: it has no programme guide."),',
+    'q.url&&!ve.twinOf(q.id)&&!__luciferHasEpg(q)&&(ge.textContent="Free channel: it has no programme guide."),',
+  ],
+  [
+    'player guide button visible for free EPG',
+    'Ae.style.display=nt.url?"none":""',
+    'Ae.style.display=(nt.url&&!__luciferHasEpg(nt))?"none":""',
+  ],
+]
+for (const [label, from, to] of epgPatches) app = replaceOnce(app, from, to, 'epg: ' + label)
+
+if (app === before) { console.error('[tv-web] no changes applied'); process.exit(1) }
+
+fs.mkdirSync(out, { recursive: true })
+fs.writeFileSync(path.join(out, 'app.js'), app)
+
+let theme = fs.readFileSync(path.join(base, 'theme.css'), 'utf8')
+theme = theme.replace(/font-size\s*:\s*([0-9.]+)px/g, (m, n) => 'font-size:calc(' + n + 'px * var(--vs-font-scale,1))')
+theme = theme.replace(/(^|[;{]\s*)font\s*:\s*([^;{}]+)/g, (m, pre, body) => {
+  const scaled = body.replace(/([0-9.]+)px/g, (mm, n) => 'calc(' + n + 'px * var(--vs-font-scale,1))')
+  return pre + 'font:' + scaled
+})
+fs.writeFileSync(path.join(out, 'theme.css'), theme)
+
+const mainSource = SOURCES.find((s) => s.id === 'main-streambox') || SOURCES[0]
+const mainUri = mainSource.uri
+const legacyTokens = ['fbabcba595c72e25b280e53031447c60', '34f51c41e65bbf879f38321998ab429d', '188140cf39bd8728cfa2f19290218e2b', '8003bfd97ec3d87c8df2280494c3aa26', '255cfab9f98da87dab11a6e0a337279e', 'dbd3d88df5fe1594d5d64afb3b6704be', 'e5431b6490c23efb29dda4133190826c']
+const config = `/* desktop bootstrap: first-run StreamBox binding + custom source list */
+try {
+  var __vsKey = 'vistaar.desktop.sources.v1';
+  var __vsDefaults = ${JSON.stringify(SOURCES)};
+  var __vsLegacy = ${JSON.stringify(legacyTokens)};
+  var __vsUri = function (v) {
+    var s = String(v == null ? '' : v).trim();
+    var m = /^([0-9a-fA-F]{32})$/.exec(s);
+    if (m) return 'streambox://open/' + m[1].toLowerCase();
+    m = /^streambox:\\/\\/open\\/([0-9a-fA-F]{32})\\/?$/i.exec(s);
+    return m ? 'streambox://open/' + m[1].toLowerCase() : '';
+  };
+  var __vsCur = localStorage.getItem('playlist') || '';
+  var __vsCurTok = (__vsCur.split('/').pop() || '').toLowerCase();
+  var __vsStream = /^streambox:\\/\\/open\\//i.test(__vsCur);
+  var __vsCustom = null;
+  try {
+    var __vsRaw = localStorage.getItem(__vsKey);
+    if (__vsRaw != null) {
+      var __vsParsed = JSON.parse(__vsRaw);
+      if (Array.isArray(__vsParsed)) {
+        __vsCustom = [];
+        var __vsSeen = {};
+        for (var __i = 0; __i < __vsParsed.length; __i++) {
+          var __x = __vsParsed[__i];
+          if (!__x || typeof __x !== 'object') continue;
+          var __id = String(__x.id || '');
+          var __uri = __vsUri(__x.uri);
+          if (!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(__id) || !__uri || __vsSeen[__id]) continue;
+          __vsSeen[__id] = 1;
+          __vsCustom.push({ id: __id, name: String(__x.name == null ? '' : __x.name).replace(/\\s+/g, ' ').trim().slice(0, 48) || 'StreamBox', uri: __uri });
+        }
+      }
+    }
+  } catch (e) { __vsCustom = null; }
+  try {
+    if (localStorage.getItem('vistaar.desktop.sources.v3') !== '1') {
+      if (__vsCustom && __vsCustom.length) {
+        var __vsJio = __vsDefaults[0], __vsAir = null, __vsZee = null;
+        for (var __k = 0; __k < __vsDefaults.length; __k++) {
+          if (__vsDefaults[__k].id === 'airtel-digital') __vsAir = __vsDefaults[__k];
+          if (__vsDefaults[__k].id === 'zee-network') __vsZee = __vsDefaults[__k];
+        }
+        var __vsHasAir = false, __vsHasZee = false;
+        for (var __m = 0; __m < __vsCustom.length; __m++) {
+          var __cs = __vsCustom[__m];
+          var __ct = (__cs.uri.split('/').pop() || '').toLowerCase();
+          if (__cs.id === 'airtel-digital' || (__vsAir && __cs.uri === __vsAir.uri)) __vsHasAir = true;
+          if (__cs.id === 'zee-network' || (__vsZee && __cs.uri === __vsZee.uri)) __vsHasZee = true;
+          if (__cs.id === 'main-streambox' && __vsLegacy.indexOf(__ct) >= 0) {
+            __cs.uri = __vsJio.uri;
+            if (__cs.name === 'Main StreamBox') __cs.name = __vsJio.name;
+          }
+        }
+        if (__vsAir && !__vsHasAir) __vsCustom.push({ id: __vsAir.id, name: __vsAir.name, uri: __vsAir.uri });
+        if (__vsZee && !__vsHasZee) __vsCustom.push({ id: __vsZee.id, name: __vsZee.name, uri: __vsZee.uri });
+        localStorage.setItem(__vsKey, JSON.stringify(__vsCustom));
+      }
+      localStorage.setItem('vistaar.desktop.sources.v3', '1');
+    }
+  } catch (e) {}
+  if (__vsCustom) {
+    var __vsMain = null;
+    for (var __j = 0; __j < __vsCustom.length; __j++) if (__vsCustom[__j].id === 'main-streambox') __vsMain = __vsCustom[__j];
+    if (__vsCustom.length) {
+      if (!__vsStream || __vsLegacy.indexOf(__vsCurTok) >= 0) localStorage.setItem('playlist', __vsMain ? __vsMain.uri : __vsCustom[0].uri);
+    } else if (__vsStream) {
+      var __vsFree = localStorage.getItem('freeBase') || '';
+      if (/^https?:\\/\\//i.test(__vsFree)) localStorage.setItem('playlist', __vsFree);
+    }
+  } else if (!__vsStream || __vsLegacy.indexOf(__vsCurTok) >= 0) {
+    localStorage.setItem('playlist', ${JSON.stringify(mainUri)});
+  }
+  if (!localStorage.getItem('msSource')) localStorage.setItem('msSource', 'all');
+} catch (e) {}
+`
+fs.writeFileSync(path.join(out, 'desktop-config.js'), config)
+fs.copyFileSync(path.join(__dirname, '..', 'overlay', 'desktop-overlay.js'), path.join(out, 'desktop-overlay.js'))
+
+let html = fs.readFileSync(path.join(base, 'index.html'), 'utf8')
+html = html.replace(/<title>[^<]*<\/title>/, '<title>LUCIFER ASTRAX</title>')
+html = html.replace('<script src="app.js"></script>', '<script src="desktop-config.js"></script><script src="desktop-overlay.js"></script><script src="app.js"></script>')
+fs.writeFileSync(path.join(out, 'index.html'), html)
+
+console.log('[tv-web] staged patched 0.4.2 web assets; desktop patch v' + pkg.version + '; sources:', SOURCES.length)

@@ -1,0 +1,53 @@
+'use strict'
+
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('vistaarDesktop', {
+  isDesktop: true,
+  platform: 'windows',
+  proxyInfo: () => ipcRenderer.sendSync('vistaar:proxy-info'),
+  getSources: (force = false) => ipcRenderer.invoke('vistaar:sources', force === true),
+  fetchBytes: (url, headers) => ipcRenderer.invoke('vistaar:fetch-bytes', { url: String(url || ''), headers: headers || {} }),
+  proxyFetch: (url, headers) => ipcRenderer.invoke('vistaar:proxy-fetch', { url: String(url || ''), headers: headers || {} }),
+  toggleFullscreen: () => ipcRenderer.invoke('vistaar:toggle-fullscreen'),
+  isFullscreen: () => ipcRenderer.invoke('vistaar:is-fullscreen'),
+  paste: () => ipcRenderer.invoke('vistaar:edit-paste'),
+  copy: () => ipcRenderer.invoke('vistaar:edit-copy'),
+  cut: () => ipcRenderer.invoke('vistaar:edit-cut'),
+  selectAll: () => ipcRenderer.invoke('vistaar:edit-select-all'),
+  onFullscreenChange: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, value) => callback(value === true)
+    ipcRenderer.on('vistaar:fullscreen-changed', handler)
+    return () => ipcRenderer.removeListener('vistaar:fullscreen-changed', handler)
+  },
+  version: () => ipcRenderer.invoke('vistaar:version'),
+  checkForUpdates: () => ipcRenderer.invoke('vistaar:check-updates'),
+  downloadUpdate: () => ipcRenderer.invoke('vistaar:download-update'),
+  dismissUpdate: () => ipcRenderer.send('vistaar:update-later'),
+  onUpdateAvailable: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, info) => callback(info)
+    ipcRenderer.on('vistaar:update-available', handler)
+    return () => ipcRenderer.removeListener('vistaar:update-available', handler)
+  },
+  onUpdateProgress: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, progress) => callback(progress)
+    ipcRenderer.on('vistaar:update-progress', handler)
+    return () => ipcRenderer.removeListener('vistaar:update-progress', handler)
+  },
+  onUpdateError: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, error) => callback(error)
+    ipcRenderer.on('vistaar:update-error', handler)
+    return () => ipcRenderer.removeListener('vistaar:update-error', handler)
+  },
+  // Phone Remote & Sync (LAN HTTP server in the main process).
+  remoteStart: () => ipcRenderer.invoke('lucifer:remote-start'),
+  remoteStop: () => ipcRenderer.invoke('lucifer:remote-stop'),
+  remoteInfo: () => ipcRenderer.invoke('lucifer:remote-info'),
+  remoteForgetAll: () => ipcRenderer.invoke('lucifer:remote-forget-all'),
+  remoteSaveFile: (payload) => ipcRenderer.invoke('lucifer:remote-save-file', payload || {}),
+  remoteOpenFile: () => ipcRenderer.invoke('lucifer:remote-open-file'),
+})

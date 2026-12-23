@@ -1,0 +1,25 @@
+{
+  "name": "lucifer-astrax-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lucifer AstraX - premium open-source IPTV for Windows with Liquid Glass",
+  "main": "main.cjs",
+  "author": "Lucifer AstraX contributors",
+  "license": "MIT",
+  "homepage": "https://github.com/luciferopensource/Lucifer-AstraX",
+  "scripts": {
+    "stage": "node scripts/build-tv-web.cjs",
+    "start": "npm run stage && electron .",
+    "pack": "npm run stage && electron-builder --dir",
+    "dist:win": "npm run stage && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0",
+    "sharp": "0.34.5"
+  },
+  "allowScripts": {
+    "electron-winstaller@5.4.0": true,
+    "sharp@0.34.5": true
+  }
+}

@@ -1,0 +1,516 @@
+package com.luciferopensource.iptv.data;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import androidx.security.crypto.EncryptedSharedPreferences;
+import androidx.security.crypto.MasterKeys;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/** All user state. Only non-sensitive UI state is kept in this class. */
+public final class Prefs {
+    private static final String PLAIN = "lucifer_prefs";
+    private static final String SECURE = "lucifer_secure";
+    private static final String SOURCES_KEY = "sources.v1";
+    private final SharedPreferences plain;
+    private SharedPreferences secure;
+
+    public Prefs(Context context) {
+        plain = context.getSharedPreferences(PLAIN, Context.MODE_PRIVATE);
+        try {
+            String alias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC);
+            secure = EncryptedSharedPreferences.create(SECURE, alias, context,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+        } catch (Exception ignored) {
+            secure = null;
+        }
+        if (plain.getString("installId", "").isEmpty()) {
+            plain.edit().putString("installId", UUID.randomUUID().toString()).apply();
+        }
+        // Install the persisted editable source list before any screen loads
+        // the catalogue. Existing installs without a saved list get the new
+        // built-in defaults; user data (favourites/languages/settings) is kept.
+        Sources.setAll(sources());
+    }
+
+    public String installId() {
+        return plain.getString("installId", "");
+    }
+
+    private SharedPreferences state() {
+        return plain;
+    }
+
+    // ---- StreamBox source list (built-in defaults + editable custom list) ----
+
+    /** Persisted source list, or the built-in defaults when nothing is saved. */
+    public List<SourceConfig> sources() {
+        String raw = plain.getString(SOURCES_KEY, "");
+        if (raw != null && !raw.isEmpty()) {
+            try {
+                JSONArray a = new JSONArray(raw);
+                List<SourceConfig> out = new ArrayList<>();
+                Set<String> ids = new LinkedHashSet<>();
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.optJSONObject(i);
+                    if (o == null) continue;
+                    String id = o.optString("id", "").trim();
+                    String name = o.optString("name", "").trim();
+                    String uri = SourceConfig.normalizeUri(o.optString("uri", ""));
+                    if (uri.isEmpty()) uri = o.optString("uri", "").trim();
+                    if (id.isEmpty() || name.isEmpty() || uri.isEmpty() || ids.contains(id)) continue;
+                    ids.add(id);
+                    out.add(new SourceConfig(id, name, uri));
+                }
+                if (!out.isEmpty()) return out;
+            } catch (Exception ignored) { }
+        }
+        return new ArrayList<>(Sources.defaults());
+    }
+
+    /** Saves the editable source list and installs it for playback immediately. */
+    public List<SourceConfig> saveSources(List<SourceConfig> list) {
+        List<SourceConfig> out = new ArrayList<>();
+        Set<String> ids = new LinkedHashSet<>();
+        if (list != null) {
+            for (SourceConfig s : list) {
+                if (s == null) continue;
+                String id = s.id == null ? "" : s.id.trim();
+                String name = s.name == null ? "" : s.name.trim();
+                String uri = SourceConfig.normalizeUri(s.uri);
+                if (id.isEmpty() || name.isEmpty() || uri.isEmpty() || !ids.add(id)) continue;
+                out.add(new SourceConfig(id, name, uri));
+            }
+        }
+        if (out.isEmpty()) out = new ArrayList<>(Sources.defaults());
+        JSONArray arr = new JSONArray();
+        for (SourceConfig s : out) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("id", s.id);
+                o.put("name", s.name);
+                o.put("uri", s.uri);
+            } catch (Exception ignored) { }
+            arr.put(o);
+        }
+        plain.edit().putString(SOURCES_KEY, arr.toString())
+                .putInt("sourcesVersion", plain.getInt("sourcesVersion", 0) + 1)
+                .apply();
+        Sources.setAll(out);
+        sanitizeActiveSources(out);
+        return new ArrayList<>(Sources.ALL);
+    }
+
+    public int sourcesVersion() {
+        return plain.getInt("sourcesVersion", 0);
+    }
+
+    private Set<String> currentSourceIds() {
+        Set<String> ids = new LinkedHashSet<>();
+        for (SourceConfig s : sources()) ids.add(s.id);
+        return ids;
+    }
+
+    private void sanitizeActiveSources(List<SourceConfig> list) {
+        Set<String> valid = new LinkedHashSet<>();
+        for (SourceConfig s : list) valid.add(s.id);
+        SharedPreferences.Editor ed = plain.edit();
+        boolean changed = false;
+        if (plain.contains("activeSources")) {
+            List<String> keep = new ArrayList<>();
+            try {
+                JSONArray a = new JSONArray(plain.getString("activeSources", "[]"));
+                for (int i = 0; i < a.length(); i++) {
+                    String id = a.optString(i, "");
+                    if (valid.contains(id) && !keep.contains(id)) keep.add(id);
+                }
+            } catch (Exception ignored) { }
+            JSONArray next = new JSONArray();
+            for (String id : keep) next.put(id);
+            String old = plain.getString("activeSources", "[]");
+            if (!next.toString().equals(old)) {
+                ed.putString("activeSources", next.toString());
+                changed = true;
+            }
+        }
+        String legacy = plain.getString("activeSource", "all");
+        if (legacy != null && !legacy.isEmpty() && !legacy.equals("all")) {
+            List<String> keep = new ArrayList<>();
+            for (String raw : legacy.split(",")) {
+                String id = raw.trim();
+                if (valid.contains(id) && !keep.contains(id)) keep.add(id);
+            }
+            String next = keep.isEmpty() ? "all" : joinList(keep);
+            if (!next.equals(legacy)) {
+                ed.putString("activeSource", next);
+                changed = true;
+            }
+        }
+        if (changed) ed.apply();
+    }
+
+    private static String joinList(List<String> list) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : list) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(s);
+        }
+        return sb.toString();
+    }
+
+    public List<String> activeSources() {
+        Set<String> valid = currentSourceIds();
+        List<String> out = new ArrayList<>();
+        if (plain.contains("activeSources")) {
+            try {
+                JSONArray a = new JSONArray(plain.getString("activeSources", "[]"));
+                for (int i = 0; i < a.length(); i++) {
+                    String id = a.optString(i, "");
+                    if (!id.isEmpty() && valid.contains(id) && !out.contains(id)) out.add(id);
+                }
+            } catch (Exception ignored) { }
+            return out;
+        }
+        String legacy = plain.getString("activeSource", "all");
+        if (legacy != null && !legacy.isEmpty() && !legacy.equals("all")) {
+            for (String id : legacy.split(",")) {
+                String value = id.trim();
+                if (!value.isEmpty() && valid.contains(value) && !out.contains(value)) out.add(value);
+            }
+        }
+        return out;
+    }
+
+    public void setActiveSources(List<String> sources) {
+        Set<String> valid = currentSourceIds();
+        JSONArray a = new JSONArray();
+        if (sources != null) {
+            for (String id : sources) {
+                if (id == null || id.isEmpty() || !valid.contains(id)) continue;
+                boolean exists = false;
+                for (int i = 0; i < a.length(); i++) {
+                    if (id.equals(a.optString(i))) { exists = true; break; }
+                }
+                if (!exists) a.put(id);
+            }
+        }
+        plain.edit()
+                .putString("activeSources", a.toString())
+                .putString("activeSource", a.length() == 0 ? "all" : a.length() == 1
+                        ? a.optString(0) : joinSources(a))
+                .apply();
+    }
+
+    private static String joinSources(JSONArray a) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < a.length(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(a.optString(i));
+        }
+        return sb.toString();
+    }
+
+    public String activeSource() {
+        List<String> ids = activeSources();
+        if (ids.isEmpty()) return "all";
+        return joinList(ids);
+    }
+
+    public void setActiveSource(String source) {
+        List<String> ids = new ArrayList<>();
+        if (source != null && !source.isEmpty() && !source.equals("all")) {
+            for (String id : source.split(",")) {
+                String value = id.trim();
+                if (!value.isEmpty() && !ids.contains(value)) ids.add(value);
+            }
+        }
+        setActiveSources(ids);
+    }
+
+    public List<String> languages() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(plain.getString("languages", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String s = a.optString(i, "").trim();
+                if (!s.isEmpty()) out.add(s);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public void setLanguages(List<String> languages) {
+        JSONArray a = new JSONArray();
+        if (languages != null) for (String s : languages) if (s != null && !s.trim().isEmpty()) a.put(s.trim());
+        plain.edit().putString("languages", a.toString()).apply();
+    }
+
+    public boolean allLanguages() {
+        return languages().isEmpty();
+    }
+
+    public List<String> favourites() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(plain.getString("favourites", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String s = a.optString(i, "");
+                if (!s.isEmpty() && !out.contains(s)) out.add(s);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public boolean isFavourite(String id) {
+        return id != null && favourites().contains(id);
+    }
+
+    public boolean toggleFavourite(String id) {
+        if (id == null) return false;
+        List<String> list = favourites();
+        boolean add = !list.remove(id);
+        if (add) list.add(id);
+        saveFavourites(list);
+        return add;
+    }
+
+    public void removeFavourite(String id) {
+        List<String> list = favourites();
+        if (list.remove(id)) saveFavourites(list);
+    }
+
+    public void saveFavourites(List<String> list) {
+        JSONArray a = new JSONArray();
+        for (String s : list) if (s != null && !s.isEmpty()) a.put(s);
+        plain.edit().putString("favourites", a.toString()).apply();
+    }
+
+    public void moveFavourite(int from, int to) {
+        List<String> list = favourites();
+        if (from < 0 || to < 0 || from >= list.size() || to >= list.size()) return;
+        String item = list.remove(from);
+        list.add(to, item);
+        saveFavourites(list);
+    }
+
+    public void clearFavourites() {
+        plain.edit().remove("favourites").apply();
+    }
+
+    public List<String> recents() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(plain.getString("recents", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String s = a.optString(i, "");
+                if (!s.isEmpty()) out.add(s);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public void addRecent(String id) {
+        if (id == null) return;
+        List<String> list = recents();
+        list.remove(id);
+        list.add(0, id);
+        while (list.size() > 30) list.remove(list.size() - 1);
+        JSONArray a = new JSONArray();
+        for (String s : list) a.put(s);
+        plain.edit().putString("recents", a.toString()).apply();
+    }
+
+    public void clearRecents() {
+        plain.edit().remove("recents").apply();
+    }
+
+    public String browseCategory() {
+        return plain.getString("browseCategory", "*");
+    }
+
+    public void setBrowseCategory(String category) {
+        plain.edit().putString("browseCategory", category == null ? "*" : category).apply();
+    }
+
+    public String startup() {
+        return plain.getString("startup", "home");
+    }
+
+    public void setStartup(String startup) {
+        plain.edit().putString("startup", startup == null ? "home" : startup).apply();
+    }
+
+    public boolean disclaimerAccepted() {
+        return plain.getBoolean("disclaimerAccepted", false);
+    }
+
+    public void acceptDisclaimer() {
+        plain.edit().putBoolean("disclaimerAccepted", true).apply();
+    }
+
+    public String theme() {
+        return plain.getString("theme", "dark");
+    }
+
+    public boolean isLight() {
+        return "light".equals(theme());
+    }
+
+    public void setTheme(String theme) {
+        plain.edit().putString("theme", "light".equals(theme) ? "light" : "dark").apply();
+    }
+
+    public String fontFamily() {
+        return plain.getString("fontFamily", "sf-pro");
+    }
+
+    public void setFontFamily(String family) {
+        plain.edit().putString("fontFamily", family == null ? "sf-pro" : family).apply();
+    }
+
+    public String fontStyle() {
+        return plain.getString("fontStyle", "normal");
+    }
+
+    public void setFontStyle(String style) {
+        plain.edit().putString("fontStyle", style == null ? "normal" : style).apply();
+    }
+
+    public int fontSize() {
+        int s = plain.getInt("fontSize", 100);
+        return s < 85 || s > 115 ? 100 : s;
+    }
+
+    public void setFontSize(int size) {
+        if (size < 85) size = 85;
+        if (size > 115) size = 115;
+        plain.edit().putInt("fontSize", size).apply();
+    }
+
+    /** Liquid Glass is an independent material effect on top of Light/Dark. */
+    public boolean glass() {
+        return plain.getBoolean("liquidGlass", false);
+    }
+
+    public void setGlass(boolean enabled) {
+        plain.edit().putBoolean("liquidGlass", enabled).apply();
+    }
+
+    /** Backdrop blur only; default 50%. */
+    public int glassBlur() {
+        int value = plain.getInt("glassBlur", 50);
+        return value < 0 || value > 100 ? 50 : value;
+    }
+
+    public void setGlassBlur(int percent) {
+        if (percent < 0) percent = 0;
+        if (percent > 100) percent = 100;
+        plain.edit().putInt("glassBlur", percent).apply();
+    }
+
+    /** Glass body strength (tint, opacity, edge definition); default 60%. */
+    public int glassIntensity() {
+        int value = plain.getInt("glassIntensity", 60);
+        return value < 0 || value > 100 ? 60 : value;
+    }
+
+    public void setGlassIntensity(int percent) {
+        if (percent < 0) percent = 0;
+        if (percent > 100) percent = 100;
+        plain.edit().putInt("glassIntensity", percent).apply();
+    }
+
+    /** Liquid finish (sheen, specular highlights, colour richness); default 60%. */
+    public int glassLiquid() {
+        int value = plain.getInt("glassLiquid", 60);
+        return value < 0 || value > 100 ? 60 : value;
+    }
+
+    public void setGlassLiquid(int percent) {
+        if (percent < 0) percent = 0;
+        if (percent > 100) percent = 100;
+        plain.edit().putInt("glassLiquid", percent).apply();
+    }
+
+    public void resetAppearance() {
+        plain.edit().putString("theme", "dark").putString("fontFamily", "sf-pro")
+                .putString("fontStyle", "normal").putInt("fontSize", 100)
+                .putBoolean("liquidGlass", false).putInt("glassBlur", 50)
+                .putInt("glassIntensity", 60).putInt("glassLiquid", 60).apply();
+    }
+
+    // ---- Player audio (mute / volume bar / keyboard shortcuts) ----
+
+    public int playerVolume() {
+        int value = plain.getInt("playerVolume", 100);
+        return value < 0 || value > 100 ? 100 : value;
+    }
+
+    public boolean playerMuted() {
+        return plain.getBoolean("playerMuted", false);
+    }
+
+    public int playerLastVolume() {
+        int value = plain.getInt("playerLastVolume", 100);
+        return value <= 0 || value > 100 ? 100 : value;
+    }
+
+    public void setPlayerAudio(int volume, boolean muted, int lastVolume) {
+        if (volume < 0) volume = 0;
+        if (volume > 100) volume = 100;
+        if (lastVolume <= 0) lastVolume = 1;
+        if (lastVolume > 100) lastVolume = 100;
+        plain.edit().putInt("playerVolume", volume)
+                .putBoolean("playerMuted", muted)
+                .putInt("playerLastVolume", lastVolume).apply();
+    }
+
+    public long lastRefresh() {
+        return plain.getLong("lastRefresh", 0L);
+    }
+
+    public void setLastRefresh(long at) {
+        plain.edit().putLong("lastRefresh", at).apply();
+    }
+
+    // ---- In-app auto-update state (native APK updater) ----
+
+    /** Manifest URL: a test/runtime override in prefs, else the compiled GitHub release manifest. */
+    public String updateManifestUrl() {
+        String override = plain.getString("updateManifestUrl", "");
+        if (override != null && !override.trim().isEmpty()) return override.trim();
+        return com.luciferopensource.iptv.BuildConfig.UPDATE_MANIFEST_URL;
+    }
+
+    public void setUpdateManifestUrl(String url) {
+        if (url == null || url.trim().isEmpty()) plain.edit().remove("updateManifestUrl").apply();
+        else plain.edit().putString("updateManifestUrl", url.trim()).apply();
+    }
+
+    public long updateLastCheck() {
+        return plain.getLong("updateLastCheck", 0L);
+    }
+
+    public void setUpdateLastCheck(long at) {
+        plain.edit().putLong("updateLastCheck", at).apply();
+    }
+
+    public String pendingUpdateApk() {
+        return plain.getString("pendingUpdateApk", "");
+    }
+
+    public void setPendingUpdateApk(String path) {
+        if (path == null || path.isEmpty()) plain.edit().remove("pendingUpdateApk").apply();
+        else plain.edit().putString("pendingUpdateApk", path).apply();
+    }
+}

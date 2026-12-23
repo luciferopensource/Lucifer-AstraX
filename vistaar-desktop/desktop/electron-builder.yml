@@ -1,0 +1,44 @@
+appId: com.vistaar.desktop
+productName: Lucifer AstraX
+copyright: Copyright Lucifer AstraX contributors
+
+directories:
+  output: dist
+  buildResources: assets
+
+files:
+  - main.cjs
+  - preload.cjs
+  - sources.cjs
+  - updater.cjs
+  - remote-server.cjs
+  - web/**/*
+  - package.json
+  - "!**/*.map"
+
+extraResources:
+  - from: ../LICENSE
+    to: LICENSE.txt
+
+asar: true
+compression: normal
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: assets/icon.png
+  artifactName: Lucifer-AstraX-Desktop-x64.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Lucifer AstraX
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  uninstallDisplayName: Lucifer AstraX

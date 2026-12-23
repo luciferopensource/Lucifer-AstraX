@@ -1,0 +1,246 @@
+'use strict'
+
+/*
+ * Desktop auto-updater for Lucifer AstraX.
+ *
+ * - Fetches the shared Lucifer AstraX update manifest (same latest.json used by the
+ *   Android APK and TV apps).
+ * - Compares the manifest's platforms.windows.version with app.getVersion().
+ * - Sends the update offer to the renderer overlay, which shows the in-app
+ *   Later / Update popup.
+ * - Download + SHA-256 verification in the main process; then a detached
+ *   helper runs the NSIS installer silently (/S) and relaunches the app.
+ */
+const { app } = require('electron')
+const fs = require('node:fs')
+const path = require('node:path')
+const crypto = require('node:crypto')
+const { spawn } = require('node:child_process')
+
+const DEFAULT_MANIFEST = 'https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/latest.json'
+const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000
+const MAX_BYTES = 350 * 1024 * 1024
+
+let getWin = () => null
+let checking = false
+let downloading = false
+let pendingInfo = null
+let state = {}
+let autoScheduled = false
+
+function stateFile() { return path.join(app.getPath('userData'), 'update-state.json') }
+function loadState() {
+  try { state = JSON.parse(fs.readFileSync(stateFile(), 'utf8')) || {} } catch { state = {} }
+}
+function saveState() {
+  try { fs.writeFileSync(stateFile(), JSON.stringify(state)) } catch { /* private profile */ }
+}
+function testOverride() { return !!process.env.LUCIFER_UPDATE_URL }
+
+function manifestUrl() {
+  const env = process.env.LUCIFER_UPDATE_URL
+  if (env && /^https?:\/\//i.test(env.trim())) return env.trim()
+  const stored = state.manifestUrl
+  if (typeof stored === 'string' && /^https?:\/\//i.test(stored.trim())) return stored.trim()
+  return DEFAULT_MANIFEST
+}
+
+function send(channel, payload) {
+  try {
+    const win = getWin()
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+  } catch { /* window closed */ }
+}
+
+function parts(v) {
+  return String(v || '').trim().replace(/^[vV]/, '').split('.').map((x) => {
+    const m = /^(\d+)/.exec(x)
+    return m ? Number(m[1]) : 0
+  })
+}
+function newer(remote, local) {
+  const a = parts(remote), b = parts(local)
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] || 0, y = b[i] || 0
+    if (x !== y) return x > y
+  }
+  return false
+}
+
+function publicInfo(info) {
+  return {
+    version: String(info.version || ''),
+    notes: String(info.notes || ''),
+    size: Number(info.size) || 0,
+    sha256: String(info.sha256 || ''),
+    file: String(info.file || ''),
+    current: app.getVersion(),
+  }
+}
+
+function init(options = {}) {
+  getWin = typeof options.getWindow === 'function' ? options.getWindow : () => null
+  loadState()
+}
+
+function scheduleAutoCheck() {
+  if (autoScheduled) return
+  autoScheduled = true
+  const delay = Number(process.env.LUCIFER_UPDATE_CHECK_DELAY_MS)
+  const wait = Number.isFinite(delay) && delay >= 0 ? delay : 6000
+  const timer = setTimeout(() => {
+    const last = Number(state.lastCheck) || 0
+    if (last && Date.now() - last < CHECK_INTERVAL_MS) return
+    check({ manual: false }).catch(() => {})
+  }, wait)
+  if (timer.unref) timer.unref()
+  const poll = setInterval(() => {
+    if (pendingInfo) return
+    check({ manual: false }).catch(() => {})
+  }, 6 * 60 * 60 * 1000)
+  if (poll.unref) poll.unref()
+}
+
+async function check({ manual = false } = {}) {
+  if (checking) return { status: 'checking' }
+  const last = Number(state.lastCheck) || 0
+  if (!manual && last && Date.now() - last < CHECK_INTERVAL_MS) {
+    return { status: 'throttled' }
+  }
+  checking = true
+  try {
+    const res = await fetch(manifestUrl(), {
+      cache: 'no-store',
+      headers: { 'User-Agent': 'LuciferUpdater/' + app.getVersion(), Accept: 'application/json' },
+      signal: AbortSignal.timeout(20000),
+    })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    const manifest = await res.json()
+    state.lastCheck = Date.now()
+    saveState()
+    const info = manifest && manifest.platforms && manifest.platforms.windows
+    if (info && info.url && info.version && newer(info.version, app.getVersion())) {
+      pendingInfo = info
+      const offer = publicInfo(info)
+      send('vistaar:update-available', offer)
+      return { status: 'available', version: String(info.version), current: app.getVersion() }
+    }
+    return { status: 'current', version: app.getVersion() }
+  } catch (e) {
+    return { status: 'error', message: String((e && e.message) || e) }
+  } finally {
+    checking = false
+  }
+}
+
+function dismiss() {
+  pendingInfo = null
+}
+
+function cleanTemp(file) {
+  try { if (file && fs.existsSync(file)) fs.unlinkSync(file) } catch { /* ignore */ }
+}
+
+async function downloadAndInstall(info) {
+  const url = String(info.url || '')
+  if (!/^https?:\/\//i.test(url)) throw new Error('Update URL is not valid')
+  const sha = String(info.sha256 || '').toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error('Update manifest has no SHA-256')
+  const out = path.join(app.getPath('temp'), `lucifer-desktop-update-${Date.now()}.exe`)
+  send('vistaar:update-progress', { phase: 'downloading', percent: 0, received: 0, total: Number(info.size) || 0 })
+  const res = await fetch(url, {
+    redirect: 'follow',
+    headers: { 'User-Agent': 'LuciferUpdater/' + app.getVersion() },
+    signal: AbortSignal.timeout(10 * 60 * 1000),
+  })
+  if (!res.ok || !res.body) throw new Error('Download failed (HTTP ' + res.status + ')')
+  const declared = Number(res.headers.get('content-length')) || Number(info.size) || 0
+  if (declared > MAX_BYTES) throw new Error('Update file is too large')
+  const hash = crypto.createHash('sha256')
+  let received = 0, lastSent = 0, lastPct = -1
+  const fh = await fs.promises.open(out, 'w')
+  try {
+    const reader = res.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || !value.byteLength) continue
+      received += value.byteLength
+      if (received > MAX_BYTES) throw new Error('Update file is too large')
+      hash.update(value)
+      await fh.write(value)
+      const total = declared || Number(info.size) || 0
+      const percent = total > 0 ? Math.min(100, Math.floor(received * 100 / total)) : 0
+      const now = Date.now()
+      if (percent !== lastPct && (percent === 100 || now - lastSent >= 90)) {
+        lastPct = percent; lastSent = now
+        send('vistaar:update-progress', { phase: 'downloading', percent, received, total })
+      }
+    }
+  } finally {
+    await fh.close().catch(() => {})
+  }
+  if (Number(info.size) > 0 && received !== Number(info.size)) {
+    cleanTemp(out)
+    throw new Error('Update size mismatch')
+  }
+  send('vistaar:update-progress', { phase: 'verifying', percent: 100, received, total: received })
+  const got = hash.digest('hex')
+  if (got !== sha) {
+    cleanTemp(out)
+    throw new Error('Update verification failed (SHA-256 mismatch)')
+  }
+  try {
+    const st = fs.statSync(out)
+    if (!st.isFile() || st.size !== received) throw new Error('bad file')
+  } catch (e) {
+    cleanTemp(out)
+    throw new Error('Update file could not be verified')
+  }
+  send('vistaar:update-progress', { phase: 'installing', percent: 100 })
+  launchSilentInstaller(out)
+}
+
+function launchSilentInstaller(installer) {
+  const exe = app.getPath('exe')
+  const scriptPath = path.join(app.getPath('temp'), `lucifer-update-${Date.now()}.cmd`)
+  const q = (s) => '"' + String(s).replace(/"/g, '""') + '"'
+  const lines = [
+    '@echo off',
+    'ping 127.0.0.1 -n 3 >nul',
+    `start "" /wait ${q(installer)} /S`,
+    `start "" ${q(exe)}`,
+    '',
+  ]
+  fs.writeFileSync(scriptPath, lines.join('\r\n'), 'utf8')
+  try {
+    const child = spawn('cmd.exe', ['/d', '/s', '/c', scriptPath], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    })
+    child.unref()
+  } catch (e) {
+    send('vistaar:update-error', { message: 'Could not start the installer' })
+    return
+  }
+  setTimeout(() => {
+    try { app.quit() } catch { app.exit(0) }
+  }, 700)
+}
+
+function startDownload() {
+  if (downloading) return { ok: false, error: 'Download already in progress' }
+  if (!pendingInfo) return { ok: false, error: 'No update is pending' }
+  const info = pendingInfo
+  downloading = true
+  downloadAndInstall(info).catch((e) => {
+    downloading = false
+    send('vistaar:update-error', { message: String((e && e.message) || e) })
+  }).then(() => {
+    downloading = false
+  })
+  return { ok: true }
+}
+
+module.exports = { init, scheduleAutoCheck, check, dismiss, startDownload, publicInfo }

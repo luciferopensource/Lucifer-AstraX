@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Lucifer.Dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/lucifer_accent</item>
+        <item name="colorOnPrimary">@color/lucifer_white</item>
+        <item name="colorSecondary">@color/lucifer_accent2</item>
+        <item name="colorOnSecondary">@color/lucifer_black</item>
+        <item name="android:colorBackground">@color/lucifer_bg</item>
+        <item name="android:windowBackground">@color/lucifer_bg</item>
+        <item name="android:statusBarColor">@color/lucifer_bg</item>
+        <item name="android:navigationBarColor">@color/lucifer_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">@color/lucifer_text</item>
+        <item name="android:textColorSecondary">@color/lucifer_text2</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+
+    <style name="Theme.Lucifer.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/lucifer_accent</item>
+        <item name="colorOnPrimary">@color/lucifer_white</item>
+        <item name="colorSecondary">@color/lucifer_accent</item>
+        <item name="colorOnSecondary">@color/lucifer_white</item>
+        <item name="android:colorBackground">@color/lucifer_light_bg</item>
+        <item name="android:windowBackground">@color/lucifer_light_bg</item>
+        <item name="android:statusBarColor">@color/lucifer_light_bg</item>
+        <item name="android:navigationBarColor">@color/lucifer_light_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:textColorPrimary">@color/lucifer_light_text</item>
+        <item name="android:textColorSecondary">@color/lucifer_light_text2</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+
+    <style name="Theme.Lucifer.Splash" parent="Theme.Lucifer.Dark">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@drawable/splash_bg</item>
+        <item name="android:statusBarColor">@color/lucifer_bg</item>
+        <item name="android:navigationBarColor">@color/lucifer_bg</item>
+    </style>
+
+    <style name="Theme.Lucifer.Player" parent="Theme.Lucifer.Dark">
+        <item name="android:windowBackground">@color/lucifer_black</item>
+        <item name="android:statusBarColor">@color/lucifer_black</item>
+        <item name="android:navigationBarColor">@color/lucifer_black</item>
+    </style>
+</resources>

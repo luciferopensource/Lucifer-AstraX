@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.gradle/
+local.properties
+*.log
+vistaar-desktop/desktop/web/
+vistaar-desktop/desktop/web-official/
+updates/build/
+updates/dist/
+updates/webos-stage/
+vistaar-desktop/app/build/
+LUCIFER-OPEN-SOURCE-IPTV/android/app/build/
+.DS_Store
+Thumbs.db

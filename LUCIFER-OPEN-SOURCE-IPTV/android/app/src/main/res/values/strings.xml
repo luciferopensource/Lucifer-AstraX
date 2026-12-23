@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lucifer AstraX</string>
+    <string name="home">Home</string>
+    <string name="browse">Browse</string>
+    <string name="favourites">Favourites</string>
+    <string name="settings">Settings</string>
+    <string name="search">Search channels</string>
+    <string name="live">LIVE</string>
+    <string name="retry">Retry</string>
+    <string name="watch">Watch</string>
+    <string name="add_favourite">Add to Favourites</string>
+    <string name="remove_favourite">Remove from Favourites</string>
+    <string name="loading">Loading channels…</string>
+    <string name="all_sources">All Sources</string>
+    <string name="all_languages">All Languages</string>
+    <string name="view_all">View All</string>
+    <string name="recently_watched">Recently watched</string>
+    <string name="your_favourites">Your favourites</string>
+</resources>

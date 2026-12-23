@@ -1,0 +1,214 @@
+package com.luciferopensource.iptv;
+
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.core.widget.NestedScrollView;
+
+import java.util.List;
+
+import com.luciferopensource.iptv.data.CatalogRepository;
+import com.luciferopensource.iptv.data.Sources;
+import com.luciferopensource.iptv.remote.RemoteActivity;
+import com.luciferopensource.iptv.remote.RemoteDevice;
+import com.luciferopensource.iptv.remote.RemoteStore;
+import com.luciferopensource.iptv.ui.Dialogs;
+import com.luciferopensource.iptv.ui.Ui;
+import com.luciferopensource.iptv.update.AppUpdater;
+
+public class SettingsActivity extends BaseActivity {
+    private LinearLayout content;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(ui.bg);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 8));
+        TextView title = Ui.text(this, "Settings", 26, ui.text);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        TextView sub = Ui.text(this, "StreamBox, browsing and appearance", 12, ui.muted);
+        header.addView(title);
+        header.addView(sub);
+        root.addView(header);
+
+        NestedScrollView scroll = new NestedScrollView(this);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), Ui.dp(this, 84));
+        scroll.addView(content, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        addBottom(root, SettingsActivity.class);
+        setContentView(root);
+        Ui.applySystemBars(this);
+        rebuild();
+    }
+
+    private void rebuild() {
+        if (content == null) return;
+        content.removeAllViews();
+        int ok = 0;
+        for (CatalogRepository.SourceState s : repo().sources()) if (s.ok()) ok++;
+        addSection("Library");
+        addRow(R.drawable.ic_source, "StreamBox sources",
+                "Choose active sources · add, edit links or remove",
+                Ui.sourceLabel(this), v -> Dialogs.sourceManager(this, prefs, repo(), this::rebuild));
+        addRow(R.drawable.ic_source, "Free TV playlist link",
+                "Paste a StreamBox link and save it as the Main source",
+                mainSourceLabel(), v -> Dialogs.freeTvLinkDialog(this, prefs, repo(), this::rebuild));
+        addRow(R.drawable.ic_source, "Phone remote & sync",
+                "Scan TV QR, control TV, send StreamBox links and sync data",
+                remoteLabel(), v -> Ui.start(this, RemoteActivity.class));
+        addRow(R.drawable.ic_search, "TV Guide & Reminders",
+                "EPG timeline grid, programme search, reminders and catch-up",
+                guideLabel(), v -> Ui.start(this, EpgActivity.class));
+        addRow(R.drawable.ic_refresh, "Source status", "See per-source counts and failures",
+                ok + " / " + Sources.ALL.size() + " available", v -> Dialogs.status(this, repo()));
+        addRow(R.drawable.ic_language, "Languages", "Multi-select channel languages",
+                Ui.languageLabel(this), v -> Dialogs.languagePicker(this, prefs, repo(), this::rebuild));
+        addRow(R.drawable.ic_appearance, "Appearance", "Fonts, theme and liquid glass",
+                prefs.glass() ? "Glass " + prefs.glassIntensity() + "/" + prefs.glassLiquid()
+                        + "/" + prefs.glassBlur() : "",
+                v -> Ui.start(this, AppearanceActivity.class));
+        addRow(R.drawable.ic_refresh, "Refresh StreamBox", "Fetch fresh links without losing working sources",
+                repo().isLoading() ? "Refreshing…" : "All sources", v -> doRefresh());
+
+        addSection("General");
+        addRow(R.drawable.ic_home, "Startup screen", "Choose where the app opens",
+                startupLabel(), v -> startupPicker());
+        addRow(R.drawable.ic_clear, "Clear favourites", "Remove every saved channel",
+                prefs.favourites().size() + " saved", v -> Dialogs.confirm(this, "Clear favourites",
+                        "Remove every saved channel?", "Clear", () -> {
+                            prefs.clearFavourites();
+                            rebuild();
+                        }));
+        addRow(R.drawable.ic_clear, "Clear recently watched", "Reset the recently watched row",
+                prefs.recents().size() + " recent", v -> Dialogs.confirm(this, "Clear recently watched",
+                        "Reset the recently watched list?", "Clear", () -> {
+                            prefs.clearRecents();
+                            rebuild();
+                        }));
+        addRow(R.drawable.ic_refresh, "Reset filters", "Return source, language and category to defaults",
+                "", v -> {
+                    prefs.setActiveSource("all");
+                    prefs.setLanguages(new java.util.ArrayList<>());
+                    prefs.setBrowseCategory("*");
+                    rebuild();
+                    Ui.toast(this, "Filters reset");
+                });
+        addRow(R.drawable.ic_refresh, "Check for updates", "Look for a newer Lucifer AstraX release (auto-check runs on launch)",
+                "v" + BuildConfig.VERSION_NAME, v -> AppUpdater.checkNow(this, prefs));
+
+        addSection("About");
+        addRow(R.drawable.ic_info, "About Lucifer AstraX", "Open-source IPTV client · version " + BuildConfig.VERSION_NAME,
+                "", v -> Dialogs.about(this, prefs, repo()));
+        addRow(R.drawable.ic_info, "Account", "Jio account sign-in is not used by this StreamBox build",
+                "Not required", v -> Ui.toast(this, "StreamBox sources are configured automatically"));
+        Ui.applyTypography(content);
+    }
+
+    private void doRefresh() {
+        Ui.toast(this, "Refreshing StreamBox sources…");
+        repo().refreshAll((ok, message) -> {
+            rebuild();
+            Ui.toast(this, ok ? "Sources refreshed" : message);
+        });
+    }
+
+    private String mainSourceLabel() {
+        for (com.luciferopensource.iptv.data.SourceConfig s : prefs.sources()) {
+            if (s.id.equals(Sources.MAIN_ID)) return s.name;
+        }
+        return "Paste link";
+    }
+
+    private String remoteLabel() {
+        List<RemoteDevice> devices = new RemoteStore(this).devices();
+        if (devices.isEmpty()) return "Pair";
+        RemoteDevice active = new RemoteStore(this).active();
+        if (active != null) return active.tvName;
+        return devices.size() + " saved";
+    }
+
+    private String guideLabel() {
+        int n = com.luciferopensource.iptv.data.RemindersStore.upcoming(this).size();
+        return n > 0 ? n + " reminder" + (n == 1 ? "" : "s") : "Open";
+    }
+
+    private String startupLabel() {
+        String s = prefs.startup();
+        if ("browse".equals(s)) return "Browse";
+        if ("favourites".equals(s)) return "Favourites";
+        return "Home";
+    }
+
+    private void startupPicker() {
+        String[] items = {"Home", "Browse", "Favourites"};
+        int selected = "browse".equals(prefs.startup()) ? 1 : "favourites".equals(prefs.startup()) ? 2 : 0;
+        Dialogs.options(this, "Startup screen", items, selected, index -> {
+            prefs.setStartup(index == 1 ? "browse" : index == 2 ? "favourites" : "home");
+            rebuild();
+        });
+    }
+
+    private void addSection(String label) {
+        TextView t = Ui.text(this, label.toUpperCase(), 10, ui.muted);
+        t.setLetterSpacing(0.1f);
+        t.setPadding(Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 6));
+        content.addView(t);
+    }
+
+    private void addRow(int iconRes, String label, String desc, String value, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        row.setBackground(Ui.surface(this, Ui.dp(this, 14)));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, Ui.dp(this, 6));
+        row.setLayoutParams(lp);
+
+        ImageView icon = Ui.icon(this, iconRes, ui.accent, 22);
+        icon.setBackground(null);
+        row.addView(icon);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(Ui.dp(this, 12), 0, 0, 0);
+        TextView t = Ui.text(this, label, 15, ui.text);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        TextView d = Ui.text(this, desc, 12, ui.muted);
+        texts.addView(t);
+        texts.addView(d);
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (value != null && !value.isEmpty()) {
+            TextView v = Ui.text(this, value, 12, ui.text2);
+            v.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 4), 0);
+            row.addView(v);
+        }
+        ImageView chev = Ui.icon(this, R.drawable.ic_chevron, ui.muted, 18);
+        chev.setBackground(null);
+        row.addView(chev);
+        content.addView(row);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        rebuild();
+    }
+}
