@@ -88,6 +88,30 @@
 | LG webOS IPK | 0.8.0 | 579,414 | `2d43daf89957ad9c94e484c6d429c617c9ed0725432979c6d3c2b447bc2d03ed` |
 | Samsung Tizen WGT (unsigned) | 0.8.0 | 760,866 | `e60c9b95f9c518a9f19b959e168a5d73ff6cbb9d7d01a4501b05bd0e467f938e` |
 
+## Repository migration & release
+
+- Source pushed to **GitHub** `luciferopensource/Lucifer-AstraX` (`main`, commit
+  `Lucifer AstraX 1.0.0: premium rebrand, new astral logo, multi-platform source`:
+  full phone/TV/desktop source, brand assets, overlays, build/publish scripts,
+  manifests, reports and screenshots).
+- Source pushed to **GitLab** `luciferopensource/Lucifer-AstraX` (`main`,
+  same tree).
+- Release published on GitHub:
+  `https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261223-232720`
+  with `Lucifer-AstraX-Phone.apk`, `Lucifer-AstraX-Desktop-x64.exe`,
+  `Lucifer-AstraX-AndroidTV.apk`, `Lucifer-AstraX-webOS-0.8.0.ipk`,
+  `Lucifer-AstraX-Tizen-0.8.0.wgt` and `latest.json`.
+- Manifest mirrored to `updates/latest.json` on the new repo (commit `e3af011`);
+  raw mirror and latest-release manifest both verified HTTP 200 (5512 chars).
+- Old repo `luciferopensource/Lucifer-Open-Source`: deletion attempted through
+  GitHub API after new repo/release verification, but rejected with HTTP 403
+  `Must have admin rights to Repository` because the available OAuth token has
+  scopes `gist, repo, workflow` (no `delete_repo`). Old repo is still live and
+  must be deleted manually from its Settings -> Danger Zone, or with a token
+  that has `delete_repo` scope.
+- Telegram delivery: rebrand note + phone/AndroidTV APK + webOS IPK + Tizen
+  WGT + logo banner + 4 platform screenshots, message IDs 1462–1471.
+
 ## Caveats
 - Package IDs/application IDs and signing keys remain unchanged for in-place
   updates and data preservation.
