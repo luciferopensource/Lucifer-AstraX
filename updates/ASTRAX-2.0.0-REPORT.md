@@ -147,6 +147,21 @@
 | LG webOS IPK | 0.12.0 | 658,582 | `2712813de88e4f0813f18dec993d13d2e4f6ba375382193f65cc9087a83c6b80` |
 | Samsung Tizen WGT (unsigned) | 0.12.0 | 855,693 | `be2c303ab673c77558bf844ddab0846557b8940047178efb79b5cb286dd16310` |
 
+## Release & repository
+- Source pushed to GitHub and GitLab `luciferopensource/Lucifer-AstraX` (`main`, `092769f`):
+  TV/Desktop overlay family+i18n+tvpro sections, Android TV native voice/Watch Next/zapping/decoder
+  code, Windows main/preload mini window/PiP/multi-window/tray recording, phone profiles/parental/
+  i18n activities, translated README/screenshots/release report/manifest.
+- GitHub release:
+  `https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-040412`
+  (all 5 artifacts + latest.json uploaded, previous 1.3.0 release pruned).
+- Manifest mirrors verified HTTP 200:
+  `https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/latest.json`
+  and `https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/latest.json`
+  (7,918 bytes; android 2.0.0 / windows 2.0.0 / androidtv 0.12.0 / webos 0.12.0 / tizen 0.12.0).
+- Telegram delivery: release note + phone/AndroidTV APKs + webOS IPK + Tizen WGT + 4 screenshots,
+  message IDs 1511–1519 (Windows EXE over bot limit; release link supplied).
+
 ## Notes
 - Android TV Watch Next requires Android 8.0+ (API 26); `PlayerActivity` quick zapping uses the
   channel payload list (max 500 channels around the current channel for very large catalogues).
