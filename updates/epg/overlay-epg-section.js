@@ -395,7 +395,7 @@ function epgResolveCatchup(channel, program) {
 }
 function epgPlayCatchup(channel, program) {
   if (!channel || !program) return
-  epgNotify('Checking catch-up for ' + program.title + 'â€¦')
+  epgNotify('Checking catch-up for ' + program.title + '\u2026')
   epgResolveCatchup(channel, program).then((url) => {
     if (!url) {
       if (program.catchup && !epgJioTokensPresent()) epgNotify('Catch-up is available on this channel, but it needs Jio sign-in for this programme.')
@@ -406,7 +406,7 @@ function epgPlayCatchup(channel, program) {
       const cid = '__catchup_' + Date.now()
       const obj = {
         id: cid,
-        name: (channel.name || 'Catch-up') + ' Â· ' + (program.title || 'Replay'),
+        name: (channel.name || 'Catch-up') + ' \u00b7 ' + (program.title || 'Replay'),
         logo: channel.logo || '',
         lang: channel.lang || 0,
         hd: !!channel.hd,
@@ -552,7 +552,7 @@ function epgOpenProgramDialog(channel, program) {
   const wrap = document.createElement('div')
   const h = document.createElement('h3'); h.textContent = program.title || 'Programme'
   const lead = document.createElement('div'); lead.className = 'vs-epg-lead'
-  lead.textContent = (channel.name || 'Channel') + ' Â· ' + epgFmtTime(program.start) + ' â€“ ' + epgFmtTime(program.end) + (program.start <= Date.now() && program.end > Date.now() ? ' Â· LIVE NOW' : '')
+  lead.textContent = (channel.name || 'Channel') + ' \u00b7 ' + epgFmtTime(program.start) + ' \u2013 ' + epgFmtTime(program.end) + (program.start <= Date.now() && program.end > Date.now() ? ' \u00b7 LIVE NOW' : '')
   const desc = document.createElement('div'); desc.className = 'vs-epg-desc'; desc.textContent = program.desc || 'No description available.'
   const actions = document.createElement('div'); actions.className = 'bs vs-epg-actions-row'
   wrap.appendChild(h); wrap.appendChild(lead); wrap.appendChild(desc); wrap.appendChild(actions)
@@ -614,7 +614,7 @@ function epgOpenSearchModal() {
   qbox.setAttribute('tabindex', '-1')
   const qtext = document.createElement('span')
   const caret = document.createElement('span'); caret.className = 'caret'
-  const ph = document.createElement('span'); ph.className = 'ph'; ph.textContent = 'Type a programme nameâ€¦'
+  const ph = document.createElement('span'); ph.className = 'ph'; ph.textContent = 'Type a programme name\u2026'
   let nativeInput = null
   if (!isTV) {
     nativeInput = document.createElement('input')
@@ -704,7 +704,7 @@ function epgOpenSearchModal() {
     results.innerHTML = ''
     if (!list.length) {
       const e = document.createElement('div'); e.className = 'vs-epg-empty'
-      e.textContent = done ? 'No matching programmes found.' : 'Searchingâ€¦'
+      e.textContent = done ? 'No matching programmes found.' : 'Searching\u2026'
       results.appendChild(e)
       return
     }
@@ -715,9 +715,9 @@ function epgOpenSearchModal() {
       row.setAttribute('data-f', ''); row.setAttribute('tabindex', '-1')
       const main = document.createElement('div'); main.className = 'r-main'
       const t = document.createElement('div'); t.className = 'r-title'; t.textContent = hit.program.title || 'Programme'
-      const s = document.createElement('div'); s.className = 'r-sub'; s.textContent = (hit.channel.name || 'Channel') + (hit.program.desc ? ' Â· ' + String(hit.program.desc).slice(0, 110) : '')
+      const s = document.createElement('div'); s.className = 'r-sub'; s.textContent = (hit.channel.name || 'Channel') + (hit.program.desc ? ' \u00b7 ' + String(hit.program.desc).slice(0, 110) : '')
       main.appendChild(t); main.appendChild(s)
-      const tm = document.createElement('div'); tm.className = 'r-time'; tm.textContent = epgFmtTime(hit.program.start) + ' â€“ ' + epgFmtTime(hit.program.end)
+      const tm = document.createElement('div'); tm.className = 'r-time'; tm.textContent = epgFmtTime(hit.program.start) + ' \u2013 ' + epgFmtTime(hit.program.end)
       row.appendChild(main); row.appendChild(tm)
       row.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); epgOpenProgramDialog(hit.channel, hit.program) })
       results.appendChild(row)
@@ -733,11 +733,11 @@ function epgOpenSearchModal() {
     const now = Date.now()
     foundTotal = hits
     if (done) {
-      progress.textContent = 'Search finished Â· ' + scanned + ' channels checked Â· ' + hits + ' match' + (hits === 1 ? '' : 'es')
+      progress.textContent = 'Search finished \u00b7 ' + scanned + ' channels checked \u00b7 ' + hits + ' match' + (hits === 1 ? '' : 'es')
       renderResults(currentResults, true, scanned, total)
       return
     }
-    progress.textContent = 'Searching ' + scanned + ' / ' + total + ' channels Â· ' + hits + ' match' + (hits === 1 ? '' : 'es') + 'â€¦'
+    progress.textContent = 'Searching ' + scanned + ' / ' + total + ' channels \u00b7 ' + hits + ' match' + (hits === 1 ? '' : 'es') + '\u2026'
     if (now - lastResultDraw > 700) {
       lastResultDraw = now
       renderResults(currentResults, false, scanned, total)
@@ -756,8 +756,8 @@ function epgOpenSearchModal() {
     const ql = q.toLowerCase()
     let idx = 0, active = 0, cancelled = false, done = false
     const hits = []
-    progress.textContent = 'Searching 0 / ' + channels.length + ' channelsâ€¦'
-    results.innerHTML = '<div class="vs-epg-empty">Searchingâ€¦</div>'
+    progress.textContent = 'Searching 0 / ' + channels.length + ' channels\u2026'
+    results.innerHTML = '<div class="vs-epg-empty">Searching\u2026</div>'
     const engine = epgEngine()
     function pump() {
       if (cancelled) return
@@ -861,9 +861,9 @@ function epgOpenRemindersModal() {
     upcoming.forEach((r) => {
       const row = document.createElement('div'); row.className = 'vs-epg-list-row'
       row.setAttribute('data-f', ''); row.setAttribute('tabindex', '-1')
-      const t = document.createElement('div'); t.className = 't'; t.textContent = r.programTitle + ' Â· ' + r.channelName
+      const t = document.createElement('div'); t.className = 't'; t.textContent = r.programTitle + ' \u00b7 ' + r.channelName
       const s = document.createElement('div'); s.className = 's'
-      s.textContent = epgFmtDay(r.startMs) + ' Â· ' + epgFmtTime(r.startMs) + ' â€“ ' + epgFmtTime(r.endMs) + '   (Press OK to remove)'
+      s.textContent = epgFmtDay(r.startMs) + ' \u00b7 ' + epgFmtTime(r.startMs) + ' \u2013 ' + epgFmtTime(r.endMs) + '   (Press OK to remove)'
       row.appendChild(t); row.appendChild(s)
       row.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); epgRemoveReminderById(r.id); render(); epgGuidePanelRefresh() })
       list.appendChild(row)
@@ -908,12 +908,12 @@ function epgFireReminder(rem, targetChannel) {
   bg.className = 'dlg-bg vs-dlg vs-reminder-bg'
   const card = document.createElement('div')
   card.className = 'dlg vs-reminder-card'
-  const kicker = document.createElement('div'); kicker.className = 'vs-rem-kicker'; kicker.textContent = 'LUCIFER ASTRAX REMINDER Â· STARTING NOW'
+  const kicker = document.createElement('div'); kicker.className = 'vs-rem-kicker'; kicker.textContent = 'LUCIFER ASTRAX REMINDER \u00b7 STARTING NOW'
   const h = document.createElement('h3'); h.textContent = rem.programTitle || 'Programme'
   const sub = document.createElement('div'); sub.className = 'vs-rem-sub'
-  sub.textContent = 'On ' + (rem.channelName || 'your channel') + (rem.desc ? ' Â· ' + String(rem.desc).slice(0, 180) : '')
+  sub.textContent = 'On ' + (rem.channelName || 'your channel') + (rem.desc ? ' \u00b7 ' + String(rem.desc).slice(0, 180) : '')
   const tm = document.createElement('div'); tm.className = 'vs-rem-time'
-  tm.textContent = epgFmtTime(rem.startMs) + ' â€“ ' + epgFmtTime(rem.endMs) + (targetChannel ? '' : ' Â· channel is not in the current guide')
+  tm.textContent = epgFmtTime(rem.startMs) + ' \u2013 ' + epgFmtTime(rem.endMs) + (targetChannel ? '' : ' \u00b7 channel is not in the current guide')
   const actions = document.createElement('div'); actions.className = 'bs'
   let closed = false
   const current = epgCurrentPlayerChannel()
@@ -1133,7 +1133,7 @@ function epgRenderPlayerBar(bar) {
   if (cur && now >= cur.end) { nowP = nxt; nextP = null }
   let html = ''
   if (nowP) {
-    html += '<span class="vs-epg-piece"><b>NOW</b>' + epgEscape(nowP.title || '') + '<span class="vs-epg-t">' + epgFmtTime(nowP.start) + ' â€“ ' + epgFmtTime(nowP.end) + '</span></span>'
+    html += '<span class="vs-epg-piece"><b>NOW</b>' + epgEscape(nowP.title || '') + '<span class="vs-epg-t">' + epgFmtTime(nowP.start) + ' \u2013 ' + epgFmtTime(nowP.end) + '</span></span>'
     if (!nextP) {
       const list = epgPlayerCache.list || null
       if (list) {

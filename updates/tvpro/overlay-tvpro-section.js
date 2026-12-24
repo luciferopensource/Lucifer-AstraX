@@ -663,6 +663,7 @@ function tpKeyName(ev) {
   return String(ev.key || '')
 }
 function tpHandleKeydown(ev) {
+  if (window.__luciferQuickGuideActive) return
   if (ev.__vsTpHandled) return
   var key = tpKeyName(ev)
   var code = Number(ev.keyCode || ev.which || 0)

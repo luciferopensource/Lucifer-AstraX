@@ -41,7 +41,14 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — 2.1.8 / TV 0.13.8 / phone 2.1.8
+## Latest update — 2.1.9 / TV 0.13.9 / phone 2.1.9
+
+- **Quick Guide overlay (Windows, Android TV, LG webOS, Samsung Tizen):** Guide buttons/tabs now open a bottom-sheet TV guide over live video — **Languages / Categories / Day** selectors, quick chips (**Clear All, Most Popular, For You**, favourite channels, top languages and categories), a 2-hour timeline with 30-minute ticks and a live NOW marker, channel logo rows (number badge + favourite heart) and rounded programme blocks with the focused block in blue and its time range. D-pad/OK/Back navigation; **Yellow = Set Favourite, Green = For You, Red = jump to Now, Blue = programme Search**. OK on a live programme switches channel; OK on another programme opens Remind me / Catch-up.
+- **Phone TV Guide redesign:** the phone TV Guide now has the same quick-guide controls — Languages / Categories dialogs, quick chips (Clear All, Most Popular, For You, favourite channels, languages, categories), channel logo tiles with favourite hearts, rounded blocks with a blue selected/live block and time range, and a white NOW triangle + line. For You shows favourites + recently watched; Most Popular moves favourites/recents first.
+- **Fixes:** desktop shortcuts no longer intercept arrow keys while the guide is open over the player; the Home recents strip and mini player no longer overlap the overlay; EPG program dialog punctuation fixed.
+- **Includes 2.1.8:** empty HD tab fixed with name-based HD/HD+/FHD/UHD/4K/1080p/720p detection; **2.1.7** StreamBox source recovery, new-link source import, Settings refresh scroll/focus and metadata cache; **2.1.6** changeable Windows download folder, Home freeze/loading and EPIPE guard; **2.1.5** uploaded/seekable StreamBox downloads and HLS sniffing. Package IDs and signing keys unchanged; Samsung Tizen WGT remains unsigned. Language filters depend on feed language tags; Most Popular orders favourites/recents (no view tracking).
+
+## Previous update — 2.1.8 / TV 0.13.8 / phone 2.1.8
 
 - **HD tab fixed:** HD channels now appear even when StreamBox/M3U feeds omit resolution tags — HD is detected from channel names (**HD, HD+, FHD, UHD, 4K, 1080p, 720p**) during feed merge and in HD tab/player filters. A Zee feed that showed 0 HD channels now lists 14 HD channels.
 - **Includes 2.1.7:** restored missing default StreamBox sources, new StreamBox links are added as visible sources, Settings Refresh keeps scroll position/focus, and cached channel metadata cuts idle CPU ~14× with instant Home scroll.
@@ -243,11 +250,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.8 (code 25) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.8 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.8 (code 22) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.13.8 | `Lucifer-AstraX-webOS-0.13.8.ipk` |
-| Samsung Tizen (unsigned) | 0.13.8 | `Lucifer-AstraX-Tizen-0.13.8.wgt` |
+| Android phone | 2.1.9 (code 26) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.9 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.9 (code 23) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.13.9 | `Lucifer-AstraX-webOS-0.13.9.ipk` |
+| Samsung Tizen (unsigned) | 0.13.9 | `Lucifer-AstraX-Tizen-0.13.9.wgt` |
 
 ## Source layout
 
@@ -287,16 +294,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as previous releases)
-node updates\build-androidtv.cjs 0.13.8 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.8.apk
+node updates\build-androidtv.cjs 0.13.9 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.9.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.8
-# -> updates\build\Lucifer-AstraX-webOS-0.13.8.ipk
+node updates\build-tv-ipk.cjs 0.13.9
+# -> updates\build\Lucifer-AstraX-webOS-0.13.9.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.8
-# -> updates\build\Lucifer-AstraX-Tizen-0.13.8.wgt
+node updates\build-tv-wgt.cjs 0.13.9
+# -> updates\build\Lucifer-AstraX-Tizen-0.13.9.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

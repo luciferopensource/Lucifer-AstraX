@@ -16,11 +16,11 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.8 (code 25) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.8 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.8 (code 22) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS TV | 0.13.8 | `Lucifer-AstraX-webOS-0.13.8.ipk` |
-| Samsung Tizen TV (unsigned WGT) | 0.13.8 | `Lucifer-AstraX-Tizen-0.13.8.wgt` |
+| Android phone | 2.1.9 (code 26) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.9 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.9 (code 23) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.13.9 | `Lucifer-AstraX-webOS-0.13.9.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.13.9 | `Lucifer-AstraX-Tizen-0.13.9.wgt` |
 
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
@@ -34,7 +34,14 @@ All builds are published with SHA-256 hashes in
 > certificate profile before installing. Tizen web widgets cannot host the
 > inbound LAN phone-remote server (the app explains this).
 
-## Latest update — 2.1.8 / TV 0.13.8 / phone 2.1.8
+## Latest update — 2.1.9 / TV 0.13.9 / phone 2.1.9
+
+- **Quick Guide overlay (Windows, Android TV, LG webOS, Samsung Tizen):** Guide buttons/tabs now open a bottom-sheet TV guide over live video — **Languages / Categories / Day** selectors, quick chips (**Clear All, Most Popular, For You**, favourite channels, top languages and categories), a 2-hour timeline with 30-minute ticks and a live NOW marker, channel logo rows (number badge + favourite heart) and rounded programme blocks with the focused block in blue and its time range. D-pad/OK/Back navigation; **Yellow = Set Favourite, Green = For You, Red = jump to Now, Blue = programme Search**. OK on a live programme switches channel; OK on another programme opens Remind me / Catch-up.
+- **Phone TV Guide redesign:** the phone TV Guide now has the same quick-guide controls — Languages / Categories dialogs, quick chips (Clear All, Most Popular, For You, favourite channels, languages, categories), channel logo tiles with favourite hearts, rounded blocks with a blue selected/live block and time range, and a white NOW triangle + line. For You shows favourites + recently watched; Most Popular moves favourites/recents first.
+- **Fixes:** desktop shortcuts no longer intercept arrow keys while the guide is open over the player; the Home recents strip and mini player no longer overlap the overlay; EPG program dialog punctuation fixed.
+- **Includes 2.1.8:** empty HD tab fixed with name-based HD/HD+/FHD/UHD/4K/1080p/720p detection; **2.1.7** StreamBox source recovery, new-link source import, Settings refresh scroll/focus and metadata cache; **2.1.6** changeable Windows download folder, Home freeze/loading and EPIPE guard; **2.1.5** uploaded/seekable StreamBox downloads and HLS sniffing. Package IDs and signing keys unchanged; Samsung Tizen WGT remains unsigned. Language filters depend on feed language tags; Most Popular orders favourites/recents (no view tracking).
+
+## Previous update — 2.1.8 / TV 0.13.8 / phone 2.1.8
 
 - **HD tab fixed:** HD channels now appear even when StreamBox/M3U feeds omit resolution tags — HD is detected from channel names (**HD, HD+, FHD, UHD, 4K, 1080p, 720p**) during feed merge and in HD tab/player filters. A Zee feed that showed 0 HD channels now lists 14 HD channels.
 - **Includes 2.1.7:** restored missing default StreamBox sources, new StreamBox links are added as visible sources, Settings Refresh keeps scroll position/focus, and cached channel metadata cuts idle CPU ~14× with instant Home scroll.
@@ -260,19 +267,20 @@ cd lucifer-astrax-phone\android
 gradle :app:assembleRelease
 
 # Android TV (same debug signing key as previous builds)
-node updates\build-androidtv.cjs 0.13.8 --build
+node updates\build-androidtv.cjs 0.13.9 --build
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.8
+node updates\build-tv-ipk.cjs 0.13.9
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.8
+node updates\build-tv-wgt.cjs 0.13.9
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
 node updates\publish-update.cjs --github
 ```
 
 See [`updates/README.md`](updates/README.md),
+[`updates/ASTRAX-2.1.9-REPORT.md`](updates/ASTRAX-2.1.9-REPORT.md),
 [`updates/ASTRAX-2.1.8-REPORT.md`](updates/ASTRAX-2.1.8-REPORT.md),
 [`updates/ASTRAX-2.1.7-REPORT.md`](updates/ASTRAX-2.1.7-REPORT.md),
 [`updates/ASTRAX-2.1.6-REPORT.md`](updates/ASTRAX-2.1.6-REPORT.md),

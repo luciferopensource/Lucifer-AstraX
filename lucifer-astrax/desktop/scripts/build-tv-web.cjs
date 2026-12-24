@@ -427,6 +427,18 @@ app = replaceOnce(app,
   '.filter(nt=>h.list!=="hd"||nt.hd||__vsHdName(nt.name))',
   'HD player list filter')
 
+// Quick Guide overlay support: channel language/category metadata, a muted
+// preview player for non-player backgrounds, and suppress the legacy guide
+// preview while the Quick Guide overlay covers it.
+app = replaceOnce(app,
+  'window.__v={Api:aa,',
+  'window.__v={channelMeta:function(ch){var out={lang:"",cat:""};if(!ch)return out;try{if(ch.url){out.cat=Bt.catName(ch.lang)||"";out.lang=String(ch.lg||"").trim()}else{out.lang=(typeof ch.lang==="number"&&Gs[ch.lang])?Gs[ch.lang]:(typeof Sr==="function"?Sr(ch.lang):"");for(var i=0;i<Tr.length;i++){if(String(Tr[i][0])===String(ch.cat)){out.cat=Tr[i][1];break}}if(!out.cat&&ch.cat)out.cat=String(ch.cat)}if(!out.lang&&ch.lg)out.lang=String(ch.lg)}catch(e){}return out},previewPlayer:function(video){return new ko(video,!0)},Api:aa,',
+  'quick guide channel meta + preview helper')
+app = replaceOnce(app,
+  'function dt(Ee){b!==Ee.id&&(',
+  'function dt(Ee){if(window.__luciferQuickGuideActive)return;b!==Ee.id&&(',
+  'quick guide suppress legacy preview')
+
 if (app === before) { console.error('[tv-web] no changes applied'); process.exit(1) }
 
 fs.mkdirSync(out, { recursive: true })

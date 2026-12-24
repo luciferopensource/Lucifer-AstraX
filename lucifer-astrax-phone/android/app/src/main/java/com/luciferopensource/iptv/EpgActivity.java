@@ -3,15 +3,15 @@ package com.luciferopensource.iptv;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -30,9 +30,13 @@ import com.luciferopensource.iptv.ui.ReminderUi;
 import com.luciferopensource.iptv.ui.Ui;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -41,14 +45,39 @@ import java.util.Set;
  */
 public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
     private static final int[] DAY_OFFSETS = {0, 1, 2, 3};
+    private static final int GUIDE_BLUE = 0xFF3D68EE;
+    private static final String[] LANGUAGE_NAMES = {
+            "Hindi", "English", "Tamil", "Telugu", "Bengali", "Marathi", "Punjabi", "Gujarati",
+            "Kannada", "Malayalam", "Odia", "Urdu", "Bhojpuri", "Assamese", "Nepali", "French"
+    };
+
+    private static final class Chip {
+        final String type, label, value;
+        final boolean active;
+        Chip(String type, String label, String value, boolean active) {
+            this.type = type; this.label = label; this.value = value; this.active = active;
+        }
+    }
 
     private EpgGridView grid;
-    private EditText filterBox;
-    private TextView guideCount, remindersBtn;
+    private TextView guideCount, remindersBtn, langPill, catPill;
+    private LinearLayout chipsRow;
     private final List<TextView> dayChips = new ArrayList<>();
     private final List<Channel> epgChannels = new ArrayList<>();
     private List<EpgGridView.Row> currentRows = new ArrayList<>();
     private int dayOffset = 0;
+
+    private final List<String> langValues = new ArrayList<>();
+    private final List<String> catValues = new ArrayList<>();
+    private final Map<String, Integer> langCounts = new HashMap<>();
+    private final Map<String, Integer> catCounts = new HashMap<>();
+    private final List<Chip> guideChips = new ArrayList<>();
+    private String langFilter = "";
+    private String catFilter = "";
+    private String quickChannelId = "";
+    private boolean popularFilter = false;
+    private boolean forYouFilter = false;
+    private String favSig = "";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable ticker;
@@ -63,6 +92,8 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
 
         // Deduplicate EPG-capable channels by numeric tvg-id / EPG id.
         loadEpgChannelList();
+        buildFacets();
+        favSig = prefs.favourites().toString();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -110,75 +141,79 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         header.addView(search, slp);
         root.addView(header);
 
-        // ---- day chips ----
+        // ---- Languages / Categories selectors ----
+        LinearLayout selectors = new LinearLayout(this);
+        selectors.setOrientation(LinearLayout.HORIZONTAL);
+        selectors.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 6));
+        langPill = guideSelector(v -> showFacetDialog("lang"));
+        catPill = guideSelector(v -> showFacetDialog("cat"));
+        LinearLayout.LayoutParams lpLang = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
+        lpLang.setMargins(0, 0, Ui.dp(this, 8), 0);
+        selectors.addView(langPill, lpLang);
+        selectors.addView(catPill, new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f));
+        root.addView(selectors);
+
+        // ---- quick filter chips ----
+        HorizontalScrollView chipScroll = new HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setClipToPadding(false);
+        chipsRow = new LinearLayout(this);
+        chipsRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipsRow.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), Ui.dp(this, 6));
+        chipScroll.addView(chipsRow);
+        root.addView(chipScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // ---- day chips + Now ----
+        HorizontalScrollView dayScroll = new HorizontalScrollView(this);
+        dayScroll.setHorizontalScrollBarEnabled(false);
+        dayScroll.setClipToPadding(false);
         LinearLayout dayRow = new LinearLayout(this);
         dayRow.setOrientation(LinearLayout.HORIZONTAL);
-        dayRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+        dayRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 4));
         for (int off : DAY_OFFSETS) {
             TextView chip = Ui.chip(this, EpgRepository.dayLabel(off), off == 0, v -> setDay(off));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 38));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 36));
             lp.setMargins(0, 0, Ui.dp(this, 8), 0);
-            chip.setMinHeight(Ui.dp(this, 38));
+            chip.setMinHeight(Ui.dp(this, 36));
             dayRow.addView(chip, lp);
             dayChips.add(chip);
         }
-        root.addView(dayRow);
-
-        // ---- channel filter + jump to now ----
-        LinearLayout filterRow = new LinearLayout(this);
-        filterRow.setOrientation(LinearLayout.HORIZONTAL);
-        filterRow.setGravity(Gravity.CENTER_VERTICAL);
-        filterRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 6));
-
-        filterBox = new EditText(this);
-        filterBox.setHint("Filter channels");
-        filterBox.setSingleLine(true);
-        filterBox.setTextSize(14);
-        filterBox.setTextColor(ui.text);
-        filterBox.setHintTextColor(ui.muted);
-        filterBox.setBackground(Ui.surface(this, Ui.dp(this, 14)));
-        filterBox.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
-        filterRow.addView(filterBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView nowBtn = Ui.chip(this, "Now", false, v -> grid.centerOn(System.currentTimeMillis()));
-        nowBtn.setTextSize(13);
+        TextView nowBtn = Ui.chip(this, "Now", false, v -> { if (grid != null) grid.centerOn(System.currentTimeMillis()); });
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
-        nlp.setMargins(Ui.dp(this, 8), 0, 0, 0);
-        nowBtn.setMinHeight(Ui.dp(this, 40));
-        filterRow.addView(nowBtn, nlp);
-        root.addView(filterRow);
-
-        filterBox.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            @Override public void afterTextChanged(Editable s) { applyFilter(); }
-        });
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 36));
+        nlp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        nowBtn.setMinHeight(Ui.dp(this, 36));
+        dayRow.addView(nowBtn, nlp);
+        dayScroll.addView(dayRow);
+        root.addView(dayScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // ---- timeline grid ----
         grid = new EpgGridView(this);
         grid.setListener(this);
+        grid.setFavourites(new HashSet<>(prefs.favourites()));
         root.addView(grid, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        TextView hint = Ui.text(this, "Tap a programme for Remind me · Catch-up · Watch live. Tap a channel name to watch.",
+        TextView hint = Ui.text(this, "Tap a programme for options \u00b7 Tap a channel logo to watch live",
                 10.5f, ui.muted);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 8));
+        hint.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 6));
         root.addView(hint);
 
         setContentView(root);
         Ui.applyTypography(root);
         Ui.applySystemBars(this);
-        // Keep the soft keyboard closed until the user taps the filter box.
+        // Keep the soft keyboard closed until the user opens Search or a filter dialog.
         root.setFocusableInTouchMode(true);
         root.requestFocus();
-        if (filterBox != null) filterBox.clearFocus();
         try {
             getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         } catch (Exception ignored) { }
 
+        rebuildChips();
         rebuildRows(true);
         refreshReminderBadge();
     }
@@ -209,34 +244,268 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         }
     }
 
-    private void rebuildRows(boolean resetGrid) {
-        if (epgChannels.isEmpty() && !repo().channels().isEmpty()) loadEpgChannelList();
-        String q = filterBox == null ? "" : filterBox.getText().toString().trim().toLowerCase(Locale.ROOT);
-        List<EpgGridView.Row> rows = new ArrayList<>();
+    private static String safe(String s) { return s == null ? "" : s.trim(); }
+
+    private TextView guideSelector(View.OnClickListener click) {
+        TextView t = Ui.text(this, "", 13.5f, ui.text);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 12), 0);
+        float r = Ui.dp(this, 11);
+        t.setBackground(Ui.tap(this, Ui.surface(this, r), r));
+        Ui.bindGlass(t);
+        t.setClickable(true);
+        t.setFocusable(true);
+        t.setOnClickListener(click);
+        return t;
+    }
+
+    private String selectorLabel(String title, String value) {
+        // Keep the reference-style static selector labels; the active value is shown
+        // by the blue quick-chip and selected in the dialog.
+        return title + "  \u203a";
+    }
+
+    private void updateSelectorLabels() {
+        if (langPill != null) langPill.setText(selectorLabel("Languages", langFilter));
+        if (catPill != null) catPill.setText(selectorLabel("Categories", catFilter));
+    }
+
+    private static List<String> sortedKeys(Map<String, Integer> map) {
+        List<String> keys = new ArrayList<>(map.keySet());
+        keys.sort((a, b) -> {
+            int ca = map.get(a) == null ? 0 : map.get(a);
+            int cb = map.get(b) == null ? 0 : map.get(b);
+            if (ca != cb) return cb - ca;
+            return a.compareToIgnoreCase(b);
+        });
+        return keys;
+    }
+
+    private void buildFacets() {
+        langCounts.clear();
+        catCounts.clear();
         for (Channel c : epgChannels) {
-            if (!q.isEmpty()) {
-                String hay = (c.name + " " + c.category + " " + c.language).toLowerCase(Locale.ROOT);
-                if (!hay.contains(q)) continue;
+            String la = safe(c.language);
+            if (!la.isEmpty() && !la.equalsIgnoreCase("unknown") && !la.equalsIgnoreCase("none")) {
+                Integer old = langCounts.get(la);
+                langCounts.put(la, old == null ? 1 : old + 1);
             }
-            rows.add(new EpgGridView.Row(c));
+            String ca = safe(c.category);
+            if (ca.isEmpty()) ca = "General";
+            Integer oldC = catCounts.get(ca);
+            catCounts.put(ca, oldC == null ? 1 : oldC + 1);
         }
+        langValues.clear();
+        langValues.addAll(sortedKeys(langCounts));
+        catValues.clear();
+        catValues.addAll(sortedKeys(catCounts));
+        if (!langFilter.isEmpty() && !langValues.contains(langFilter)) langFilter = "";
+        if (!catFilter.isEmpty() && !catValues.contains(catFilter)) catFilter = "";
+    }
+
+    private boolean isKnownLanguage(String value) {
+        if (value == null) return false;
+        for (String lang : LANGUAGE_NAMES) if (lang.equalsIgnoreCase(value.trim())) return true;
+        return false;
+    }
+
+    private Channel findEpgChannel(String id) {
+        if (id == null || id.isEmpty()) return null;
+        for (Channel c : epgChannels) if (id.equals(c.id)) return c;
+        return null;
+    }
+
+    private static String shortChannelName(String name) {
+        if (name == null) return "Channel";
+        String s = name.replaceAll("(?i)\\s+(?:HD|FHD|UHD|4K|1080p?|720p?)\\+?\\s*$", "").trim();
+        if (s.isEmpty()) s = name.trim();
+        return s.length() > 22 ? s.substring(0, 21) + "\u2026" : s;
+    }
+
+    private boolean hasForYouItems() {
+        return !prefs.favourites().isEmpty() || !prefs.recents().isEmpty();
+    }
+
+    private void buildChips() {
+        guideChips.clear();
+        guideChips.add(new Chip("clear", "Clear All", "", false));
+        guideChips.add(new Chip("popular", "Most Popular", "", popularFilter));
+        guideChips.add(new Chip("forYou", "For You", "", forYouFilter));
+
+        Set<String> seenFav = new HashSet<>();
+        int added = 0;
+        for (String id : prefs.favourites()) {
+            if (added >= 3) break;
+            if (id == null || !seenFav.add(id)) continue;
+            Channel c = findEpgChannel(id);
+            if (c == null) continue;
+            guideChips.add(new Chip("fav", shortChannelName(c.name), id, id.equals(quickChannelId)));
+            added++;
+        }
+        if (!quickChannelId.isEmpty() && !seenFav.contains(quickChannelId)) {
+            Channel c = findEpgChannel(quickChannelId);
+            if (c != null) guideChips.add(new Chip("fav", shortChannelName(c.name), c.id, true));
+            else quickChannelId = "";
+        }
+
+        Set<String> shownLang = new HashSet<>();
+        int maxLang = langFilter.isEmpty() ? 4 : 5;
+        for (int i = 0; i < langValues.size() && i < maxLang; i++) {
+            String v = langValues.get(i);
+            shownLang.add(v);
+            guideChips.add(new Chip("lang", v, v, v.equals(langFilter)));
+        }
+        if (!langFilter.isEmpty() && !shownLang.contains(langFilter)) {
+            guideChips.add(new Chip("lang", langFilter, langFilter, true));
+        }
+
+        Set<String> shownCat = new HashSet<>();
+        int addedCat = 0;
+        for (String v : catValues) {
+            if (addedCat >= 8) break;
+            if (langValues.contains(v) || isKnownLanguage(v) || shownLang.contains(v)) continue;
+            shownCat.add(v);
+            guideChips.add(new Chip("cat", v, v, v.equals(catFilter)));
+            addedCat++;
+        }
+        if (!catFilter.isEmpty() && !shownCat.contains(catFilter)) {
+            guideChips.add(new Chip("cat", catFilter, catFilter, true));
+        }
+    }
+
+    private void rebuildChips() {
+        if (chipsRow == null) return;
+        chipsRow.removeAllViews();
+        buildChips();
+        for (final Chip ch : guideChips) {
+            TextView chip = Ui.text(this, ch.label, 13f, ch.active ? Color.WHITE : ui.text);
+            chip.setTypeface(chip.getTypeface(), Typeface.BOLD);
+            chip.setGravity(Gravity.CENTER);
+            chip.setSingleLine(true);
+            chip.setPadding(Ui.dp(this, 15), 0, Ui.dp(this, 15), 0);
+            chip.setMinHeight(Ui.dp(this, 38));
+            float r = Ui.dp(this, 10);
+            Drawable bg = ch.active ? Ui.rounded(GUIDE_BLUE, r) : Ui.surface(this, r);
+            chip.setBackground(Ui.tap(this, bg, r));
+            Ui.bindGlass(chip);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            chip.setOnClickListener(v -> onGuideChip(ch));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 38));
+            lp.setMargins(0, 0, Ui.dp(this, 8), 0);
+            chipsRow.addView(chip, lp);
+        }
+    }
+
+    private void onGuideChip(Chip ch) {
+        if ("clear".equals(ch.type)) {
+            langFilter = "";
+            catFilter = "";
+            quickChannelId = "";
+            popularFilter = false;
+            forYouFilter = false;
+        } else if ("popular".equals(ch.type)) {
+            popularFilter = !popularFilter;
+        } else if ("forYou".equals(ch.type)) {
+            if (forYouFilter) forYouFilter = false;
+            else if (hasForYouItems()) forYouFilter = true;
+            else {
+                Ui.toast(this, "No favourites or recent channels yet");
+                return;
+            }
+        } else if ("fav".equals(ch.type)) {
+            quickChannelId = quickChannelId.equals(ch.value) ? "" : ch.value;
+        } else if ("lang".equals(ch.type)) {
+            langFilter = langFilter.equals(ch.value) ? "" : ch.value;
+        } else if ("cat".equals(ch.type)) {
+            catFilter = catFilter.equals(ch.value) ? "" : ch.value;
+        }
+        rebuildChips();
+        rebuildRows(true);
+    }
+
+    private void showFacetDialog(final String type) {
+        final boolean isLang = "lang".equals(type);
+        final List<String> values = isLang ? langValues : catValues;
+        final Map<String, Integer> counts = isLang ? langCounts : catCounts;
+        String[] labels = new String[values.size() + 1];
+        labels[0] = isLang ? "All languages" : "All categories";
+        int checked = 0;
+        String cur = isLang ? langFilter : catFilter;
+        for (int i = 0; i < values.size(); i++) {
+            String v = values.get(i);
+            Integer count = counts.get(v);
+            labels[i + 1] = v + "  \u00b7  " + (count == null ? 0 : count) + " channels";
+            if (v.equals(cur)) checked = i + 1;
+        }
+        AlertDialog dlg = new MaterialAlertDialogBuilder(this)
+                .setTitle(isLang ? "Languages" : "Categories")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    String val = which == 0 ? "" : values.get(which - 1);
+                    if (isLang) langFilter = val; else catFilter = val;
+                    d.dismiss();
+                    rebuildChips();
+                    rebuildRows(true);
+                }).create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+        });
+        dlg.show();
+    }
+
+    private void rebuildRows(boolean resetGrid) {
+        if (epgChannels.isEmpty() && !repo().channels().isEmpty()) {
+            loadEpgChannelList();
+            buildFacets();
+        }
+        LinkedHashSet<String> favs = new LinkedHashSet<>(prefs.favourites());
+        List<String> recents = prefs.recents();
+        Set<String> recentSet = new HashSet<>(recents);
+        List<Channel> filtered = new ArrayList<>();
+        Map<String, Channel> byId = new LinkedHashMap<>();
+        for (Channel c : epgChannels) {
+            if (!langFilter.isEmpty() && !langFilter.equalsIgnoreCase(safe(c.language))) continue;
+            if (!catFilter.isEmpty() && !safe(c.category).equalsIgnoreCase(catFilter)) continue;
+            if (!quickChannelId.isEmpty() && !quickChannelId.equals(c.id)) continue;
+            if (forYouFilter && !favs.contains(c.id) && !recentSet.contains(c.id)) continue;
+            filtered.add(c);
+            byId.put(c.id, c);
+        }
+        if (popularFilter) {
+            LinkedHashMap<String, Channel> ordered = new LinkedHashMap<>();
+            for (String id : favs) {
+                Channel c = byId.get(id);
+                if (c != null) ordered.put(id, c);
+            }
+            for (String id : recents) {
+                Channel c = byId.get(id);
+                if (c != null) ordered.put(id, c);
+            }
+            for (Channel c : filtered) ordered.put(c.id, c);
+            filtered = new ArrayList<>(ordered.values());
+        }
+        List<EpgGridView.Row> rows = new ArrayList<>();
+        for (Channel c : filtered) rows.add(new EpgGridView.Row(c));
         currentRows = rows;
         if (guideCount != null) {
             if (epgChannels.isEmpty()) {
-                guideCount.setText(repo().isLoading() ? "Loading channels…"
-                        : repo().channels().isEmpty() ? "Waiting for channels…"
+                guideCount.setText(repo().isLoading() ? "Loading channels\u2026"
+                        : repo().channels().isEmpty() ? "Waiting for channels\u2026"
                         : "No EPG channels in the current playlist");
             } else {
-                guideCount.setText(rows.size() + " of " + epgChannels.size() + " EPG channels · "
+                guideCount.setText(rows.size() + " of " + epgChannels.size() + " channels \u00b7 "
                         + EpgRepository.dayLabel(dayOffset));
             }
         }
+        updateSelectorLabels();
         if (resetGrid) grid.setDay(dayOffset, rows);
         else grid.setRowsOnly(rows);
     }
-
-    private void applyFilter() { rebuildRows(false); }
-
     // ------------------------------------------------------------------
     // Grid callbacks (lazy EPG loading for visible rows only)
     // ------------------------------------------------------------------
@@ -636,10 +905,17 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!prefs.favourites().toString().equals(favSig)) {
+            favSig = prefs.favourites().toString();
+            if (grid != null) grid.setFavourites(new HashSet<>(prefs.favourites()));
+            rebuildChips();
+        }
         if (grid != null) { grid.refreshTheme(); grid.refreshNow(); }
         if (epgChannels.isEmpty()) {
             if (!repo().channels().isEmpty()) {
                 loadEpgChannelList();
+                buildFacets();
+                rebuildChips();
                 if (!epgChannels.isEmpty()) rebuildRows(true);
             } else if (guideCount != null) {
                 guideCount.setText(repo().isLoading() ? "Loading channels…" : "Waiting for channels…");
@@ -652,7 +928,15 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
                     ReminderUi.checkForeground(EpgActivity.this);
                     if (epgChannels.isEmpty() && !repo().channels().isEmpty()) {
                         loadEpgChannelList();
+                        buildFacets();
+                        rebuildChips();
                         if (!epgChannels.isEmpty()) rebuildRows(true);
+                    }
+                    String fsNow = prefs.favourites().toString();
+                    if (!fsNow.equals(favSig)) {
+                        favSig = fsNow;
+                        if (grid != null) grid.setFavourites(new HashSet<>(prefs.favourites()));
+                        rebuildChips();
                     }
                     if (grid != null) grid.refreshNow();
                     refreshReminderBadge();
