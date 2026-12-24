@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T11:16:35.547Z",
+  "updatedAt": "2026-12-24T11:18:42.882Z",
   "repo": "luciferopensource/Lucifer-AstraX",
   "releaseNotes": "Lucifer AstraX 2.1.1 / TV 0.13.1 / phone 2.1.1 - Home recents bar fix, complete Lucifer AstraX branding and security hardening.\n\nHome & remote fixes: the bottom Recent channels bar can now be closed with its close button or with Back/Escape while focused; closing it no longer brings it straight back, and TV & Desktop Controls adds a Recent channels strip toggle. The See all dialog now restores focus to the recents bar when closed, so Back/OK navigation keeps working; Back then closes the bar instead of opening Exit.\n\nBranding: the Windows/TV web UI, About links and update feed now use Lucifer AstraX everywhere (old upstream links removed); the source folder is lucifer-astrax and docs/install guides are rewritten.\n\nSecurity & reliability: Android reminder policy/notification fixes, Windows and Android TV updater hardening (mandatory SHA-256, redirect host checks, size limits), bounded desktop feed/proxy reads, download cancellation/cleanup fixes and the overlay Diagnostics channel fix.\n\nPackage IDs and signing keys are unchanged so existing installs update in place and keep data. TV 0.13.1 supports Android TV, LG webOS and Samsung Tizen (unsigned WGT).",
   "platforms": {
