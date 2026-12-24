@@ -16,17 +16,17 @@ The published repository history contains commits authored under the public iden
 
 | Identity | Contribution | Evidence |
 |---|---|---|
-| **Lucifer AstraX contributors** | Collective copyright holder and author attribution for the project | Copyright line in [`LICENSE`](LICENSE): *Copyright (c) 2026 Lucifer AstraX contributors*; `author` field in [`vistaar-desktop/desktop/package.json`](vistaar-desktop/desktop/package.json) (`Lucifer AstraX contributors`). |
+| **Lucifer AstraX contributors** | Collective copyright holder and author attribution for the project | Copyright line in [`LICENSE`](LICENSE): *Copyright (c) 2026 Lucifer AstraX contributors*; `author` field in [`lucifer-astrax/desktop/package.json`](lucifer-astrax/desktop/package.json) (`Lucifer AstraX contributors`). |
 
 Code, translations, overlays, build tooling and documentation were added across the LUCIFER and Lucifer AstraX release lines (`0.5.0` through `2.1.0`), as recorded in [`CHANGELOG.md`](CHANGELOG.md), the release reports under [`updates/`](updates/) and the published Git history. Individual contributor identities beyond the repository author identity are not recorded in repository metadata and are therefore omitted rather than guessed.
 
 ## Upstream Heritage
 
-Lucifer AstraX is a rebranded and substantially extended evolution of the open-source Vistaar IPTV frontend and the LUCIFER Open Source IPTV release line.
+Lucifer AstraX is a rebranded and substantially extended evolution of the open-source IPTV frontend by Pushkar Jadhao (fortyseven) and the LUCIFER Open Source IPTV release line.
 
 | Identity | Contribution | Evidence |
 |---|---|---|
-| **Pushkar Jadhao (fortyseven)** | Author and copyright holder of the upstream open-source Vistaar frontend (the shared TV/desktop web frontend is built from the patched Vistaar base) | Copyright line in [`LICENSE`](LICENSE) and [`vistaar-desktop/LICENSE`](vistaar-desktop/LICENSE): *Copyright (c) 2026 Pushkar Jadhao (fortyseven)*; provenance notes in [`vistaar-desktop/CHANGELOG.md`](vistaar-desktop/CHANGELOG.md) and [`vistaar-desktop/README.md`](vistaar-desktop/README.md). |
+| **Pushkar Jadhao (fortyseven)** | Author and copyright holder of the upstream open-source frontend (the shared TV/desktop web frontend is built from the patched upstream base) | Copyright line in [`LICENSE`](LICENSE) and [`lucifer-astrax/LICENSE`](lucifer-astrax/LICENSE): *Copyright (c) 2026 Pushkar Jadhao (fortyseven)*; provenance notes in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md) and [`lucifer-astrax/README.md`](lucifer-astrax/README.md). |
 | **LUCIFER Open Source IPTV line** | Predecessor release line (`0.5.0`–`0.7.0`) that introduced the LUCIFER television redesign, phone remote, EPG and multi-platform packaging before the `1.0.0` Lucifer AstraX rebrand | [`updates/TV-0.5.0-REPORT.md`](updates/TV-0.5.0-REPORT.md), [`updates/ANDROIDTV-0.5.0-REPORT.md`](updates/ANDROIDTV-0.5.0-REPORT.md), [`updates/PHONE-1.4.2-REPORT.md`](updates/PHONE-1.4.2-REPORT.md), [`updates/REMOTE-0.6.0-REPORT.md`](updates/REMOTE-0.6.0-REPORT.md), [`updates/EPG-0.7.0-REPORT.md`](updates/EPG-0.7.0-REPORT.md) and [`updates/ASTRAX-1.0.0-REPORT.md`](updates/ASTRAX-1.0.0-REPORT.md). |
 
 This attribution does not imply that the upstream author currently maintains or endorses Lucifer AstraX.
@@ -38,7 +38,7 @@ These components are **not** authors of Lucifer AstraX; they are acknowledged th
 - **qrcode-generator 1.4.4** — Copyright (c) Kazuhiko Arase, MIT licence. Vendored in `updates/remote/qrcode-generator.min.js` for Phone Remote pairing QR generation (noted in `updates/remote/inject-overlay.cjs`).
 - **AndroidX, AndroidX Media3 and OkHttp** — Apache License 2.0. Used by the Android phone and Android TV applications.
 - **hls.js** — Apache License 2.0. Used by the shared web frontend for HLS playback.
-- **Electron, electron-builder, sharp, Glide, ZXing and other dependencies** — see the respective package manifests and lockfiles (`vistaar-desktop/desktop/package.json`, `vistaar-desktop/desktop/package-lock.json`, `LUCIFER-OPEN-SOURCE-IPTV/android/app/build.gradle`, `vistaar-desktop/app/build.gradle.kts`). Each dependency retains its own copyright and licence terms.
+- **Electron, electron-builder, sharp, Glide, ZXing and other dependencies** — see the respective package manifests and lockfiles (`lucifer-astrax/desktop/package.json`, `lucifer-astrax/desktop/package-lock.json`, `LUCIFER-OPEN-SOURCE-IPTV/android/app/build.gradle`, `lucifer-astrax/app/build.gradle.kts`). Each dependency retains its own copyright and licence terms.
 - **Channel names, logos and streams** belong to their respective providers. Lucifer AstraX is a player application and does not claim ownership of third-party content.
 
 ## Attribution Practices

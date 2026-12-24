@@ -3,7 +3,7 @@
  * Stages the Lucifer AstraX Android TV app:
  *  - builds the new TV web frontend (same UI/features as webOS/Tizen) for
  *    platform "androidtv" (manifest platform androidtv, raw CORS-safe updater)
- *  - copies the WebView assets + bridge/hook scripts into vistaar-desktop/app
+ *  - copies the WebView assets + bridge/hook scripts into lucifer-astrax/app
  *  - generates Lucifer AstraX launcher icons + Android TV banner
  *  - optionally builds the debug APK with Gradle 8.7
  *
@@ -18,7 +18,7 @@ const args = process.argv.slice(2)
 const BUILD = args.includes('--build')
 const VERSION = (args.find((a) => /^\d+\.\d+\.\d+/.test(a))) || process.env.TV_VERSION || tv.DEFAULT_VERSION
 const ROOT = tv.ROOT
-const APP = path.join(ROOT, 'vistaar-desktop', 'app')
+const APP = path.join(ROOT, 'lucifer-astrax', 'app')
 const ASSETS = path.join(APP, 'src', 'main', 'assets', 'web')
 const RES = path.join(APP, 'src', 'main', 'res')
 const UPDATES_BUILD = path.join(__dirname, 'build')
@@ -39,7 +39,7 @@ const OLD_HASH = 'var sF=(1n<<64n)-1n;function oF(h){let r=0xcbf29ce484222325n;f
 const NEW_HASH = 'function oF(h){let a=0x811c9dc5,b=0x9e3779b9;for(let i=0;i<h.length;i++){let c=h.charCodeAt(i);a=Math.imul(a^c,0x01000193)>>>0;b=Math.imul(b^c,0x85ebca6b)>>>0;b=(b+(a>>>13))>>>0}return("00000000"+a.toString(16)).slice(-8)+("00000000"+b.toString(16)).slice(-8)}function Yf(h){return"f"+oF(h).slice(0,15)}'
 
 async function downlevel(name, src) {
-  const esbuild = require(path.join(ROOT, 'vistaar-desktop', 'web', 'node_modules', 'esbuild'))
+  const esbuild = require(path.join(ROOT, 'lucifer-astrax', 'web', 'node_modules', 'esbuild'))
   let code = src
   if (name === 'app.js') {
     if (!code.includes(OLD_HASH)) throw new Error('androidtv hash anchor missing')
@@ -109,7 +109,7 @@ async function main() {
     ANDROID_HOME: process.env.ANDROID_HOME || 'C:\\Users\\shank\\android-tools\\sdk',
   }
   const r = spawnSync(gradle, [':app:assembleDebug', '--console=plain', '-Pkotlin.compiler.execution.strategy=in-process'], {
-    cwd: path.join(ROOT, 'vistaar-desktop'), env, stdio: 'inherit', shell: true,
+    cwd: path.join(ROOT, 'lucifer-astrax'), env, stdio: 'inherit', shell: true,
   })
   if (r.status !== 0) throw new Error('gradle assembleDebug failed with exit code ' + r.status)
   const apk = path.join(APP, 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')

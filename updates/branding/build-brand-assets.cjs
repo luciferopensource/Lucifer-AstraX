@@ -3,7 +3,7 @@
  * and applies launcher/splash icons to the Windows/TV and Android phone sources. */
 const fs = require('fs')
 const path = require('path')
-const sharp = require(path.resolve(__dirname, '../../vistaar-desktop/desktop/node_modules/sharp'))
+const sharp = require(path.resolve(__dirname, '../../lucifer-astrax/desktop/node_modules/sharp'))
 const OUT = __dirname
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -125,7 +125,7 @@ async function writeAll() {
   await sharp(Buffer.from(markScaledSvg)).resize(432, 432).png().toFile(path.join(OUT, 'astraX-adaptive-foreground-432.png'))
 
   // desktop + Android TV source icon (rounded premium icon)
-  const deskAssets = path.join(ROOT, 'vistaar-desktop', 'desktop', 'assets')
+  const deskAssets = path.join(ROOT, 'lucifer-astrax', 'desktop', 'assets')
   fs.mkdirSync(deskAssets, { recursive: true })
   fs.copyFileSync(path.join(OUT, 'astraX-icon-rounded-1024.png'), path.join(deskAssets, 'icon.png'))
   fs.writeFileSync(path.join(deskAssets, 'icon-astraX.svg'), iconSvgText)

@@ -9,7 +9,7 @@ The suite uses a coordinated release number alongside per-platform versions:
 - **Android TV, LG webOS and Samsung Tizen** — shared TV release line `0.x`.
 - **Windows desktop** — Electron application version.
 
-Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX Vistaar releases (`0.1`–`0.4`) are documented separately in [`vistaar-desktop/CHANGELOG.md`](vistaar-desktop/CHANGELOG.md).
+Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
 ## [Unreleased]
 
@@ -172,4 +172,4 @@ Release: `updates-20261224-091554` — [GitHub release](https://github.com/lucif
 
 ## Pre-AstraX history
 
-Releases `0.1`–`0.4` of the underlying open-source Vistaar frontend (Android, LG webOS and experimental Samsung Tizen, including the original phone remote, guide grid, favourites and appearance controls) are documented in [`vistaar-desktop/CHANGELOG.md`](vistaar-desktop/CHANGELOG.md).
+Releases `0.1`–`0.4` of the upstream open-source frontend (Android, LG webOS and experimental Samsung Tizen, including the original phone remote, guide grid, favourites and appearance controls) are summarized in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md); author attribution is recorded in [`AUTHORS.md`](AUTHORS.md).

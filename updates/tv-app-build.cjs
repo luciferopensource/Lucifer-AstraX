@@ -3,8 +3,8 @@
  * Shared TV staging helpers for the LG webOS IPK and Samsung Tizen WGT builds.
  *
  * The TV frontend is the same patched web bundle the desktop app runs (built
- * by vistaar-desktop/desktop/scripts/build-tv-web.cjs from tv-base + the
- * desktop overlay), rebranded and packaged as a webOS/Tizen TV application.
+ * by lucifer-astrax/desktop/scripts/build-tv-web.cjs from tv-base + the
+ * desktop overlay), packaged as a webOS/Tizen TV application.
  */
 const fs = require('node:fs')
 const path = require('node:path')
@@ -12,7 +12,7 @@ const vm = require('node:vm')
 const { execFileSync } = require('node:child_process')
 
 const ROOT = path.resolve(__dirname, '..')
-const DESKTOP = path.join(ROOT, 'vistaar-desktop', 'desktop')
+const DESKTOP = path.join(ROOT, 'lucifer-astrax', 'desktop')
 const WEB = path.join(DESKTOP, 'web')
 const UPDATES = __dirname
 
@@ -55,40 +55,8 @@ function buildTVAppJs(version, platform) {
   // webOS helper service (Luna). Harmless on Tizen, which has no PalmServiceBridge.
   app = replaceOnce(app, 'luna://com.vistaar.tv.webos.service/', 'luna://' + SERVICE_ID + '/', 'service id')
 
-  // Visible rebranding. The overlay replaces the splash/header mark with the
-  // premium AstraX emblem and appends the OPEN SOURCE IPTV sub-label.
-  app = replaceAll(app, 'Vs(40),"Vistaar"', 'Vs(40),"LUCIFER ASTRAX"', 'brand headers', 4)
-  app = replaceOnce(app, 'G("div",{class:"sname"},"Vistaar")', 'G("div",{class:"sname"},"LUCIFER ASTRAX")', 'splash name')
-  app = replaceOnce(app, '"Welcome to Vistaar"', '"Welcome to ' + BRAND + '"', 'welcome title')
-  app = replaceAll(app, '"StreamBox needs the Vistaar helper service on this TV"', '"StreamBox needs the Lucifer AstraX helper service on this TV"', 'helper error', 1)
-  app = replaceOnce(app,
-    'Vistaar is a media player only. It does not host, store or provide any content. Vistaar is not affiliated',
-    BRAND + ' is a media player only. It does not host, store or provide any content. ' + BRAND + ' is not affiliated',
-    'disclaimer')
-  app = replaceOnce(app, '"Choose the screen Vistaar opens on."', '"Choose the screen Lucifer AstraX opens on."', 'startup intro')
-  app = replaceOnce(app, 'desc:"Looks for a newer Vistaar on GitHub"', 'desc:"Checks the Lucifer AstraX TV update feed"', 'update desc')
-  app = replaceOnce(app, 'desc:"What Vistaar is, and is not"', 'desc:"What Lucifer AstraX is, and is not"', 'disclaimer desc')
-  app = replaceOnce(app,
-    '{label:"Documentation",desc:"Guides and how it works",value:"fortyseven.dev/projects/vistaar",kind:"info"},',
-    '', 'documentation row')
-  app = replaceOnce(app,
-    'value:"github.com/fortysev-en/vistaar",kind:"info"',
-    'value:"github.com/luciferopensource/Lucifer-AstraX",kind:"info"', 'github row')
-
-  // Settings > About > Check for updates now reads the shared LUCIFER manifest
-  // and opens the TV updater popup when a newer package exists.
-  const start = app.indexOf('async function I(){u="Checking')
-  const endMark = 'async function R(){p||(p=!0'
-  const end = app.indexOf(endMark, start)
-  if (start < 0 || end < 0) fail('update check function anchors missing')
-  const oldFn = app.slice(start, end)
-  if (oldFn.indexOf('fortysev-en/vistaar') < 0) fail('unexpected update check function')
-  const newFn = 'async function I(){u="Checking\\u2026",E();try{let key=(window.LuciferTVUpdater&&window.LuciferTVUpdater.platform)||"webos",' +
-    'q=await(await fetch("' + MANIFEST_URL + '",{cache:"no-store"})).json(),' +
-    'rel=q&&q.platforms&&(q.platforms[key]||q.platforms.webos),te=String(rel&&(rel.version||rel.versionName)||"").replace(/^v/,"");if(!te)throw 0;' +
-    'let ae=te.split(".").map(Number),fe=kT.split(".").map(Number),cmp=!1;for(let i=0;i<3;i++)if((ae[i]||0)!==(fe[i]||0)){cmp=(ae[i]||0)>(fe[i]||0);break}' +
-    'u=cmp?`Version ${te} available`:"You\\u2019re up to date";if(cmp&&window.LuciferTVUpdater)window.LuciferTVUpdater.show(rel)}catch{u="Couldn\\u2019t check"}E()}'
-  app = app.slice(0, start) + newFn + app.slice(end)
+  // Branding, links and the manifest-based update check live in tv-base/app.js.
+  if (!app.includes('LUCIFER ASTRAX')) fail('brand string missing from tv-base/app.js')
 
   // TV-friendly hint on the Free TV playlist editor.
   app = replaceOnce(app,

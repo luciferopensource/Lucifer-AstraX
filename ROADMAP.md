@@ -56,7 +56,7 @@ No repository evidence indicates an active unreleased feature branch.
 
 ### Automated Verification and CI Foundation
 
-**Evidence:** the repository contains no CI workflow and no automated test suite for the active phone, Android TV, desktop, webOS or Tizen builds. The only tests are the legacy vitest suite under `vistaar-desktop/web/test/`, which is not part of the active build pipeline. Verification is currently manual and documented in release reports.
+**Evidence:** the repository contains no CI workflow and no automated test suite for the active phone, Android TV, desktop, webOS or Tizen builds. The only tests are the legacy vitest suite under `lucifer-astrax/web/test/`, which is not part of the active build pipeline. Verification is currently manual and documented in release reports.
 
 **Scope (candidate):**
 
@@ -93,9 +93,9 @@ No repository evidence indicates an active unreleased feature branch.
 
 **Evidence:** the repository contains legacy or superseded trees alongside the active code:
 
-- root `android/` — early native Vistaar Android prototype (`com.vistaar.android`, 0.1.0) with its own nested Git history;
-- `vistaar-desktop/web/` — legacy TypeScript web core (0.4.0) with vitest tests, not used by active build scripts;
-- `vistaar-desktop/{webos,tizen,installer,releases,webos-probe}/` — earlier upstream packaging helpers and binary release artefacts.
+- root `android/` — early native upstream Android prototype (`com.vistaar.android`, 0.1.0) with its own nested Git history;
+- `lucifer-astrax/web/` — legacy TypeScript web core (0.4.0) with vitest tests, not used by active build scripts;
+- `lucifer-astrax/{webos,tizen,installer,releases,webos-probe}/` — earlier upstream packaging helpers and binary release artefacts.
 
 **Scope (candidate):** decide whether to archive, remove or clearly mark legacy directories, and consolidate documentation references so contributors do not confuse legacy code with the active pipeline.
 

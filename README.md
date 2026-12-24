@@ -181,8 +181,8 @@ node updates/branding/build-brand-assets.cjs
 | Path | Contents |
 |---|---|
 | `LUCIFER-OPEN-SOURCE-IPTV/android/` | Android phone app (Java, Media3, catalog, EPG, reminders, phone remote, updater) |
-| `vistaar-desktop/app/` | Android TV native app (Kotlin, WebView UI, Media3 player, EPG pill + reminder bridge, LAN remote server, updater) |
-| `vistaar-desktop/desktop/` | Windows Electron wrapper, shared TV frontend staging (`tv-base`, `overlay`, `scripts`) |
+| `lucifer-astrax/app/` | Android TV native app (Kotlin, WebView UI, Media3 player, EPG pill + reminder bridge, LAN remote server, updater) |
+| `lucifer-astrax/desktop/` | Windows Electron wrapper, shared TV frontend staging (`tv-base`, `overlay`, `scripts`) |
 | `updates/` | Build/publish scripts, TV helper service, Android TV bridge, phone overlays, manifests, reports, branding |
 | `updates/playback/` | Playback Polish overlay section (quality/audio/subtitles/aspect/reconnect/buffer/sleep/resume) |
 | `updates/latest.json` | CORS-friendly manifest mirror for TV apps |
@@ -196,7 +196,7 @@ https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/
 
 ```powershell
 # Windows installer (stages TV frontend, builds NSIS x64)
-cd vistaar-desktop\desktop
+cd lucifer-astrax\desktop
 npm run dist:win
 
 # Android phone release (JDK 17 + Android SDK + keystore properties)
@@ -226,7 +226,7 @@ architecture and verification notes.
 
 ## Credits & license
 
-- Based on the open-source Vistaar frontend by Pushkar Jadhao (fortyseven) and
+- Based on the open-source IPTV frontend by Pushkar Jadhao (fortyseven) and
   the Lucifer IPTV project; rebranded and extended as **Lucifer AstraX**.
 - MIT License — see [`LICENSE`](LICENSE). Channel logos and streams belong to
   their respective providers; this app is a player and does not provide,

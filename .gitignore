@@ -25,7 +25,7 @@ node_modules/
 # ---------------------------------------------------------------------------
 # Gradle / Android / Kotlin build output and IDE artefacts
 # (build/ and dist/ also cover updates/build/, updates/dist/ and
-# vistaar-desktop/desktop/dist/.)
+# lucifer-astrax/desktop/dist/.)
 # ---------------------------------------------------------------------------
 .gradle/
 .kotlin/
@@ -42,15 +42,15 @@ captures/
 # Electron / shared web staging output (recreated by npm run stage and
 # updates/remote/inject-overlay.cjs)
 # ---------------------------------------------------------------------------
-vistaar-desktop/desktop/web/
-vistaar-desktop/desktop/web-official/
+lucifer-astrax/desktop/web/
+lucifer-astrax/desktop/web-official/
 updates/webos-stage/
 
 # ---------------------------------------------------------------------------
 # Packaged release assets and local binary archives
 # (published through GitHub releases, not committed to source control)
 # ---------------------------------------------------------------------------
-vistaar-desktop/releases/
+lucifer-astrax/releases/
 *.apk
 *.aab
 *.ipk
@@ -83,7 +83,7 @@ Desktop.ini
 #   updates/screenshots/, updates/branding/
 #   updates/family/i18n-table.js, updates/i18n/strings.json
 #   updates/i18n/strings.data.js, updates/i18n/build-i18n.cjs
-#   vistaar-desktop/desktop/overlay/desktop-overlay.js
-#   vistaar-desktop/app/src/main/assets/web/
+#   lucifer-astrax/desktop/overlay/desktop-overlay.js
+#   lucifer-astrax/app/src/main/assets/web/
 #   LUCIFER-OPEN-SOURCE-IPTV/android/app/src/main/res/raw/*.pem
 # ---------------------------------------------------------------------------

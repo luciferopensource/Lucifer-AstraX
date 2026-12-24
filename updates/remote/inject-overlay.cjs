@@ -6,7 +6,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const ROOT = path.resolve(__dirname, '..', '..')
-const OVERLAY = path.join(ROOT, 'vistaar-desktop', 'desktop', 'overlay', 'desktop-overlay.js')
+const OVERLAY = path.join(ROOT, 'lucifer-astrax', 'desktop', 'overlay', 'desktop-overlay.js')
 const REMOTE_SECTION = path.join(ROOT, 'updates', 'remote', 'overlay-remote-section.js')
 const EPG_SECTION = path.join(ROOT, 'updates', 'epg', 'overlay-epg-section.js')
 const HEALTH_SECTION = path.join(ROOT, 'updates', 'failover', 'overlay-failover-section.js')
@@ -49,7 +49,7 @@ if (tvpro && fs.existsSync(TVPRO2_SECTION)) tvpro += '\n' + fs.readFileSync(TVPR
 if (tvpro) overlay = replaceBlock(overlay, '/* LUCIFER_TVPRO_BEGIN */', '/* LUCIFER_TVPRO_END */', tvpro, 'tvpro')
 fs.writeFileSync(OVERLAY, overlay)
 try {
-  const esbuild = require(path.join(ROOT, 'vistaar-desktop', 'web', 'node_modules', 'esbuild'))
+  const esbuild = require(path.join(ROOT, 'lucifer-astrax', 'web', 'node_modules', 'esbuild'))
   esbuild.transformSync(overlay, { loader: 'js', target: 'chrome52' })
   console.log('[overlay-remote] remote + EPG injected and syntax verified, overlay bytes:', overlay.length)
 } catch (err) {

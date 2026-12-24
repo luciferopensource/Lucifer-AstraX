@@ -75,9 +75,9 @@ try {
 
 // Windows desktop installer
 try {
-  const pkg = JSON.parse(read(path.join(ROOT, 'vistaar-desktop/desktop/package.json')));
+  const pkg = JSON.parse(read(path.join(ROOT, 'lucifer-astrax/desktop/package.json')));
   add('windows',
-    path.join(ROOT, 'vistaar-desktop/desktop/dist/Lucifer-AstraX-Desktop-x64.exe'),
+    path.join(ROOT, 'lucifer-astrax/desktop/dist/Lucifer-AstraX-Desktop-x64.exe'),
     'Lucifer-AstraX-Desktop-x64.exe',
     { version: pkg.version, versionName: pkg.version },
     { notes: NOTES.windows || '' });
@@ -85,9 +85,9 @@ try {
 
 // Android TV app
 try {
-  const gv = parseGradle(path.join(ROOT, 'vistaar-desktop/app/build.gradle.kts'));
+  const gv = parseGradle(path.join(ROOT, 'lucifer-astrax/app/build.gradle.kts'));
   add('androidtv',
-    path.join(ROOT, 'vistaar-desktop/app/build/outputs/apk/debug/app-debug.apk'),
+    path.join(ROOT, 'lucifer-astrax/app/build/outputs/apk/debug/app-debug.apk'),
     'Lucifer-AstraX-AndroidTV.apk',
     { version: gv.versionName, versionName: gv.versionName, versionCode: gv.versionCode },
     { notes: NOTES.androidtv || '' });

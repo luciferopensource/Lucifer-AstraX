@@ -1,6 +1,6 @@
 # Contributing to Lucifer AstraX
 
-Lucifer AstraX is an open-source, multi-platform IPTV client for **Windows desktop (Electron)**, **Android phones (Java + Media3)**, **Android TV (Kotlin + WebView + native Media3)**, **LG webOS (IPK)** and **Samsung Tizen (WGT)**. The shared TV/desktop frontend is a patched vanilla JavaScript/CSS application with an injected overlay, built from `vistaar-desktop/desktop/tv-base` and the overlay sections in `updates/`.
+Lucifer AstraX is an open-source, multi-platform IPTV client for **Windows desktop (Electron)**, **Android phones (Java + Media3)**, **Android TV (Kotlin + WebView + native Media3)**, **LG webOS (IPK)** and **Samsung Tizen (WGT)**. The shared TV/desktop frontend is a patched vanilla JavaScript/CSS application with an injected overlay, built from `lucifer-astrax/desktop/tv-base` and the overlay sections in `updates/`.
 
 This guide describes how to work on the actual repository. Read [`README.md`](README.md) for the feature overview and architecture notes, [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community expectations, [`SECURITY.md`](SECURITY.md) for vulnerability disclosure and [`ROADMAP.md`](ROADMAP.md) for known engineering directions.
 
@@ -32,8 +32,8 @@ The build scripts are written for a Windows development host (PowerShell or Comm
 |---|---|---|
 | JDK | 17 | Both Gradle projects set `sourceCompatibility`/`targetCompatibility` to Java 17. |
 | Android SDK | Compile/target SDK 34; platform/build tools installed | `compileSdk 34` in phone and Android TV modules. |
-| Gradle | Gradle 8.7 wrappers are committed (`gradlew`, `gradlew.bat`); AGP 8.5.2 | `LUCIFER-OPEN-SOURCE-IPTV/android/gradlew*`, `vistaar-desktop/gradlew*`. |
-| Node.js and npm | Node.js 18 or newer (release scripts use global `fetch`, `FormData` and `Blob`); npm with lockfiles | `updates/publish-update.cjs`, `vistaar-desktop/desktop/package-lock.json`. |
+| Gradle | Gradle 8.7 wrappers are committed (`gradlew`, `gradlew.bat`); AGP 8.5.2 | `LUCIFER-OPEN-SOURCE-IPTV/android/gradlew*`, `lucifer-astrax/gradlew*`. |
+| Node.js and npm | Node.js 18 or newer (release scripts use global `fetch`, `FormData` and `Blob`); npm with lockfiles | `updates/publish-update.cjs`, `lucifer-astrax/desktop/package-lock.json`. |
 | webOS CLI (optional) | `ares-package` on `PATH` or `ARES_PACKAGE_BIN` | `updates/build-tv-ipk.cjs`. |
 | Tizen signing profile (optional) | External Samsung/Tizen certificate profile for installing WGT packages | `updates/build-tv-wgt.cjs` (unsigned output). |
 
@@ -44,19 +44,19 @@ There is **no Docker setup, no CI workflow and no configured ESLint/Prettier/ktl
 | Path | Contents |
 |---|---|
 | `LUCIFER-OPEN-SOURCE-IPTV/android/` | Android phone application: Java 17, Media3 ExoPlayer, OkHttp, Glide, ZXing; `app/src/main/java/com/luciferopensource/iptv/` contains activities, data/prefs/catalogue, DVR recorder, diagnostics, EPG, remote and updater code. |
-| `vistaar-desktop/app/` | Android TV application: Kotlin 1.9.24, Media3, OkHttp, WebView UI from `src/main/assets/web/`, native `PlayerActivity`, `LocalProxy`, `RemoteServer`, `TvWatchNext`, `UpdateInstaller`. |
-| `vistaar-desktop/desktop/` | Electron application: `main.cjs`, `preload.cjs`, `sources.cjs`, `updater.cjs`, `remote-server.cjs`; `tv-base/` holds the base web UI; `overlay/desktop-overlay.js` is the injected overlay bundle; `scripts/build-tv-web.cjs` stages `web/` (generated, ignored). |
+| `lucifer-astrax/app/` | Android TV application: Kotlin 1.9.24, Media3, OkHttp, WebView UI from `src/main/assets/web/`, native `PlayerActivity`, `LocalProxy`, `RemoteServer`, `TvWatchNext`, `UpdateInstaller`. |
+| `lucifer-astrax/desktop/` | Electron application: `main.cjs`, `preload.cjs`, `sources.cjs`, `updater.cjs`, `remote-server.cjs`; `tv-base/` holds the base web UI; `overlay/desktop-overlay.js` is the injected overlay bundle; `scripts/build-tv-web.cjs` stages `web/` (generated, ignored). |
 | `updates/` | Shared release tooling: `build-androidtv.cjs`, `build-tv-ipk.cjs`, `build-tv-wgt.cjs`, `tv-app-build.cjs`, `tv-updater.js`, `publish-update.cjs`, `serve-updates.cjs`; overlay sections in `epg/`, `failover/`, `family/`, `playback/`, `remote/`, `search/`, `tvpro/`; `i18n/`, `branding/`, `androidtv/` bridge/hook, `webos-service/`, reports, manifests and screenshots. |
-| `vistaar-desktop/web/` | Legacy TypeScript web core (v0.4.0) with vitest tests; not used by the active build pipeline. |
-| `vistaar-desktop/{webos,tizen,installer,releases,webos-probe}/` | Legacy upstream build/installer helpers and older release artefacts. |
-| `android/` (repository root) | Legacy Vistaar Android prototype (`com.vistaar.android`, 0.1.0) with its own Git history; superseded by `LUCIFER-OPEN-SOURCE-IPTV/android`. |
+| `lucifer-astrax/web/` | Legacy TypeScript web core (v0.4.0) with vitest tests; not used by the active build pipeline. |
+| `lucifer-astrax/{webos,tizen,installer,releases,webos-probe}/` | Legacy upstream build/installer helpers and older release artefacts. |
+| `android/` (repository root) | Legacy upstream Android prototype (`com.vistaar.android`, 0.1.0) with its own Git history; superseded by `LUCIFER-OPEN-SOURCE-IPTV/android`. |
 
 ## Local Setup
 
 ### Windows desktop (Electron)
 
 ```powershell
-cd vistaar-desktop\desktop
+cd lucifer-astrax\desktop
 npm install
 npm run stage      # stage web/ from tv-base + overlay/desktop-overlay.js
 npm start          # runs npm run stage && electron .
@@ -87,9 +87,9 @@ Release output: `app\build\outputs\apk\release\app-release.apk`. A release build
 node updates\build-androidtv.cjs 0.13.0 --build
 ```
 
-This stages the TV frontend for the `androidtv` platform, downlevels it for older WebView engines (Chrome 52 compatible), copies the WebView assets/bridge/hook into `vistaar-desktop/app/src/main/assets/web/`, generates launcher assets and runs Gradle to build the debug APK. Outputs:
+This stages the TV frontend for the `androidtv` platform, downlevels it for older WebView engines (Chrome 52 compatible), copies the WebView assets/bridge/hook into `lucifer-astrax/app/src/main/assets/web/`, generates launcher assets and runs Gradle to build the debug APK. Outputs:
 
-- `vistaar-desktop/app/build/outputs/apk/debug/app-debug.apk`
+- `lucifer-astrax/app/build/outputs/apk/debug/app-debug.apk`
 - `updates/build/Lucifer-AstraX-AndroidTV-<version>.apk`
 
 The Android TV package uses the existing debug signing key and application ID `com.vistaar.tv` so it upgrades in place. Build tool paths can be overridden with `JAVA_HOME`, `ANDROID_HOME` and `GRADLE_BIN` (the script has machine-specific defaults for the maintainer environment; setting the environment variables is recommended on other machines).
@@ -130,8 +130,8 @@ Never commit `keystore.properties`, `*.jks`, `*.keystore`, `local.properties`, `
 
 The TV/desktop web UI is assembled from two layers:
 
-1. **Base frontend:** `vistaar-desktop/desktop/tv-base/app.js` (patched webOS 0.4.2 frontend), `theme.css`, `index.html` and patches applied by `scripts/build-tv-web.cjs`.
-2. **Overlay:** `vistaar-desktop/desktop/overlay/desktop-overlay.js`, generated by concatenating the section files into marked regions:
+1. **Base frontend:** `lucifer-astrax/desktop/tv-base/app.js` (patched webOS 0.4.2 frontend), `theme.css`, `index.html` and patches applied by `scripts/build-tv-web.cjs`.
+2. **Overlay:** `lucifer-astrax/desktop/overlay/desktop-overlay.js`, generated by concatenating the section files into marked regions:
 
    - `updates/remote/overlay-remote-section.js` + vendored `qrcode-generator.min.js`
    - `updates/epg/overlay-epg-section.js`
@@ -145,11 +145,11 @@ After editing a section file, regenerate the overlay bundle and stage the web as
 
 ```powershell
 node updates\remote\inject-overlay.cjs
-cd vistaar-desktop\desktop
+cd lucifer-astrax\desktop
 npm run stage
 ```
 
-`inject-overlay.cjs` replaces the `LUCIFER_*_BEGIN` / `LUCIFER_*_END` marker blocks and syntax-checks the result with esbuild. Do not hand-edit the injected blocks in `desktop-overlay.js`; edit the section source files. The staged `vistaar-desktop/desktop/web/` output is generated and ignored by Git. Android TV assets under `vistaar-desktop/app/src/main/assets/web/` are regenerated by `build-androidtv.cjs` and are intentionally committed.
+`inject-overlay.cjs` replaces the `LUCIFER_*_BEGIN` / `LUCIFER_*_END` marker blocks and syntax-checks the result with esbuild. Do not hand-edit the injected blocks in `desktop-overlay.js`; edit the section source files. The staged `lucifer-astrax/desktop/web/` output is generated and ignored by Git. Android TV assets under `lucifer-astrax/app/src/main/assets/web/` are regenerated by `build-androidtv.cjs` and are intentionally committed.
 
 ### Translations
 
@@ -169,13 +169,13 @@ Understand the boundary between generated output and committed source:
 
 | Generated but **intentionally tracked** | Why it is committed |
 |---|---|
-| `vistaar-desktop/desktop/overlay/desktop-overlay.js` | Desktop and TV builds copy this file directly; generated by `inject-overlay.cjs` after editing sections. |
-| `vistaar-desktop/app/src/main/assets/web/*` | Android TV WebView consumes these staged, Chrome 52-downlevelled assets at build time; regenerated by `build-androidtv.cjs`. |
+| `lucifer-astrax/desktop/overlay/desktop-overlay.js` | Desktop and TV builds copy this file directly; generated by `inject-overlay.cjs` after editing sections. |
+| `lucifer-astrax/app/src/main/assets/web/*` | Android TV WebView consumes these staged, Chrome 52-downlevelled assets at build time; regenerated by `build-androidtv.cjs`. |
 | `updates/family/i18n-table.js`, `updates/i18n/strings.json`, `LUCIFER-OPEN-SOURCE-IPTV/android/.../data/I18nTable.java` | Generated by `build-i18n.cjs`; included so Java compilation and overlay builds work without a prior generation step. |
 | `updates/branding/*.png`, `updates/screenshots/*.png` | Brand assets and release documentation screenshots. |
 | `updates/latest.json`, `updates/beta.json`, `updates/SHA256SUMS.txt` | Stable/beta manifest mirrors and release checksums used by the in-app updaters. |
 
-Generated output that must **not** be committed is listed in [`.gitignore`](.gitignore): Gradle `build/` directories, `.gradle/`, `node_modules/`, `dist/`, staged `vistaar-desktop/desktop/web/`, `updates/build/`, `updates/dist/`, `local.properties`, keystore files, packaged installers/APKs/IPKs/WGTs, logs and local checkpoints.
+Generated output that must **not** be committed is listed in [`.gitignore`](.gitignore): Gradle `build/` directories, `.gradle/`, `node_modules/`, `dist/`, staged `lucifer-astrax/desktop/web/`, `updates/build/`, `updates/dist/`, `local.properties`, keystore files, packaged installers/APKs/IPKs/WGTs, logs and local checkpoints.
 
 ## Coding Standards
 
@@ -190,7 +190,7 @@ No formatter or linter configuration exists for these languages; match surroundi
 
 ## Testing and Verification
 
-**Current status:** there is no automated test suite for the active phone, Android TV, desktop, webOS or Tizen applications, and no CI workflow. The only automated tests in the tree belong to the legacy `vistaar-desktop/web` package (`npm test` → `vitest run`), which is not wired into the active build pipeline.
+**Current status:** there is no automated test suite for the active phone, Android TV, desktop, webOS or Tizen applications, and no CI workflow. The only automated tests in the tree belong to the legacy `lucifer-astrax/web` package (`npm test` → `vitest run`), which is not wired into the active build pipeline.
 
 Contributors are expected to verify their changes directly:
 
@@ -250,8 +250,8 @@ When preparing a release:
 
 1. Bump versions consistently:
    - phone: `LUCIFER-OPEN-SOURCE-IPTV/android/app/build.gradle` (`versionCode`, `versionName`)
-   - Android TV: `vistaar-desktop/app/build.gradle.kts`
-   - desktop: `vistaar-desktop/desktop/package.json`
+   - Android TV: `lucifer-astrax/app/build.gradle.kts`
+   - desktop: `lucifer-astrax/desktop/package.json`
    - webOS / Tizen: version argument to `build-tv-ipk.cjs` / `build-tv-wgt.cjs` (and defaults in `updates/tv-app-build.cjs` when the TV line advances).
 2. Update `updates/notes.json` with release and per-platform notes.
 3. Build and verify each artifact; write/extend the release report under `updates/`.

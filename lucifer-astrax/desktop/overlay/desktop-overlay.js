@@ -951,9 +951,6 @@
   function rebrandNode(node) {
     if (!node) return
     installBrandMark(node.querySelector('.ic'))
-    Array.from(node.childNodes).forEach((n) => {
-      if (n.nodeType === 3 && /Vistaar/.test(n.nodeValue)) n.nodeValue = BRAND_NAME
-    })
     if (!node.querySelector('.vs-brand-sub')) {
       const sub = document.createElement('span')
       sub.className = 'vs-brand-sub'
@@ -976,23 +973,11 @@
       smark.classList.add('vs-splash-mark')
     }
     const sname = $('.sname')
-    if (sname && sname.textContent.trim() === 'Vistaar') sname.textContent = BRAND_NAME
-    if (!document.body.textContent.includes('Vistaar')) return
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        const parent = node.parentElement
-        if (!parent || parent.closest('script,style,textarea,input,select,option,.brand,.lbrand,.sname')) return NodeFilter.FILTER_REJECT
-        return node.nodeValue.includes('Vistaar') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
-      },
-    })
-    const nodes = []
-    while (walker.nextNode()) nodes.push(walker.currentNode)
-    nodes.forEach((node) => { node.nodeValue = node.nodeValue.replace(/Vistaar/g, BRAND_NAME) })
+    if (sname && sname.textContent.trim() !== BRAND_NAME) sname.textContent = BRAND_NAME
   }
 
-  /* Brand the first splash before it can paint. The original compiled TV
-     frontend inserts a "V" mark; hiding the mark/name until this observer has
-     replaced it prevents any Vistaar flash at app launch. */
+  /* Brand the first splash before it can paint: swap the mark and title to
+     the Lucifer AstraX emblem/name as soon as the splash exists. */
   function brandSplashNow() {
     if (splashBranded || !document.body) return
     const smark = document.querySelector('.smark')
@@ -1953,7 +1938,7 @@
       header = document.createElement('div')
       header.className = 'header'
       header.innerHTML = [
-        '<div class="brand">Vistaar</div>',
+        '<div class="brand">LUCIFER ASTRAX</div>',
         '<div class="nav">',
         '<div class="pill icon" data-tab="search">' + svgIcon('M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z', 24) + '</div>',
         '<div class="pill" data-tab="home">Home</div>',

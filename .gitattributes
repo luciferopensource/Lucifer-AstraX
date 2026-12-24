@@ -27,9 +27,9 @@
 
 # Committed generated artefacts: source generators live in updates/ or scripts.
 # These stay in the repository because desktop/TV builds consume them directly.
-vistaar-desktop/desktop/overlay/desktop-overlay.js linguist-generated=true
-vistaar-desktop/app/src/main/assets/web/app.js linguist-generated=true
-vistaar-desktop/app/src/main/assets/web/desktop-overlay.js linguist-generated=true
+lucifer-astrax/desktop/overlay/desktop-overlay.js linguist-generated=true
+lucifer-astrax/app/src/main/assets/web/app.js linguist-generated=true
+lucifer-astrax/app/src/main/assets/web/desktop-overlay.js linguist-generated=true
 updates/family/i18n-table.js linguist-generated=true
 updates/i18n/strings.json linguist-generated=true
 LUCIFER-OPEN-SOURCE-IPTV/android/app/src/main/java/com/luciferopensource/iptv/data/I18nTable.java linguist-generated=true

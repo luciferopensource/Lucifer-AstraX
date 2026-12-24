@@ -22,7 +22,7 @@ on launch (at most every 12 h, `update-state.json` in app data) and via
 **Settings -> Library -> Check for updates**. Shows the in-app Update / Later
 popup, downloads `Lucifer-AstraX-Desktop-x64.exe` to temp, verifies SHA-256,
 runs the NSIS installer silently and relaunches. Existing app data is migrated
-from the old LUCIFER/Vistaar user-data folder automatically.
+from legacy user-data folders automatically.
 
 Test overrides: `LUCIFER_UPDATE_URL=http://host/latest.json`,
 `LUCIFER_UPDATE_CHECK_DELAY_MS=1500`.

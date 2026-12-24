@@ -92,10 +92,10 @@ Version 2.1.0 / TV 0.13.0 added a shared diagnostics capability (“Channel kyu 
 | Platform | Common issues and guidance |
 |---|---|
 | Android phone | If Android blocks installation of the downloaded update, allow the app to install unknown apps in system settings. Updates keep the same signing key; a “package appears to be invalid” error usually indicates a corrupted download, so retry the download from the release page. |
-| Android TV | Uses the same debug signing key and package `com.vistaar.tv` as the previous VISTAAR release so it installs in place. Watch Next requires Android 8.0+; voice search needs a speech-recognition service on the device. |
+| Android TV | Uses the same debug signing key and package `com.vistaar.tv` as previous releases so it installs in place. Watch Next requires Android 8.0+; voice search needs a speech-recognition service on the device. |
 | Windows desktop | Run the NSIS installer. If the update check fails, download the latest installer from the release page; verify SHA-256 against the manifest or `updates/SHA256SUMS.txt`. |
-| LG webOS | Install the IPK with the webOS developer tooling (`ares-install` / Developer Mode); keep the helper service at the same version. Real-device installation guides are in `vistaar-desktop/docs/webos-install.md`. |
-| Samsung Tizen | The WGT is unsigned and will be rejected until signed with a Samsung/Tizen certificate profile. See `vistaar-desktop/docs/tizen-install.md`. Tizen cannot host the LAN remote server. |
+| LG webOS | Install the IPK with the webOS developer tooling (`ares-install` / Developer Mode); keep the helper service at the same version. Real-device installation guides are in `lucifer-astrax/docs/webos-install.md`. |
+| Samsung Tizen | The WGT is unsigned and will be rejected until signed with a Samsung/Tizen certificate profile. See `lucifer-astrax/docs/tizen-install.md`. Tizen cannot host the LAN remote server. |
 | Update channel | Switch Stable / Beta under Settings (phone), **TV & Desktop Controls** (TV/desktop) or the TV updater. Beta uses `updates/beta.json`; if a beta build regresses, switch back to Stable. |
 | TV app refuses to download the update | TV web apps cannot silently install packages; they open the release download link. Android TV downloads the APK through its native installer when the manifest provides a trusted GitHub URL and SHA-256. |
 

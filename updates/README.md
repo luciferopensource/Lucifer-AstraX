@@ -197,9 +197,9 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 - `LUCIFER-OPEN-SOURCE-IPTV/android/` — Android phone app (Java, Media3,
   catalog, EPG, reminders, phone remote, updater).
-- `vistaar-desktop/app/` — Android TV native app (Kotlin, WebView UI, Media3
+- `lucifer-astrax/app/` — Android TV native app (Kotlin, WebView UI, Media3
   native player, EPG pill + reminder bridge, native LAN remote server, updater).
-- `vistaar-desktop/desktop/` — Windows Electron wrapper + shared TV frontend
+- `lucifer-astrax/desktop/` — Windows Electron wrapper + shared TV frontend
   staging (`scripts/build-tv-web.cjs`, `overlay/desktop-overlay.js`, `tv-base/`),
   desktop updater and remote server.
 - `updates/` — build/publish scripts, TV helper service, Android TV hook and
@@ -221,7 +221,7 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 ```powershell
 # Windows installer (stages TV frontend, builds NSIS x64)
-cd vistaar-desktop\desktop
+cd lucifer-astrax\desktop
 npm run dist:win
 # -> dist\Lucifer-AstraX-Desktop-x64.exe
 
@@ -230,7 +230,7 @@ cd LUCIFER-OPEN-SOURCE-IPTV\android
 gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
-# Android TV debug APK (same debug key as old VISTAAR)
+# Android TV debug APK (same debug key as previous releases)
 node updates\build-androidtv.cjs 0.13.0 --build
 # -> updates\build\Lucifer-AstraX-AndroidTV-0.13.0.apk
 

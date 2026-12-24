@@ -1,4 +1,4 @@
-/* Vistaar design system for the web (webOS/Tizen). Tokens and shapes follow Theme.kt: near-black ground, white-fill focus, one blue accent. 1920x1080 canvas. */
+/* Lucifer AstraX design system for the web (webOS/Tizen). Tokens and shapes follow Theme.kt: near-black ground, white-fill focus, one blue accent. 1920x1080 canvas. */
 :root{--bg:#07080a;--surface:#16191f;--surface2:#0e1014;--text:#f5f6f8;--text2:#d7dbe1;--muted:#a3a9b4;--dim:#7e8592;--ink:#07080a;--ink2:#3b4250;--accent:#5aa9ff;--accent-dk:#1a64c8;--live:#e5262f;--glass:rgba(22,25,31,.62);--hair:rgba(255,255,255,.08);--sel:rgba(255,255,255,.16);--fill:rgba(255,255,255,.14);--amber:#f2b544}
 *{box-sizing:border-box}
 html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--bg);color:var(--text);font-family:Roboto,"Helvetica Neue",Arial,sans-serif}
@@ -185,12 +185,12 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--b
 .rbox{position:absolute;left:460px;top:130px;width:1000px}.rbox h1{font-size:calc(48px * var(--vs-font-scale,1));font-weight:600;margin:0}.rorig{font-size:calc(22px * var(--vs-font-scale,1));color:var(--muted);margin:8px 0 24px}.rfield{height:96px;line-height:92px;padding:0 28px;border-radius:20px;background:var(--surface);border:2px solid rgba(90,169,255,.6);font-size:calc(34px * var(--vs-font-scale,1));font-weight:600;white-space:nowrap;overflow:hidden;margin-bottom:16px}.rbtns{display:flex;margin-top:12px}.rbtns .bigbtn{flex:1;margin:0 0 0 16px}.rbtns .bigbtn:first-child{margin-left:0}
 .srow .tick{margin-left:14px;color:var(--accent);display:flex}.srow .tick.off{visibility:hidden}.srow.focus .tick{color:var(--accent-dk)}
 
-/* vistaar ui: home card logo */
+/* lucifer ui: home card logo */
 .card .clogo{position:absolute;left:0;right:0;top:0;bottom:70px;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .card .clogo .logo{width:132px;height:132px;background:transparent;border-radius:0}
 .card .clogo .logo img{max-width:132px;max-height:132px;object-fit:contain}
 
-/* vistaar ui: language chip */
+/* lucifer ui: language chip */
 .col-cats .langcat{height:56px;margin:0 0 8px 0;font-size:calc(20px * var(--vs-font-scale,1))}
 .col-cats .langcat .n{color:var(--text);font-weight:600}
 

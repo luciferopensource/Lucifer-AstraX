@@ -83,7 +83,7 @@ This is a community open-source project. No response-time SLA, bug bounty, payme
 
 ### Phone Remote & Sync (LAN Server)
 
-The remote server is implemented in `vistaar-desktop/desktop/remote-server.cjs`, mirrored for webOS (`updates/webos-service/remote-server.js`), and in Kotlin for Android TV (`RemoteServer.kt`).
+The remote server is implemented in `lucifer-astrax/desktop/remote-server.cjs`, mirrored for webOS (`updates/webos-service/remote-server.js`), and in Kotlin for Android TV (`RemoteServer.kt`).
 
 - **Network exposure:** binds `0.0.0.0` on the home LAN, accepts requests only from private/loopback addresses and serves pairing information only on that interface.
 - **Pairing:** a 6-digit pairing code is generated for the QR/URL. New clients pair via `POST /api/pair`; repeated wrong codes (five failures on desktop/webOS) trigger a temporary lockout. Client capacity is capped. Paired clients receive a random 32-hex token.

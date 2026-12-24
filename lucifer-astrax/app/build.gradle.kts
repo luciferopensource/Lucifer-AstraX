@@ -7,8 +7,8 @@ android {
     namespace = "com.luciferopensource.tv"
     compileSdk = 34
     defaultConfig {
-        // Kept as com.vistaar.tv so the LUCIFER TV app updates the old VISTAAR
-        // installation in place (same debug signing key, user data kept).
+        // Preserved for update continuity with earlier installations
+        // (same debug signing key and user data kept). Do not change it.
         applicationId = "com.vistaar.tv"
         minSdk = 23
         targetSdk = 34

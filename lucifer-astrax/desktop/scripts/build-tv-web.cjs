@@ -286,7 +286,7 @@ app = replaceOnce(app,
   `R.loadSource(f?(()=>{let __w=Ao(o.play.url,c,y);return __w!==o.play.url?__w:(T?o.play.url:c8(o.play.url,T))})():o.play.url)`,
   'hls source')
 app = replaceOnce(app,
-  `let __tok=l8(o.play.url);if(Object.keys(p).length>0&&!__tok){if(!await Mc())throw new Error("StreamBox needs the Vistaar helper service on this TV");if(u!==this.gen)return}if(Object.keys(f).length){`,
+  `let __tok=l8(o.play.url);if(Object.keys(p).length>0&&!__tok){if(!await Mc())throw new Error("StreamBox needs the Lucifer AstraX helper service on this TV");if(u!==this.gen)return}if(Object.keys(f).length){`,
   `let __tok=l8(o.play.url);let __proxy="";try{__proxy=await Mc()||""}catch(__e){}if(u!==this.gen)return;if(Object.keys(p).length>0&&!__proxy&&!__tok)throw new Error("StreamBox needs the Lucifer AstraX helper service on this TV");let __ckUrl=o.play.clearKeyUrl||r.clearKeyUrl||r.licenseUrl||"";if(!Object.keys(f).length&&__ckUrl){try{f=await __vsLoadClearKeys(__ckUrl,p,__proxy);if(u!==this.gen)return;if(Object.keys(f).length){o.play.clearKeys=f;r.clearKeys=f}}catch(__e){}}if(Object.keys(f).length){`,
   'dash helper')
 app = replaceOnce(app,
