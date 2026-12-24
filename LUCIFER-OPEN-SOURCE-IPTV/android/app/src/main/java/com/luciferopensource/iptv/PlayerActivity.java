@@ -71,7 +71,11 @@ import androidx.media3.ui.SubtitleView;
 import com.bumptech.glide.Glide;
 import com.luciferopensource.iptv.data.CatalogRepository;
 import com.luciferopensource.iptv.data.Channel;
+import com.luciferopensource.iptv.data.ChannelMeta;
+import com.luciferopensource.iptv.data.DiagLog;
+import com.luciferopensource.iptv.data.DvrRecorder;
 import com.luciferopensource.iptv.data.EpgRepository;
+import com.luciferopensource.iptv.data.NetworkPolicy;
 import com.luciferopensource.iptv.data.Sources;
 import com.luciferopensource.iptv.data.StreamRef;
 import com.luciferopensource.iptv.data.Prefs;
@@ -142,6 +146,13 @@ public class PlayerActivity extends BaseActivity {
     private View pipControl;
     private View subtitlesControl;
     private View sleepControl;
+    private View recordControl;
+    private View downloadControl;
+    private DvrRecorder dvrRecorder;
+    private boolean dvrRecording;
+    private boolean vodDownloading;
+    private int transferSeq;
+    private boolean capNoticeShown;
 
     // Gestures, brightness / volume swipe and double-tap seek.
     private GestureDetector gestureDetector;
@@ -670,6 +681,11 @@ public class PlayerActivity extends BaseActivity {
         addControl(button(R.drawable.ic_aspect, this::aspectDialog), "Aspect ratio");
         sleepControl = button(R.drawable.ic_sleep, this::sleepDialog);
         addControl(sleepControl, "Sleep timer");
+        recordControl = button(R.drawable.ic_record, this::toggleDvrRecording);
+        addControl(recordControl, "Record stream");
+        downloadControl = button(R.drawable.ic_download, this::toggleVodDownload);
+        downloadControl.setVisibility(View.GONE);
+        addControl(downloadControl, "Download video");
         pipControl = button(R.drawable.ic_pip, this::enterPip);
         addControl(pipControl, "Picture-in-Picture");
         if (Build.VERSION.SDK_INT < 26 || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
@@ -804,7 +820,7 @@ public class PlayerActivity extends BaseActivity {
         controlsTwo.removeAllViews();
         boolean wide = getResources().getConfiguration().screenWidthDp >= 560;
         int split = wide ? controlButtons.size() : (controlButtons.size() + 1) / 2;
-        if (split > 6 && !wide) split = 6;
+        if (split > 7 && !wide) split = 7;
         for (int i = 0; i < controlButtons.size(); i++) {
             LinearLayout target = i < split ? controlsOne : controlsTwo;
             target.addView(controlButtons.get(i));
@@ -835,10 +851,24 @@ public class PlayerActivity extends BaseActivity {
         retry.setBackground(Ui.rounded(ui.accent, Ui.dp(this, 12)));
         retry.setPadding(Ui.dp(this, 22), Ui.dp(this, 10), Ui.dp(this, 22), Ui.dp(this, 10));
         retry.setOnClickListener(v -> retry());
+        TextView diag = Ui.chip(this, "Diagnose", false, v -> {
+            Intent d = new Intent(this, DiagnosticsActivity.class);
+            if (channel != null) d.putExtra(DiagnosticsActivity.EXTRA_CHANNEL_ID, channel.id);
+            startActivity(d);
+        });
+        diag.setTextSize(14);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.addView(retry);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.leftMargin = Ui.dp(this, 10);
+        row.addView(diag, dlp);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 14);
-        errorBox.addView(retry, lp);
+        errorBox.addView(row, lp);
         return errorBox;
     }
 
@@ -890,7 +920,110 @@ public class PlayerActivity extends BaseActivity {
                 .placeholder(R.drawable.logo_placeholder).error(R.drawable.logo_placeholder)
                 .fitCenter().into(logo);
         loadEpgStrip(true);
+        updateTransferControls();
         Ui.applyTypography(topBar);
+    }
+
+    private StreamRef activeStreamRef() {
+        if (currentCandidate != null && currentCandidate.ref != null) return currentCandidate.ref;
+        if (channel == null) return null;
+        StreamRef r = channel.streamFor(prefs.activeSource());
+        if (r == null) r = channel.primaryStream();
+        if (r == null && !channel.streams.isEmpty()) r = channel.streams.values().iterator().next();
+        return r;
+    }
+
+    private void updateTransferControls() {
+        if (recordControl != null) recordControl.setVisibility(channel == null ? View.GONE : View.VISIBLE);
+        boolean canDownload = channel != null && ChannelMeta.isVod(channel) && DvrRecorder.canSave(this, activeStreamRef());
+        if (downloadControl != null) downloadControl.setVisibility(canDownload || vodDownloading ? View.VISIBLE : View.GONE);
+        tintTransferIcons();
+    }
+
+    private void tintTransferIcons() {
+        try {
+            int fg = Ui.playerText(this);
+            if (recordControl instanceof ViewGroup && ((ViewGroup) recordControl).getChildCount() > 0) {
+                View c = ((ViewGroup) recordControl).getChildAt(0);
+                if (c instanceof ImageView) ((ImageView) c).setColorFilter(dvrRecording ? 0xFFFF4D6D : fg);
+            }
+            if (downloadControl instanceof ViewGroup && ((ViewGroup) downloadControl).getChildCount() > 0) {
+                View c = ((ViewGroup) downloadControl).getChildAt(0);
+                if (c instanceof ImageView) ((ImageView) c).setColorFilter(vodDownloading ? ui.accent2 : fg);
+            }
+            if (recordControl != null) recordControl.setContentDescription(dvrRecording ? "Stop recording" : "Record stream");
+            if (downloadControl != null) downloadControl.setContentDescription(vodDownloading ? "Cancel download" : "Download video");
+        } catch (Exception ignored) { }
+    }
+
+    private void stopActiveTransfer() {
+        transferSeq++;
+        DvrRecorder r = dvrRecorder;
+        dvrRecorder = null;
+        dvrRecording = false;
+        vodDownloading = false;
+        if (r != null) { try { r.stop(); } catch (Exception ignored) { } }
+        tintTransferIcons();
+    }
+
+    private void toggleDvrRecording() {
+        if (dvrRecording) {
+            stopActiveTransfer();
+            Ui.toast(this, "Finishing recording…");
+            return;
+        }
+        if (vodDownloading) { Ui.toast(this, "A download is already running"); return; }
+        StreamRef ref = activeStreamRef();
+        final String why = DvrRecorder.restriction(ref);
+        if (why != null) {
+            DiagLog.log("dvr", "Refused recording: " + why);
+            Ui.toast(this, why);
+            return;
+        }
+        final int seq = ++transferSeq;
+        dvrRecording = true;
+        dvrRecorder = new DvrRecorder(getApplicationContext(), ref, channel == null ? "channel" : channel.name, false, new DvrRecorder.Listener() {
+            @Override public void onUpdate(String message) { if (seq == transferSeq && !isFinishing()) { /* progress in logs */ } }
+            @Override public void onDone(boolean ok, String path, String message) {
+                if (seq != transferSeq) return;
+                dvrRecording = false; dvrRecorder = null; tintTransferIcons(); updateTransferControls();
+                Ui.toast(PlayerActivity.this, message);
+            }
+        });
+        dvrRecorder.start();
+        tintTransferIcons();
+        Ui.toast(this, "Recording started · " + (channel == null ? "" : channel.name));
+    }
+
+    private void toggleVodDownload() {
+        if (vodDownloading) {
+            stopActiveTransfer();
+            Ui.toast(this, "Download cancelled");
+            return;
+        }
+        if (channel == null || !ChannelMeta.isVod(channel)) return;
+        if (dvrRecording) { Ui.toast(this, "Stop recording first"); return; }
+        StreamRef ref = activeStreamRef();
+        final String why = DvrRecorder.restriction(ref);
+        if (why != null) {
+            DiagLog.log("dvr", "Refused download: " + why);
+            Ui.toast(this, why);
+            return;
+        }
+        final int seq = ++transferSeq;
+        vodDownloading = true;
+        dvrRecorder = new DvrRecorder(getApplicationContext(), ref, channel.name, true, new DvrRecorder.Listener() {
+            @Override public void onUpdate(String message) { if (seq == transferSeq && !isFinishing()) { try { meta.setText(message); } catch (Exception ignored) { } } }
+            @Override public void onDone(boolean ok, String path, String message) {
+                if (seq != transferSeq) return;
+                vodDownloading = false; dvrRecorder = null; tintTransferIcons(); updateTransferControls();
+                if (channel != null) { try { meta.setText(channel.meta()); } catch (Exception ignored) { } }
+                Ui.toast(PlayerActivity.this, message);
+            }
+        });
+        dvrRecorder.start();
+        tintTransferIcons();
+        Ui.toast(this, "Download started · " + channel.name);
     }
 
     // ------------------------------------------------------------------
@@ -1072,6 +1205,7 @@ public class PlayerActivity extends BaseActivity {
         boolean expired = looksExpiredPlayback(error);
         String shortErr = error == null ? "" : error;
         if (shortErr.length() > 120) shortErr = shortErr.substring(0, 120);
+        DiagLog.log("failover", (currentCandidate == null ? "?" : currentCandidate.sourceName) + " failed: " + shortErr);
         repo().reportPlayback(currentCandidate.sourceId, false,
                 expired ? "StreamBox ID expired" : (shortErr.isEmpty() ? "Playback failed" : shortErr), expired);
         int next = candidateIndex + 1;
@@ -1122,6 +1256,7 @@ public class PlayerActivity extends BaseActivity {
             resumePrompted = false;
         }
         if (currentCandidate == null && !candidates.isEmpty()) currentCandidate = candidates.get(0);
+        updateTransferControls();
         final StreamRef ref = currentCandidate == null ? null : currentCandidate.ref;
         if (ref == null || ref.url == null || ref.url.isEmpty()) {
             showError("No stream is available for this channel.");
@@ -1346,11 +1481,39 @@ public class PlayerActivity extends BaseActivity {
                 .build();
     }
 
+    /** Mobile data quality cap in px height (0 = uncapped / on Wi-Fi). */
+    private int mobileCapHeight() {
+        if (NetworkPolicy.isWifiOrEthernet(this)) return 0;
+        return prefs.effectiveMobileCap();
+    }
+
+    private void applyDataSaverCap(ExoPlayer p) {
+        int cap = mobileCapHeight();
+        if (p == null || cap <= 0) return;
+        try {
+            int w = Math.round(cap * 16f / 9f);
+            int bitrate = cap <= 480 ? 1200000 : (cap <= 720 ? 2600000 : 5000000);
+            TrackSelectionParameters.Builder b = p.getTrackSelectionParameters().buildUpon()
+                    .setMaxVideoSize(w, cap).setMaxVideoBitrate(bitrate);
+            p.setTrackSelectionParameters(b.build());
+            DiagLog.log("network", "Mobile data cap " + cap + "p (max " + bitrate / 1000 + " kbps) · " + NetworkPolicy.transportLabel(this));
+            if (!capNoticeShown) {
+                capNoticeShown = true;
+                Ui.toast(this, "Mobile data" + (prefs.dataSaver() ? " · Data saver" : "") + ": capped to " + cap + "p");
+            }
+        } catch (Exception e) { DiagLog.log("network", "Cap failed: " + e.getMessage()); }
+    }
+
     private void startPlayer(int gen, StreamRef ref, String url, String mimeType,
                              String token, String tokenHost,
                              Map<String, String> keys, Map<String, String> headers) {
         if (gen != playGeneration.get() || isFinishing() || isDestroyed()) return;
-
+        try {
+            String host = Uri.parse(url).getHost();
+            DiagLog.log("player", "open " + (currentCandidate == null ? "stream" : currentCandidate.sourceName) + " type=" + (mimeType == null ? "auto" : mimeType)
+                    + " host=" + host + " drmKeys=" + (keys == null ? 0 : keys.size()) + " headers=" + (headers == null ? 0 : headers.size())
+                    + " cap=" + mobileCapHeight() + "p");
+        } catch (Exception ignored) { }
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(UA)
                 .setDefaultRequestProperties(headers)
@@ -1424,6 +1587,7 @@ public class PlayerActivity extends BaseActivity {
                 .setLoadControl(buildLoadControl())
                 .build();
         player = p;
+        applyDataSaverCap(p);
         playerView.setPlayer(p);
         applyVolumeToPlayer();
         updateAudioUi();
@@ -1510,6 +1674,7 @@ public class PlayerActivity extends BaseActivity {
     private void showError(String message) {
         // Never render the raw provider message here: it can contain a signed URL.
         String code = message == null ? "" : message;
+        DiagLog.log("player-error", code.length() > 220 ? code.substring(0, 220) : code);
         loading.setVisibility(View.GONE);
         String friendly = "Playback failed.";
         String lower = code.toLowerCase(Locale.ROOT);
@@ -1569,6 +1734,7 @@ public class PlayerActivity extends BaseActivity {
         if (next >= ids.size()) next = 0;
         Channel c = repo().find(ids.get(next));
         if (c == null) return;
+        if (dvrRecorder != null) stopActiveTransfer();
         saveVodProgress(true);
         resetReconnectAttempts();
         index = next;
@@ -1718,6 +1884,19 @@ public class PlayerActivity extends BaseActivity {
         return null;
     }
 
+    private int[] firstTextPick(Tracks tracks) {
+        if (tracks == null) return null;
+        List<Tracks.Group> groups = tracks.getGroups();
+        for (int gi = 0; gi < groups.size(); gi++) {
+            Tracks.Group group = groups.get(gi);
+            if (group.getType() != C.TRACK_TYPE_TEXT) continue;
+            for (int ti = 0; ti < group.length; ti++) {
+                if (group.isTrackSupported(ti)) return new int[]{gi, ti};
+            }
+        }
+        return null;
+    }
+
     private int[] findTextPick(Tracks tracks, String key) {
         if (tracks == null || key == null || key.isEmpty()) return null;
         List<Tracks.Group> groups = tracks.getGroups();
@@ -1734,7 +1913,7 @@ public class PlayerActivity extends BaseActivity {
 
     private String trackPrefSignature() {
         if (channel == null) return "";
-        return channel.id + "|" + prefs.playerQuality() + "|" + prefs.audioPref(channel.id)
+        return channel.id + "|" + prefs.playerQuality() + "|" + mobileCapHeight() + "|" + prefs.captionsAlways() + "|" + prefs.audioPref(channel.id)
                 + "|" + prefs.subtitlePref(channel.id);
     }
 
@@ -1750,6 +1929,8 @@ public class PlayerActivity extends BaseActivity {
         TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
 
         int q = prefs.playerQuality();
+        int cap = mobileCapHeight();
+        if (cap > 0 && (q == 0 || q > cap)) q = cap;
         if (q == 0) {
             b.clearOverridesOfType(C.TRACK_TYPE_VIDEO);
         } else {
@@ -1772,7 +1953,18 @@ public class PlayerActivity extends BaseActivity {
         b.clearOverridesOfType(C.TRACK_TYPE_TEXT);
         String subPref = prefs.subtitlePref(channel.id);
         if ("off".equals(subPref)) {
-            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+            if (prefs.captionsAlways()) {
+                b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
+                int[] anyText = firstTextPick(tracks);
+                if (anyText != null) b.setOverrideForType(new TrackSelectionOverride(
+                        groups.get(anyText[0]).getMediaTrackGroup(), anyText[1]));
+                else {
+                    String lc = languageCode(channel.language);
+                    if (!lc.isEmpty()) b.setPreferredTextLanguage(lc);
+                }
+            } else {
+                b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+            }
         } else if ("auto".equals(subPref)) {
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
             String lc = languageCode(channel.language);
@@ -2399,6 +2591,7 @@ public class PlayerActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
+        if (dvrRecorder != null) stopActiveTransfer();
         saveVodProgress(true);
         unregisterNetworkMonitor();
         resetReconnectAttempts();

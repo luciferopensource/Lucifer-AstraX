@@ -41,6 +41,21 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
+## DVR & VOD Downloads, Playback Diagnostics, Data Saver & Accessibility (2.1.0 / TV 0.13.0 / phone 2.1.0)
+
+- **Playback diagnostics ("Channel kyu nahi chal raha?"):**
+  - **Android phone (`DiagnosticsActivity`):** Settings > Diagnostics or the **Diagnose** button on the player error panel runs native checks: transport/network policy, HTTP status with plain-language hints, DNS lookup, TLS handshake/certificate, HLS playlist summary, DRM/ClearKey key detection and recent playback logs; **Copy logs** copies the full report to the clipboard.
+  - **Windows desktop (`vistaar:diagnose`):** the main process runs Node.js DNS lookup, TLS certificate/cipher, HTTP status/redirects, HLS playlist analysis and DRM/ClearKey inspection; the shared diagnostics screen shows cards + logs and **Copy logs** writes the report to the Windows clipboard via `vistaar:copy-text`.
+  - **Android TV / LG webOS / Samsung Tizen:** the shared overlay diagnostics screen runs WebView HTTP/HLS/DRM checks (CORS permitting) and shows recent logs; Android TV copies through the `AndroidTV.copyToClipboard` bridge, webOS/Tizen use the browser clipboard/execCommand fallback. DNS/TLS inspection is desktop/phone-only.
+- **DVR recordings & VOD downloads (clear/free streams only):**
+  - **Android phone (`DvrRecorder`, `DvrActivity`):** the Record button in the player records live clear streams (direct MP4/WebM/MKV or followed clear HLS; `.ts` or fMP4 -> `.mp4`) into `Movies/Lucifer AstraX/Recordings`, and Download saves VOD titles into `Downloads`. DRM/ClearKey, license-protected, DASH and encrypted HLS (`#EXT-X-KEY`) streams are refused with an explanation. Settings > Recordings & Downloads lists saved files with Play/Delete.
+  - **Windows desktop:** Download in the player HUD saves clear VOD/HLS into `Downloads\Lucifer AstraX` (HLS segments assembled to `.ts`/`.mp4`, progress/cancel events, Open downloads folder row); the DVR recording timer (Off / 15 / 30 / 60 min options in TV & Desktop Controls) auto-stops tray recording.
+  - **Android TV / webOS / Tizen:** download and DVR storage are not part of the TV builds in this release (use the phone app or Windows desktop).
+- **Update channel:** Stable / Beta selector on phone Settings (Update channel), Windows/TV **TV & Desktop Controls** and the TV updater overlay. Beta reads `https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/beta.json`.
+- **Phone data controls (`NetworkPolicy`):** Data saver caps video to 480p on mobile data; Wi-Fi only blocks playback on mobile data with a dialog offering Wi-Fi settings or Turn off Wi-Fi only; Mobile data quality cap (Off / 480p / 720p / 1080p) is applied through Media3 `TrackSelectionParameters` (Data saver overrides to 480p).
+- **Accessibility & captions:** Larger text (phone 125%; desktop/TV ~120%), High contrast palette and Captions on by default on phone, Windows and TV; phone Search gains a voice microphone using Android speech recognition with a "not available on this device" fallback.
+- **Kept from 2.0.0:** Profiles (Family / Personal / Kids), Parental Lock & Kids Mode, 6-language UI, quick zapping, mini player, EPG & reminders, Smart Source Failover, Source Health, Backup QR and Phone Remote & Sync. Package IDs/signing keys are unchanged (data kept); Tizen WGT remains unsigned.
+
 ## TV-Specific Features, Family Profiles & Parental Lock, Multi-Language UI (2.0.0 / TV 0.12.0 / phone 2.0.0)
 
 - **Android TV:**
@@ -172,11 +187,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.0.0 (code 16) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.0.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.12.0 (code 13) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.12.0 | `Lucifer-AstraX-webOS-0.12.0.ipk` |
-| Samsung Tizen (unsigned) | 0.12.0 | `Lucifer-AstraX-Tizen-0.12.0.wgt` |
+| Android phone | 2.1.0 (code 17) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.0 (code 14) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.13.0 | `Lucifer-AstraX-webOS-0.13.0.ipk` |
+| Samsung Tizen (unsigned) | 0.13.0 | `Lucifer-AstraX-Tizen-0.13.0.wgt` |
 
 ## Source layout
 
@@ -196,7 +211,10 @@ mirrors the manifest to the repository `main` branch on every publish.
   - `updates/playback/overlay-playback-section.js` — Playback Polish overlay.
   - `updates/failover/overlay-failover-section.js` — Smart Source Failover.
   - `updates/epg/overlay-epg-section.js` — EPG Mini Guide & Reminders.
+  - `updates/tvpro/overlay-tvpro2-section.js` — Playback diagnostics, desktop VOD/HLS download, DVR timer, update channel and accessibility rows.
   - `updates/remote/overlay-remote-section.js` — Phone Remote & Sync + Backup QR.
+  - Phone 2.1.0 additions: `data/DvrRecorder.java`, `DiagnosticsActivity.java`, `DvrActivity.java`, `data/NetworkPolicy.java`, `data/DiagLog.java`.
+  - Desktop 2.1.0 additions: diagnostics/VOD download/DVR timer IPC in `main.cjs`, clipboard copy (`vistaar:copy-text`), update channel state in `updater.cjs`.
 - `updates/branding/` — AstraX logo SVG/PNG sources and generator.
 
 ## Build commands
@@ -213,16 +231,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as old VISTAAR)
-node updates\build-androidtv.cjs 0.12.0 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.12.0.apk
+node updates\build-androidtv.cjs 0.13.0 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.0.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.12.0
-# -> updates\build\Lucifer-AstraX-webOS-0.12.0.ipk
+node updates\build-tv-ipk.cjs 0.13.0
+# -> updates\build\Lucifer-AstraX-webOS-0.13.0.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.12.0
-# -> updates\build\Lucifer-AstraX-Tizen-0.12.0.wgt
+node updates\build-tv-wgt.cjs 0.13.0
+# -> updates\build\Lucifer-AstraX-Tizen-0.13.0.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

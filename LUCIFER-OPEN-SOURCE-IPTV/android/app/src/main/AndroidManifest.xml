@@ -56,6 +56,12 @@
             android:name=".ParentalActivity"
             android:exported="false" />
         <activity
+            android:name=".DiagnosticsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".DvrActivity"
+            android:exported="false" />
+        <activity
             android:name=".CollectionsActivity"
             android:exported="false" />
         <activity

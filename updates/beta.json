@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-24T09:14:43.596Z",
+  "repo": "luciferopensource/Lucifer-AstraX",
+  "releaseNotes": "Lucifer AstraX 2.1.0 / TV 0.13.0 / phone 2.1.0 - DVR & VOD Downloads, Playback Diagnostics, Data Saver & Accessibility.\n\nNEW Playback diagnostics (\"Channel kyu nahi chal raha?\"): HTTP status, DNS lookup, TLS certificate/cipher, HLS playlist check, DRM/ClearKey detection and recent playback logs with one-tap Copy logs. The Windows desktop app runs full Node.js DNS/TLS/HTTP/HLS/DRM checks; Android phones run native checks; Android TV, LG webOS and Samsung Tizen show WebView checks and copyable logs. A Diagnose button appears on the player error panel, and Settings gains a Diagnostics row.\n\nNEW DVR & Downloads (clear/free streams only): record live channels and download VOD titles on Android phones (direct MP4/WebM/MKV or clear HLS -> .ts/.mp4) into Movies/Lucifer AstraX/Recordings and Downloads, with a Recordings & Downloads manager (Play/Delete). Windows desktop downloads VOD/HLS into Downloads\\Lucifer AstraX and adds a DVR auto-stop timer. Windows desktop adds Download for clear VOD/HLS and a DVR auto-stop timer. DRM/ClearKey, license-protected, DASH and encrypted HLS streams are refused with a clear message.\n\nNEW Update channel: switch between Stable and Beta pre-release builds on the phone (Settings > Update channel), Windows and TV controls screen, and the TV updater overlay. Beta builds read updates/beta.json.\n\nNEW Phone data controls: Data saver (caps video to 480p on mobile data), Wi-Fi only (blocks playback on mobile data with a dialog offering Wi-Fi settings or turn off), and mobile data quality cap (Off/480p/720p/1080p). NEW Accessibility & captions: Larger text, High contrast and Captions on by default on phone, Windows and TV; voice search microphone in the phone Search screen.\n\nIncludes all 2.0.0 and earlier features (Profiles & Parental Lock/Kids Mode, 6-language UI, quick zapping, mini player, EPG, failover, source health, phone remote/sync). Package IDs and signing keys are unchanged so data is kept; Tizen WGT remains unsigned.",
+  "platforms": {
+    "android": {
+      "versionName": "2.1.0",
+      "versionCode": 17,
+      "file": "Lucifer-AstraX-Phone.apk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
+      "sha256": "de6e076e75f34d733d843f67347a3e8cfbba5a964b523883b46368b5d88f9d34",
+      "size": 4555236,
+      "notes": "Lucifer AstraX 2.1.0 for Android phones (com.luciferopensource.iptv, versionCode 17, same signing key):\n- NEW DVR recording & VOD download: Record button in the player saves clear live streams (direct or clear HLS; .ts or fMP4 -> .mp4); Download saves VOD titles; files live in Movies/Lucifer AstraX/Recordings and Downloads. DRM/ClearKey/DASH/encrypted HLS streams are refused with an explanation.\n- NEW Recordings & Downloads manager (Settings > Recordings & Downloads): grouped list with Play and Delete.\n- NEW Playback diagnostics (Settings > Diagnostics and Diagnose on the player error panel): transport, HTTP status with plain-language hints, DNS lookup, TLS handshake/certificate, HLS playlist summary, DRM/ClearKey key detection and recent playback logs with Copy logs.\n- NEW Update channel: Stable or Beta pre-release manifests.\n- NEW Data & network: Data saver (480p cap on mobile data), Wi-Fi only guard with Wi-Fi settings / Turn off dialog, and mobile data quality cap (Off/480p/720p/1080p) applied to Media3 track selection.\n- NEW Accessibility & captions: Larger text (125%), High contrast palette, Captions on by default; voice search microphone in Search (Android speech recognition, graceful fallback when unavailable).\n- Keeps Profiles/Parental Lock/Kids Mode, 6-language UI, Powerful Search, Favourites folders/groups, Playback Polish, EPG, Smart Source Failover, Source Health, Backup QR and Phone Remote/Sync."
+    },
+    "windows": {
+      "version": "2.1.0",
+      "versionName": "2.1.0",
+      "file": "Lucifer-AstraX-Desktop-x64.exe",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
+      "sha256": "4b38a832219dacf67083fd00d7afb266186bb86ede0299e8c5ee61bd226e2047",
+      "size": 122168518,
+      "notes": "Lucifer AstraX 2.1.0 for Windows:\n- NEW Playback diagnostics screen with Diagnose entry in the player error box and TV & Desktop Controls: full DNS lookup, TLS certificate/cipher, HTTP status with hints, HLS playlist analysis, DRM/ClearKey detection and recent logs; Copy logs copies the full report to the Windows clipboard.\n- NEW VOD & HLS download: Download button in the player downloads clear VOD MP4/HLS streams into Downloads\\Lucifer AstraX (HLS assembled to .ts/.mp4) with progress and cancel; DRM/ClearKey/DASH/encrypted HLS are refused; Downloads folder shortcut.\n- NEW DVR recording timer in TV & Desktop Controls (Off/15/30/60 min) stops tray recording automatically after the chosen duration.\n- NEW Update channel toggle (Stable / Beta) persisted by the desktop updater; live status from the main process.\n- NEW Accessibility & captions rows: High contrast, Larger text and Captions on by default.\n- Keeps 2.0.0 features: mini player, Picture-in-Picture, multi-window, keyboard shortcuts, tray recording, Profiles/Kids/Parental Lock, 6-language UI, EPG, failover, source health and phone remote/sync."
+    },
+    "androidtv": {
+      "version": "0.13.0",
+      "versionName": "0.13.0",
+      "versionCode": 14,
+      "file": "Lucifer-AstraX-AndroidTV.apk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
+      "sha256": "b56d2a46734ddbdc6579265efd28052e36b3a1b7e5e8ae1eb470933e74dd0fd4",
+      "size": 7144380,
+      "notes": "Lucifer AstraX 0.13.0 for Android TV (com.vistaar.tv, versionCode 14, same key/data):\n- NEW Playback diagnostics screen and Diagnose entry in the player error panel: stream/HTTP status, HLS playlist and DRM/ClearKey checks with Copy logs (uses the new AndroidTV.copyToClipboard bridge). DNS/TLS details are shown as not inspectable inside the TV WebView.\n- Shared TV & Desktop Controls gains an Update channel selector (Stable / Beta) honored by the TV updater (raw updates/beta.json mirror).\n- Shared TV & Desktop Controls gains Accessibility rows: High contrast, Larger text and Captions on by default.\n- VOD download and the DVR recording timer remain Windows desktop-only features (use the phone app for Downloads on mobile).\n- Keeps 0.12.0 features: voice search, Watch Next (Android 8.0+), decoder/tunneled playback, native quick zapping, Profiles/Parental Lock/Kids Mode, 6-language UI, EPG/reminders, backup QR and Phone Remote & Sync. Compatible with older Android TV WebView (Chrome 52 downleveled bundle)."
+    },
+    "webos": {
+      "version": "0.13.0",
+      "versionName": "0.13.0",
+      "file": "Lucifer-AstraX-webOS-0.13.0.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.0.ipk",
+      "sha256": "ac466a3372920b45614f0dea45ceb3d1604eb59075b56ebeeb7e645c951ae30b",
+      "size": 670014,
+      "notes": "Lucifer AstraX 0.13.0 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.0):\n- NEW Playback diagnostics screen with HTTP/HLS/DRM checks, recent logs and Copy logs; Diagnose button on player errors and a Diagnostics entry in TV & Desktop Controls.\n- NEW Update channel (Stable / Beta), High contrast, Larger text and Captions on by default in shared TV & Desktop Controls; the TV updater honors the Beta manifest mirror.\n- VOD download and DVR recording timer are not part of the webOS build (Windows desktop and Android phones host downloads/recording).\n- Keeps 0.12.0 features: quick zapping, mini player, recents, Profiles/Parental Lock/Kids Mode, 6-language UI, EPG, failover, source health and Phone Remote/Sync. Same package ID keeps data."
+    },
+    "tizen": {
+      "version": "0.13.0",
+      "versionName": "0.13.0",
+      "file": "Lucifer-AstraX-Tizen-0.13.0.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.0.wgt",
+      "sha256": "7040c009f8172dbb44dccc5af3f924467d35acd7ee0721b635c929c62f3e7472",
+      "size": 868468,
+      "notes": "Lucifer AstraX 0.13.0 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile before installing):\n- NEW Playback diagnostics screen (HTTP/HLS/DRM checks, recent logs, Copy logs) and Diagnose action on player errors.\n- NEW Update channel (Stable / Beta), High contrast, Larger text and Captions on by default in shared TV & Desktop Controls; the TV updater honors the Beta manifest mirror.\n- DNS/TLS details are not inspectable from the Tizen WebView; HTTP, HLS playlist and DRM/ClearKey checks and recent logs are shown with Copy logs.\n- VOD download and DVR recording timer are not part of the Tizen build (Windows desktop and Android phones host downloads/recording).\n- Keeps 0.12.0 features: quick zapping, floating mini player, recents, Profiles/Parental Lock/Kids Mode, 6-language UI, EPG/reminders, failover, source health and Backup QR. Tizen cannot host the phone-remote LAN server; WGT must be signed before installing."
+    }
+  }
+}

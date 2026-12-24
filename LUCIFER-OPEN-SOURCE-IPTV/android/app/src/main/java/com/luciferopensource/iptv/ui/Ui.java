@@ -61,6 +61,16 @@ public final class Ui {
 
     public static Palette palette(Context context) {
         Prefs p = app(context).prefs();
+        if (p.highContrast()) {
+            if (p.isLight()) {
+                return new Palette(0xFFFFFFFF, 0xFFFFFFFF, 0xFFEDEDED, 0xFF000000,
+                        0xFF111111, 0xFF222222, 0xFF0033CC, 0xFFA3001B, 0xFFB00020,
+                        0xFF8A5A00, 0x66000000);
+            }
+            return new Palette(0xFF000000, 0xFF0A0A0A, 0xFF151515, 0xFFFFFFFF,
+                    0xFFF2F2F2, 0xFFCFCFCF, 0xFFFFE600, 0xFF00E5FF, 0xFFFF453A,
+                    0xFFFFD60A, 0x66FFFFFF);
+        }
         if (p.isLight()) {
             return new Palette(0xFFF3F6FB, 0xFFFFFFFF, 0xFFE7ECF5, 0xFF11151D,
                     0xFF4C5666, 0xFF6B7280, 0xFF5B3DF5, 0xFF007E9A, 0xFFC81E3A,

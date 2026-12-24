@@ -15,6 +15,7 @@ const SEARCH_SECTION = path.join(ROOT, 'updates', 'search', 'overlay-search-sect
 const FAMILY_SECTION = path.join(ROOT, 'updates', 'family', 'overlay-family-section.js')
 const I18N_TABLE = path.join(ROOT, 'updates', 'family', 'i18n-table.js')
 const TVPRO_SECTION = path.join(ROOT, 'updates', 'tvpro', 'overlay-tvpro-section.js')
+const TVPRO2_SECTION = path.join(ROOT, 'updates', 'tvpro', 'overlay-tvpro2-section.js')
 const QR = path.join(ROOT, 'updates', 'remote', 'qrcode-generator.min.js')
 
 function replaceBlock(text, begin, end, body, label) {
@@ -43,7 +44,8 @@ if (family) {
   const table = fs.readFileSync(I18N_TABLE, 'utf8')
   overlay = replaceBlock(overlay, '/* LUCIFER_FAMILY_BEGIN */', '/* LUCIFER_FAMILY_END */', table + '\n' + family, 'family')
 }
-const tvpro = fs.existsSync(TVPRO_SECTION) ? fs.readFileSync(TVPRO_SECTION, 'utf8') : ''
+let tvpro = fs.existsSync(TVPRO_SECTION) ? fs.readFileSync(TVPRO_SECTION, 'utf8') : ''
+if (tvpro && fs.existsSync(TVPRO2_SECTION)) tvpro += '\n' + fs.readFileSync(TVPRO2_SECTION, 'utf8')
 if (tvpro) overlay = replaceBlock(overlay, '/* LUCIFER_TVPRO_BEGIN */', '/* LUCIFER_TVPRO_END */', tvpro, 'tvpro')
 fs.writeFileSync(OVERLAY, overlay)
 try {

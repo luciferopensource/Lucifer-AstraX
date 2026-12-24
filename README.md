@@ -16,11 +16,11 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.0.0 (code 16) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.0.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.12.0 (code 13) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS TV | 0.12.0 | `Lucifer-AstraX-webOS-0.12.0.ipk` |
-| Samsung Tizen TV (unsigned WGT) | 0.12.0 | `Lucifer-AstraX-Tizen-0.12.0.wgt` |
+| Android phone | 2.1.0 (code 17) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.0 (code 14) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.13.0 | `Lucifer-AstraX-webOS-0.13.0.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.13.0 | `Lucifer-AstraX-Tizen-0.13.0.wgt` |
 
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
@@ -36,6 +36,12 @@ All builds are published with SHA-256 hashes in
 
 ## Features
 
+- **DVR & VOD Downloads, Playback Diagnostics, Data Saver & Accessibility (2.1.0 / TV 0.13.0 / phone 2.1.0):**
+  - **Playback diagnostics ("Channel kyu nahi chal raha?"):** HTTP status with plain-language hints, DNS lookup, TLS handshake/certificate, HLS playlist analysis, DRM/ClearKey detection and recent playback logs with **Copy logs**. Native checks on Android phones, full Node.js checks on Windows desktop, WebView checks with copyable logs on Android TV / LG webOS / Samsung Tizen. Reachable from Settings/Controls and a **Diagnose** button on the player error panel.
+  - **DVR recordings & VOD downloads (clear/free streams only):** Android phones get Record (live clear streams, direct or clear HLS) and Download (VOD titles) with a Recordings & Downloads manager (Play/Delete) in `Movies/Lucifer AstraX`; Windows desktop downloads clear VOD/HLS to `Downloads\Lucifer AstraX` and adds a DVR auto-stop recording timer. DRM/ClearKey, license-protected, DASH and encrypted HLS streams are refused with a clear explanation.
+  - **Update channel:** Stable / Beta pre-release builds on phone Settings, TV & Desktop Controls and the TV updater overlay (Beta reads `updates/beta.json`).
+  - **Phone data controls:** **Data saver** (480p cap on mobile data), **Wi-Fi only** guard with Wi-Fi settings / Turn off dialog, and **mobile data quality cap** (Off / 480p / 720p / 1080p) applied to Media3 track selection.
+  - **Accessibility & captions:** **Larger text** (phone 125%, desktop/TV ~120%), **High contrast** palette, **Captions on by default** and voice search microphone in phone Search.
 - **TV-Specific Features, Family Profiles & Multi-Language UI (2.0.0 / TV 0.12.0 / phone 2.0.0):**
   - **Android TV:** Google Assistant / voice search (Voice button + remote Search/Assist key), **Watch Next** cards on the Android TV home screen (Android 8+, deep links back into the app), **Auto / Hardware / Software decoder** toggle, **tunneled playback** for smoother 4K, and **native quick zapping** (Ch+/Ch?, direct channel number, 0 / Last-channel recall, on-screen channel OSD).
   - **LG webOS / Samsung Tizen / Android TV WebView:** **quick channel zapping** (Ch+/Ch?, digits with numeric OSD, 0/Backspace/L last channel), **Recents strip** on Home and a **floating mini player** for native HLS/MP4 streams (Back restores full playback).
@@ -87,9 +93,33 @@ All builds are published with SHA-256 hashes in
 
 ## Screenshots
 
-| Profiles & Parental Lock | TV & Desktop Controls |
+| Playback diagnostics (Desktop) | TV & Desktop Controls (2.1.0 rows) |
 |---|---|
-| ![Profiles & Parental Lock](updates/screenshots/astrax-profiles-parental.png) | ![TV & Desktop Controls](updates/screenshots/astrax-tv-desktop-controls.png) |
+| ![Desktop diagnostics](updates/screenshots/astrax-2.1.0-desktop-diagnostics.png) | ![Desktop controls](updates/screenshots/astrax-2.1.0-desktop-controls.png) |
+
+| Playback diagnostics (Android phone) | Recordings & Downloads (Android phone) |
+|---|---|
+| ![Phone diagnostics](updates/screenshots/astrax-2.1.0-phone-diagnostics.png) | ![Phone DVR list](updates/screenshots/astrax-2.1.0-phone-dvr-list.png) |
+
+| DVR recording live (Android phone) | Wi-Fi only guard (Android phone) |
+|---|---|
+| ![Phone DVR recording](updates/screenshots/astrax-2.1.0-phone-dvr-recording.png) | ![Phone Wi-Fi only](updates/screenshots/astrax-2.1.0-phone-wifi-only.png) |
+
+| Data & network (Android phone) | Data quality cap |
+|---|---|
+| ![Phone data controls](updates/screenshots/astrax-2.1.0-phone-data-controls.png) | ![Phone data cap](updates/screenshots/astrax-2.1.0-phone-data-cap.png) |
+
+| Update channel | High contrast + larger text |
+|---|---|
+| ![Update channel](updates/screenshots/astrax-2.1.0-phone-update-channel.png) | ![High contrast](updates/screenshots/astrax-2.1.0-phone-high-contrast.png) |
+
+| Larger text | Voice search (phone) |
+|---|---|
+| ![Larger text](updates/screenshots/astrax-2.1.0-phone-large-text.png) | ![Voice search](updates/screenshots/astrax-2.1.0-phone-voice-search.png) |
+
+| Diagnose on player error | Profiles & Parental Lock |
+|---|---|
+| ![Player error Diagnose](updates/screenshots/astrax-2.1.0-phone-error-diagnose.png) | ![Profiles & Parental Lock](updates/screenshots/astrax-profiles-parental.png) |
 
 | Multi-language UI (Tamil home + recents) | Quick zapping OSD |
 |---|---|
@@ -174,19 +204,20 @@ cd LUCIFER-OPEN-SOURCE-IPTV\android
 gradle :app:assembleRelease
 
 # Android TV (same debug signing key as previous builds)
-node updates\build-androidtv.cjs 0.12.0 --build
+node updates\build-androidtv.cjs 0.13.0 --build
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.12.0
+node updates\build-tv-ipk.cjs 0.13.0
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.12.0
+node updates\build-tv-wgt.cjs 0.13.0
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
 node updates\publish-update.cjs --github
 ```
 
 See [`updates/README.md`](updates/README.md),
+[`updates/ASTRAX-2.1.0-REPORT.md`](updates/ASTRAX-2.1.0-REPORT.md),
 [`updates/ASTRAX-2.0.0-REPORT.md`](updates/ASTRAX-2.0.0-REPORT.md),
 [`updates/ASTRAX-1.3.0-REPORT.md`](updates/ASTRAX-1.3.0-REPORT.md),
 [`updates/ASTRAX-1.2.0-REPORT.md`](updates/ASTRAX-1.2.0-REPORT.md) and

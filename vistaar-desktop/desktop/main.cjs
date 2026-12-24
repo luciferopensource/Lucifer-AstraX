@@ -1,9 +1,12 @@
 'use strict'
 
-const { app, BrowserWindow, protocol, session, ipcMain, shell, dialog, Tray, Menu, nativeImage, screen } = require('electron')
+const { app, BrowserWindow, protocol, session, ipcMain, shell, dialog, Tray, Menu, nativeImage, screen, clipboard } = require('electron')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const http = require('node:http')
+const https = require('node:https')
+const dns = require('node:dns')
 const { pathToFileURL } = require('node:url')
 const sources = require('./sources.cjs')
 const updater = require('./updater.cjs')
@@ -39,6 +42,8 @@ if (!gotLock) {
   const allWindows = new Set()
   let recording = null
   let recordTray = null
+  const activeDownloads = new Map()
+  let downloadSeq = 0
   const windowFor = (event) => {
     try {
       const w = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null
@@ -166,6 +171,7 @@ if (!gotLock) {
     w.on('closed', () => {
       allWindows.delete(w)
       try { if (recording && recording.owner === w.webContents) finishRecording() } catch { /* ignore */ }
+      try { for (const job of activeDownloads.values()) if (job.owner === w.webContents) { job.cancelled = true; try { job.req && job.req.destroy() } catch { /* ignore */ } try { job.ws && job.ws.destroy() } catch { /* ignore */ } } } catch { /* ignore */ }
       if (win === w) win = allWindows.values().next().value || null
     })
     const sendFullscreen = () => {
@@ -295,6 +301,331 @@ if (!gotLock) {
     return r.filePath
   }
 
+  /* -------- Diagnostics + VOD download helpers (TV/Desktop overlay) -------- */
+  function downloadDirectory() {
+    const dir = path.join(app.getPath('downloads'), 'Lucifer AstraX')
+    try { fs.mkdirSync(dir, { recursive: true }) } catch { /* ignore */ }
+    return dir
+  }
+  function safeFileName(raw) {
+    let v = String(raw == null ? '' : raw).replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '')
+    if (!v) v = 'video'
+    return v.slice(0, 48)
+  }
+  function sendDownloadEvent(owner, data) {
+    try { if (owner && !owner.isDestroyed()) owner.send('vistaar:download-event', data) } catch { /* ignore */ }
+  }
+  function requestHeadersFor(payload) {
+    const h = {}
+    const src = (payload && payload.headers) || {}
+    for (const k of Object.keys(src)) {
+      if (/^(host|content-length|connection|accept-encoding|transfer-encoding|upgrade|keep-alive)$/i.test(k)) continue
+      const v = src[k]
+      if (v != null && String(v) !== '') h[k] = String(v)
+    }
+    if (!Object.keys(h).some((k) => /^user-agent$/i.test(k))) h['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LuciferAstraX/2.0'
+    return h
+  }
+  function probeHttpHop(urlStr, headers, isHlsGuess) {
+    return new Promise((resolve) => {
+      let u
+      try { u = new URL(urlStr) } catch { resolve({ error: 'Invalid URL' }); return }
+      const lib = u.protocol === 'https:' ? https : u.protocol === 'http:' ? http : null
+      if (!lib) { resolve({ error: 'Unsupported protocol ' + u.protocol }); return }
+      const h = Object.assign({}, headers || {})
+      if (!Object.keys(h).some((k) => /^user-agent$/i.test(k))) h['User-Agent'] = 'Mozilla/5.0 LuciferAstraX-Diagnostics'
+      if (!isHlsGuess && !Object.keys(h).some((k) => /^range$/i.test(k))) h['Range'] = 'bytes=0-2047'
+      const start = Date.now()
+      let done = false
+      const finish = (v) => { if (done) return; done = true; resolve(v) }
+      let req
+      try {
+        req = lib.request(u, { method: 'GET', headers: h, timeout: 9000 }, (res) => {
+          const limit = isHlsGuess ? 262144 : 4096
+          const chunks = []
+          let total = 0
+          const out = { status: res.statusCode, message: res.statusMessage, headers: res.headers, body: '', elapsedMs: Date.now() - start, url: u.toString() }
+          if (u.protocol === 'https:') {
+            try {
+              const sock = res.socket
+              const cert = sock.getPeerCertificate ? sock.getPeerCertificate() : null
+              out.tls = {
+                protocol: sock.getProtocol ? sock.getProtocol() : '',
+                cipher: sock.getCipher ? ((sock.getCipher() || {}).name || '') : '',
+                subject: cert && cert.subject ? cert.subject.CN : '',
+                issuer: cert && cert.issuer ? cert.issuer.CN : '',
+                validTo: cert ? cert.valid_to : '',
+              }
+            } catch (e) { out.tls = { error: e.message } }
+          }
+          res.on('data', (c) => {
+            if (done) return
+            const remain = limit - total
+            if (remain > 0) { const take = c.length > remain ? c.slice(0, remain) : c; chunks.push(take); total += take.length }
+            if (total >= limit) { try { res.destroy() } catch { /* ignore */ } out.body = Buffer.concat(chunks).toString('utf8'); finish(out) }
+          })
+          res.on('end', () => { out.body = Buffer.concat(chunks).toString('utf8'); finish(out) })
+          res.on('error', (err) => { out.error = (err.code ? err.code + ': ' : '') + err.message; finish(out) })
+        })
+      } catch (e) { finish({ error: e.message, elapsedMs: Date.now() - start }); return }
+      req.on('timeout', () => { try { req.destroy(new Error('Request timed out')) } catch { /* ignore */ } })
+      req.on('error', (err) => finish({ error: (err.code ? err.code + ': ' : '') + err.message, elapsedMs: Date.now() - start }))
+      req.end()
+    })
+  }
+  async function diagnosePayload(payload) {
+    const checks = []
+    const push = (status, label, detail) => checks.push({ status, label, detail: String(detail == null ? '' : detail) })
+    const p = payload || {}
+    const url = String(p.url || '').trim()
+    push('INFO', 'Channel', String(p.channelName || 'Channel') + (p.category ? ' · ' + p.category : '') + (p.vod ? ' · VOD' : '') + (p.source ? ' · ' + p.source : ''))
+    if (!/^https?:\/\//i.test(url)) {
+      push('FAIL', 'Stream', 'No direct HTTP stream URL resolved for this channel/source. Check StreamBox source health or try a Free TV playlist link.')
+      return { checks }
+    }
+    let u
+    try { u = new URL(url) } catch { push('FAIL', 'Stream', 'Invalid stream URL'); return { checks } }
+    push('INFO', 'Stream', 'Type: ' + (p.dash || /\.mpd(\?|$)/i.test(url) ? 'DASH' : (url.split('?')[0].toLowerCase().endsWith('.m3u8') ? 'HLS' : 'Progressive/Other')) + ' · headers=' + Object.keys(p.headers || {}).length + ' · ' + u.protocol + '//' + u.host + u.pathname)
+    const keyCount = Array.isArray(p.clearKeys) ? p.clearKeys.length : (Number(p.clearKeys) || 0)
+    const drmDone = { v: false }
+    if (keyCount > 0) { push('OK', 'DRM / keys', 'ClearKey keys embedded: ' + keyCount + ' key(s). Playback can decrypt; recording/download of DRM-protected streams is blocked.'); drmDone.v = true }
+    else if (p.licenseUrl) { let lh = '?'; try { lh = new URL(p.licenseUrl).host } catch { /* ignore */ } push('WARN', 'DRM / keys', 'ClearKey license fetch required from ' + lh + '. A successful token/ClearKey exchange is needed to play.'); drmDone.v = true }
+    else if (p.dash || /\.mpd(\?|$)/i.test(url)) { push('FAIL', 'DRM / keys', 'DASH stream without ClearKey keys or license URL — cannot decrypt.'); drmDone.v = true }
+    // DNS
+    try {
+      const t = Date.now()
+      const addrs = await dns.promises.lookup(u.hostname, { all: true })
+      push(addrs.length ? 'OK' : 'FAIL', 'DNS', u.hostname + ' · ' + addrs.map((a) => a.address).join(', ') + ' (' + (Date.now() - t) + ' ms)')
+    } catch (e) { push('FAIL', 'DNS', 'Lookup failed: ' + (e.code || e.message)) }
+    // HTTP/TLS with redirects
+    let current = url
+    let body = ''
+    let hls = false
+    for (let hop = 0; hop < 6; hop++) {
+      const guess = current.split('?')[0].toLowerCase().endsWith('.m3u8')
+      const r = await probeHttpHop(current, p.headers || {}, guess)
+      if (r.error) { push('FAIL', 'HTTP', 'Connection failed: ' + r.error); return { checks } }
+      if (r.tls) {
+        if (r.tls.error) push('WARN', 'TLS', 'TLS connected but certificate info unavailable: ' + r.tls.error)
+        else push('OK', 'TLS', (r.tls.protocol || 'TLS') + ' · cipher ' + (r.tls.cipher || '?') + ' · cert ' + (r.tls.subject || '?') + ' · issuer ' + (r.tls.issuer || '?') + (r.tls.validTo ? ' · expires ' + r.tls.validTo : ''))
+      } else {
+        push('OK', 'TLS', 'Plain HTTP (no TLS) · connected in ' + r.elapsedMs + ' ms')
+      }
+      const ct = String(r.headers['content-type'] || '')
+      hls = guess || /mpegurl|m3u8/i.test(ct)
+      body = r.body || ''
+      if (r.status >= 300 && r.status < 400) {
+        const loc = r.headers.location
+        if (!loc) { push('FAIL', 'HTTP', 'HTTP ' + r.status + ' redirect with no Location header'); return { checks } }
+        let next
+        try { next = new URL(loc, current) } catch { push('FAIL', 'HTTP', 'Bad redirect Location'); return { checks } }
+        push('INFO', 'HTTP redirect', 'HTTP ' + r.status + ' · ' + next.host + next.pathname)
+        current = next.toString()
+        continue
+      }
+      const ok = r.status >= 200 && r.status < 300
+      let hint = ''
+      if (r.status === 401 || r.status === 403) hint = ' · request rejected (token, cookie, Referer or geo/DRM restriction)'
+      else if (r.status === 404) hint = ' · stream URL not found / expired'
+      else if (r.status === 458) hint = ' · JioTV session/token rejected'
+      else if (r.status >= 500) hint = ' · source server error'
+      const parts = ['Status ' + r.status + (r.message ? ' ' + r.message : ''), 'Content-Type: ' + (ct || 'unknown')]
+      if (r.headers['content-length']) parts.push('length=' + r.headers['content-length'])
+      if (r.headers['accept-ranges']) parts.push('ranges=' + r.headers['accept-ranges'])
+      if (r.headers['location'] && !ok) parts.push('Location: ' + r.headers['location'])
+      push(ok ? 'OK' : 'FAIL', 'HTTP', parts.join(' · ') + ' · ' + r.elapsedMs + ' ms' + hint)
+      break
+    }
+    if (hls && body) {
+      let segments = 0, variants = 0, keysFound = 0, maps = 0, endlist = false, keyMethod = ''
+      for (const raw of body.split(/\r?\n/)) {
+        const l = raw.trim()
+        if (l.startsWith('#EXT-X-STREAM-INF')) variants++
+        else if (l.startsWith('#EXT-X-KEY')) {
+          keysFound++
+          const mi = l.indexOf('METHOD=')
+          if (mi >= 0) { const e = l.indexOf(',', mi); keyMethod = (e > 0 ? l.substring(mi + 7, e) : l.substring(mi + 7)).trim() }
+        } else if (l.startsWith('#EXT-X-MAP')) maps++
+        else if (l.startsWith('#EXT-X-ENDLIST')) endlist = true
+        else if (l && !l.startsWith('#')) segments++
+      }
+      push('OK', 'HLS playlist', (variants > 0 ? 'Master playlist with ' + variants + ' variant(s)' : 'Media playlist with ' + segments + ' segment(s)') + (endlist ? ' · VOD/ENDLIST' : ' · live/sliding window') + (maps > 0 ? ' · fMP4 map' : ''))
+      if (!drmDone.v) {
+        if (keysFound > 0 && keyMethod && !/^NONE$/i.test(keyMethod)) push('WARN', 'DRM / keys', 'Playlist uses #EXT-X-KEY METHOD=' + keyMethod + ' · encrypted HLS; recording/download blocked and playback may need a key server.')
+        else push('OK', 'DRM / keys', 'Clear HLS playlist (no EXT-X-KEY / license) · free stream; DVR/download should work.')
+      }
+    }
+    return { checks }
+  }
+
+  function fetchDownloadBuffer(urlStr, headers, job, maxBytes) {
+    return new Promise((resolve, reject) => {
+      const fail = (e) => reject(e instanceof Error ? e : new Error(String(e)))
+      if (job && job.cancelled) { fail(new Error('cancelled')); return }
+      let u
+      try { u = new URL(urlStr) } catch { fail(new Error('Invalid URL')); return }
+      const lib = u.protocol === 'https:' ? https : u.protocol === 'http:' ? http : null
+      if (!lib) { fail(new Error('Unsupported URL ' + u.protocol)); return }
+      const h = Object.assign({}, headers || {})
+      if (!/^https?:\/\//i.test(String(headers && headers.__url || '')) && !Object.keys(h).some((k) => /^user-agent$/i.test(k))) h['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LuciferAstraX/2.0'
+      const req = lib.get(u, { headers: h, timeout: 25000 }, (res) => {
+        job.req = req
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume()
+          let next
+          try { next = new URL(res.headers.location, u).toString() } catch { fail(new Error('Bad redirect')); return }
+          fetchDownloadBuffer(next, headers, job, maxBytes).then(resolve, reject)
+          return
+        }
+        if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); fail(new Error('HTTP ' + res.statusCode)); return }
+        const chunks = []; let total = 0
+        res.on('data', (c) => {
+          total += c.length
+          if (total > maxBytes) { try { req.destroy() } catch { /* ignore */ } fail(new Error('Response too large')); return }
+          chunks.push(c)
+        })
+        res.on('end', () => resolve(Buffer.concat(chunks)))
+        res.on('error', (e) => fail(new Error(job && job.cancelled ? 'cancelled' : e.message)))
+      })
+      req.on('timeout', () => { try { req.destroy(new Error('timeout')) } catch { /* ignore */ } })
+      req.on('error', (e) => fail(new Error(job && job.cancelled ? 'cancelled' : (e.code || e.message))))
+    })
+  }
+  function downloadDirectToFile(urlStr, partPath, headers, job, onProgress) {
+    return new Promise((resolve, reject) => {
+      if (job.cancelled) { reject(new Error('cancelled')); return }
+      let u
+      try { u = new URL(urlStr) } catch { reject(new Error('Invalid URL')); return }
+      const lib = u.protocol === 'https:' ? https : u.protocol === 'http:' ? http : null
+      if (!lib) { reject(new Error('Unsupported URL')); return }
+      const h = Object.assign({}, headers || {})
+      const req = lib.get(u, { headers: h, timeout: 30000 }, (res) => {
+        job.req = req
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume()
+          let next
+          try { next = new URL(res.headers.location, u).toString() } catch { reject(new Error('Bad redirect')); return }
+          downloadDirectToFile(next, partPath, headers, job, onProgress).then(resolve, reject)
+          return
+        }
+        if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return }
+        const total = Number(res.headers['content-length']) || 0
+        let received = 0
+        const ws = fs.createWriteStream(partPath)
+        job.ws = ws
+        res.on('data', (c) => { received += c.length; onProgress(received, total) })
+        res.on('error', (e) => reject(new Error(job.cancelled ? 'cancelled' : e.message)))
+        ws.on('error', (e) => reject(e))
+        ws.on('finish', () => resolve({ bytes: received, total }))
+        res.pipe(ws)
+      })
+      req.on('timeout', () => { try { req.destroy(new Error('timeout')) } catch { /* ignore */ } })
+      req.on('error', (e) => reject(new Error(job.cancelled ? 'cancelled' : (e.code || e.message))))
+    })
+  }
+  function parseMediaPlaylist(text, baseUrl) {
+    const out = { segments: [], maps: [], encrypted: false, encryption: '', endList: false }
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const l = raw.trim()
+      if (!l) continue
+      if (l.startsWith('#EXT-X-KEY:')) {
+        const mi = l.indexOf('METHOD=')
+        if (mi >= 0) { const e = l.indexOf(',', mi); const m = (e > 0 ? l.substring(mi + 7, e) : l.substring(mi + 7)).trim(); if (m && !/^NONE$/i.test(m)) { out.encrypted = true; out.encryption = m } }
+      } else if (l.startsWith('#EXT-X-MAP:')) {
+        const i = l.indexOf('URI="'); if (i >= 0) { const start = i + 5, end = l.indexOf('"', start); if (end > start) { try { out.maps.push(new URL(l.substring(start, end), baseUrl).toString()) } catch { /* ignore */ } } }
+      } else if (l.startsWith('#EXT-X-ENDLIST')) out.endList = true
+      else if (!l.startsWith('#')) { try { out.segments.push(new URL(l, baseUrl).toString()) } catch { /* ignore */ } }
+    }
+    return out
+  }
+  function pickHlsVariant(text, baseUrl) {
+    const lines = String(text || '').split(/\r?\n/)
+    let best = null, bestBw = -1
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i].trim()
+      if (!l.startsWith('#EXT-X-STREAM-INF')) continue
+      let bw = 0
+      const m = /BANDWIDTH=(\d+)/.exec(l); if (m) bw = Number(m[1]) || 0
+      for (let j = i + 1; j < lines.length; j++) {
+        const u = lines[j].trim(); if (!u || u.startsWith('#')) continue
+        try { const abs = new URL(u, baseUrl).toString(); if (bw >= bestBw) { bestBw = bw; best = abs } } catch { /* ignore */ }
+        break
+      }
+    }
+    return best
+  }
+  function startDownloadJob(owner, payload) {
+    const url = String((payload && payload.url) || '').trim()
+    if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'Stream URL is not downloadable' }
+    const keys = Array.isArray(payload.clearKeys) ? payload.clearKeys.length : 0
+    if ((payload && payload.dash) || /\.mpd(\?|$)/i.test(url) || keys > 0 || (payload && payload.licenseUrl)) return { ok: false, error: 'DRM / ClearKey / DASH / license-protected streams cannot be downloaded' }
+    const id = 'dl' + Date.now().toString(36) + (++downloadSeq)
+    const name = safeFileName(payload.name || 'video')
+    const stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)
+    const cleanPath = url.split('?')[0].toLowerCase()
+    const lib = https
+    const job = { id, owner, payload, headers: requestHeadersFor(payload), cancelled: false, req: null, ws: null, baseName: name + '_' + stamp, isHls: cleanPath.endsWith('.m3u8'), dir: downloadDirectory(), lastEvent: 0, path: '' }
+    activeDownloads.set(id, job)
+    runDownloadJob(job).catch((e) => {
+      try { if (job.ws) job.ws.destroy() } catch { /* ignore */ }
+      try { if (job.partPath) fs.unlinkSync(job.partPath) } catch { /* ignore */ }
+      activeDownloads.delete(id)
+      sendDownloadEvent(owner, { id, status: job.cancelled ? 'cancelled' : 'error', message: job.cancelled ? 'Download cancelled' : String((e && e.message) || e) })
+    })
+    return { ok: true, id, name: job.baseName }
+  }
+  async function runDownloadJob(job) {
+    const progress = (received, total) => {
+      const now = Date.now()
+      if (now - job.lastEvent < 350 && received < total) return
+      job.lastEvent = now
+      sendDownloadEvent(job.owner, { id: job.id, status: 'progress', received, total, percent: total > 0 ? Math.min(100, Math.round(received * 100 / total)) : 0 })
+    }
+    if (!job.isHls) {
+      const clean = job.payload.url.split('?')[0].toLowerCase()
+      const dot = clean.lastIndexOf('.')
+      let ext = '.mp4'
+      if (dot > clean.lastIndexOf('/')) { const e = clean.substring(dot); if (/^\.(mp4|m4v|webm|mkv|mov|ts)$/.test(e)) ext = e }
+      job.path = path.join(job.dir, job.baseName + ext)
+      job.partPath = job.path + '.part'
+      await downloadDirectToFile(job.payload.url, job.partPath, job.headers, job, progress)
+    } else {
+      let playlistUrl = job.payload.url
+      let text = (await fetchDownloadBuffer(playlistUrl, job.headers, job, 1024 * 1024)).toString('utf8')
+      if (/#EXT-X-STREAM-INF/.test(text)) {
+        const variant = pickHlsVariant(text, playlistUrl)
+        if (!variant) throw new Error('HLS master playlist has no variant')
+        playlistUrl = variant
+        text = (await fetchDownloadBuffer(playlistUrl, job.headers, job, 1024 * 1024)).toString('utf8')
+      }
+      const pl = parseMediaPlaylist(text, playlistUrl)
+      if (pl.encrypted) throw new Error('Encrypted HLS (' + pl.encryption + ') cannot be downloaded')
+      if (!pl.segments.length) throw new Error('HLS playlist has no segments')
+      const firstSeg = pl.segments[0].split('?')[0].toLowerCase()
+      const fmp4 = pl.maps.length > 0 || /\.(m4s|mp4)$/.test(firstSeg)
+      job.path = path.join(job.dir, job.baseName + (fmp4 ? '.mp4' : '.ts'))
+      job.partPath = job.path + '.part'
+      const ws = fs.createWriteStream(job.partPath)
+      job.ws = ws
+      const write = (buf) => new Promise((resolve, reject) => { ws.write(buf, (err) => err ? reject(err) : resolve()) })
+      if (fmp4 && pl.maps.length) { const init = await fetchDownloadBuffer(pl.maps[0], job.headers, job, 64 * 1024 * 1024); await write(init) }
+      for (let i = 0; i < pl.segments.length; i++) {
+        if (job.cancelled) throw new Error('cancelled')
+        const seg = await fetchDownloadBuffer(pl.segments[i], job.headers, job, 512 * 1024 * 1024)
+        await write(seg)
+        progress(i + 1, pl.segments.length)
+      }
+      await new Promise((resolve, reject) => { ws.end(() => resolve()); ws.on('error', reject) })
+    }
+    if (job.cancelled) throw new Error('cancelled')
+    if (!fs.existsSync(job.partPath) || fs.statSync(job.partPath).size <= 0) throw new Error('No data was downloaded')
+    try { if (fs.existsSync(job.path)) fs.unlinkSync(job.path) } catch { /* ignore */ }
+    fs.renameSync(job.partPath, job.path)
+    const size = fs.statSync(job.path).size
+    activeDownloads.delete(job.id)
+    sendDownloadEvent(job.owner, { id: job.id, status: 'done', path: job.path, filename: path.basename(job.path), size, message: 'Downloaded ' + path.basename(job.path) + ' · ' + (size / 1048576).toFixed(1) + ' MB' })
+  }
+
   app.whenReady().then(async () => {
     try { await sources.startPlaybackProxy() } catch (e) { console.error('[playback-proxy] failed to start:', e && e.message) }
     protocol.handle('vistaar', serve)
@@ -318,6 +649,26 @@ if (!gotLock) {
     ipcMain.handle('vistaar:fetch-bytes', (_e, payload) => sources.fetchBytes(payload))
     ipcMain.handle('vistaar:proxy-fetch', (_e, payload) => sources.proxyFetch(payload))
     ipcMain.handle('vistaar:version', () => app.getVersion())
+    ipcMain.handle('vistaar:update-channel-get', () => updater.getChannel())
+    ipcMain.handle('vistaar:update-channel-set', (_e, channel) => updater.setChannel(channel))
+    ipcMain.handle('vistaar:diagnose', async (_e, payload) => {
+      try { return await diagnosePayload(payload || {}) } catch (e) { return { checks: [{ status: 'FAIL', label: 'Diagnostics', detail: String((e && e.message) || e) }] } }
+    })
+    ipcMain.handle('vistaar:download-start', (event, payload) => {
+      try { return startDownloadJob(event.sender, payload || {}) } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
+    ipcMain.on('vistaar:download-cancel', (event, id) => {
+      try {
+        const job = activeDownloads.get(String(id || ''))
+        if (!job || job.owner !== event.sender) return
+        job.cancelled = true
+        try { if (job.req) job.req.destroy() } catch { /* ignore */ }
+        try { if (job.ws) job.ws.destroy() } catch { /* ignore */ }
+      } catch { /* ignore */ }
+    })
+    ipcMain.handle('vistaar:open-downloads', async () => {
+      try { const dir = downloadDirectory(); const err = await shell.openPath(dir); return { ok: !err, path: dir, error: err || '' } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
     ipcMain.handle('vistaar:toggle-fullscreen', (event) => { const w = windowFor(event); if (w) w.setFullScreen(!w.isFullScreen()); return w ? w.isFullScreen() : false })
     ipcMain.handle('vistaar:is-fullscreen', (event) => { const w = windowFor(event); return !!(w && w.isFullScreen()) })
     // Multi-window, always-on-top mini player, system-tray recording.
@@ -365,6 +716,7 @@ if (!gotLock) {
     // the text caret) currently owns the keyboard.
     ipcMain.handle('vistaar:edit-paste', (event) => { const w = windowFor(event); if (w) w.webContents.paste(); return true })
     ipcMain.handle('vistaar:edit-copy', (event) => { const w = windowFor(event); if (w) w.webContents.copy(); return true })
+    ipcMain.handle('vistaar:copy-text', (event, text) => { try { clipboard.writeText(String(text || '')); return true } catch (err) { return false } })
     ipcMain.handle('vistaar:edit-cut', (event) => { const w = windowFor(event); if (w) w.webContents.cut(); return true })
     ipcMain.handle('vistaar:edit-select-all', (event) => { const w = windowFor(event); if (w) w.webContents.selectAll(); return true })
     // Auto-update: manifest check, Later/Update UI in the overlay, download + silent install.

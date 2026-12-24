@@ -1,5 +1,6 @@
 package com.luciferopensource.iptv;
 
+import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -110,6 +111,13 @@ public class SettingsActivity extends BaseActivity {
                 "Hindi, Marathi, Tamil, Telugu, Bengali, English",
                 com.luciferopensource.iptv.data.I18n.nativeName(prefs.uiLang()), v -> pickLanguage());
 
+        addRow(R.drawable.ic_download, "Recordings & Downloads",
+                "DVR recordings and VOD downloads - play, delete or share",
+                dvrLabel(), v -> Ui.start(this, DvrActivity.class));
+        addRow(R.drawable.ic_info, "Diagnostics",
+                "Why isn't a channel playing? HTTP status, DNS/TLS, DRM keys and copyable logs",
+                diagLabel(), v -> openDiagnostics());
+
         addSection("General");
         addRow(R.drawable.ic_home, "Startup screen", "Choose where the app opens",
                 startupLabel(), v -> startupPicker());
@@ -134,8 +142,27 @@ public class SettingsActivity extends BaseActivity {
                     rebuild();
                     Ui.toast(this, "Filters reset");
                 }));
+        addRow(R.drawable.ic_refresh, "Update channel", "Stable releases or beta pre-release builds", updateChannelLabel(), v -> gate(this::pickUpdateChannel));
         addRow(R.drawable.ic_refresh, "Check for updates", "Look for a newer Lucifer AstraX release (auto-check runs on launch)",
                 "v" + BuildConfig.VERSION_NAME, v -> AppUpdater.checkNow(this, prefs));
+
+        addSection("Data & network");
+        addRow(R.drawable.ic_playback, "Data saver", "Cap video to 480p while on mobile data (Wi-Fi stays full quality)",
+                prefs.dataSaver() ? "On" : "Off", v -> { prefs.setDataSaver(!prefs.dataSaver()); rebuild(); });
+        addRow(R.drawable.ic_playback, "Wi-Fi only", "Block playback on mobile data and ask before opening a channel",
+                prefs.wifiOnly() ? "On" : "Off", v -> { prefs.setWifiOnly(!prefs.wifiOnly()); rebuild(); });
+        addRow(R.drawable.ic_quality, "Mobile data quality cap", "Maximum video quality on mobile data - Data saver overrides to 480p",
+                mobileCapLabel(), v -> pickMobileCap());
+
+        addSection("Accessibility & captions");
+        addRow(R.drawable.ic_appearance, "Larger text", "Scale the interface text to 125% for easier reading",
+                prefs.largeText() ? "On (125%)" : "Off", v -> { prefs.setLargeText(!prefs.largeText()); recreate(); });
+        addRow(R.drawable.ic_appearance, "High contrast", "Stronger colours, pure black/white text and brighter accents",
+                prefs.highContrast() ? "On" : "Off", v -> { prefs.setHighContrast(!prefs.highContrast()); recreate(); });
+        addRow(R.drawable.ic_subtitles, "Captions on by default", "Automatically turn on available subtitles in the player",
+                prefs.captionsAlways() ? "On" : "Off", v -> { prefs.setCaptionsAlways(!prefs.captionsAlways()); rebuild(); });
+        addRow(R.drawable.ic_search, "Voice search", "Use the microphone in Search to speak a channel, programme or VOD title",
+                "Search", v -> Ui.start(this, SearchActivity.class));
 
         addSection("About");
         addRow(R.drawable.ic_info, "About Lucifer AstraX", "Open-source IPTV client · version " + BuildConfig.VERSION_NAME,
@@ -244,6 +271,9 @@ public class SettingsActivity extends BaseActivity {
         if (value != null && !value.isEmpty()) {
             TextView v = Ui.text(this, value, 12, ui.text2);
             v.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 4), 0);
+            v.setMaxWidth(Ui.dp(this, 118));
+            v.setSingleLine(true);
+            v.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(v);
         }
         ImageView chev = Ui.icon(this, R.drawable.ic_chevron, ui.muted, 18);
@@ -272,14 +302,14 @@ public class SettingsActivity extends BaseActivity {
     private String profileLabel() {
         String kind = prefs.activeProfileKind();
         String k = "kids".equals(kind) ? "Kids" : ("family".equals(kind) ? "Family" : "Personal");
-        return prefs.activeProfileName() + "  ?  " + k;
+        return prefs.activeProfileName() + "  ·  " + k;
     }
 
     private String parentalLabel() {
         if (!prefs.hasParentPin()) return "Set PIN";
         String s = prefs.parentalEnabled() ? "On" : "Off";
         int c = prefs.lockedCategories().size(), src = prefs.lockedSources().size();
-        if (c + src > 0) s += " ? " + c + " cat ? " + src + " src";
+        if (c + src > 0) s += " · " + c + " cat · " + src + " src";
         return s;
     }
 
@@ -288,12 +318,62 @@ public class SettingsActivity extends BaseActivity {
         String[] labels = new String[codes.length];
         int selected = 0;
         for (int i = 0; i < codes.length; i++) {
-            labels[i] = com.luciferopensource.iptv.data.I18n.nativeName(codes[i]) + (codes[i].equals("en") ? "" : "  ?  " + com.luciferopensource.iptv.data.I18n.englishName(codes[i]));
+            labels[i] = com.luciferopensource.iptv.data.I18n.nativeName(codes[i]) + (codes[i].equals("en") ? "" : "  ·  " + com.luciferopensource.iptv.data.I18n.englishName(codes[i]));
             if (codes[i].equals(prefs.uiLang())) selected = i;
         }
         Dialogs.options(this, "UI Language", labels, selected, i -> {
             prefs.setUiLang(codes[i]);
             recreate();
+        });
+    }
+
+    private String dvrLabel() {
+        java.io.File rec = com.luciferopensource.iptv.data.DvrRecorder.folder(this, false);
+        java.io.File dl = com.luciferopensource.iptv.data.DvrRecorder.folder(this, true);
+        int a = rec.listFiles() == null ? 0 : rec.listFiles((d, n) -> !n.endsWith(".part")).length;
+        int b = dl.listFiles() == null ? 0 : dl.listFiles((d, n) -> !n.endsWith(".part")).length;
+        return (a + b) == 0 ? "Open" : a + " rec \u00b7 " + b + " VOD";
+    }
+
+    private String diagLabel() {
+        return repo().channels().isEmpty() ? "Open" : "Run";
+    }
+
+    private void openDiagnostics() {
+        Intent i = new Intent(this, DiagnosticsActivity.class);
+        if (!prefs.recents().isEmpty()) i.putExtra(DiagnosticsActivity.EXTRA_CHANNEL_ID, prefs.recents().get(0));
+        else if (!repo().channels().isEmpty()) i.putExtra(DiagnosticsActivity.EXTRA_CHANNEL_ID, repo().channels().get(0).id);
+        startActivity(i);
+    }
+
+    private String updateChannelLabel() {
+        return "beta".equals(prefs.updateChannel()) ? "Beta" : "Stable";
+    }
+
+    private void pickUpdateChannel() {
+        String[] labels = {"Stable releases", "Beta pre-release builds"};
+        int selected = "beta".equals(prefs.updateChannel()) ? 1 : 0;
+        Dialogs.options(this, "Update channel", labels, selected, i -> {
+            String ch = i == 1 ? "beta" : "stable";
+            prefs.setUpdateChannel(ch);
+            rebuild();
+            Ui.toast(this, "Update channel: " + (ch.equals("beta") ? "Beta" : "Stable"));
+        });
+    }
+
+    private String mobileCapLabel() {
+        int cap = prefs.mobileQualityCap();
+        return cap == 0 ? "Off" : cap + "p";
+    }
+
+    private void pickMobileCap() {
+        final int[] caps = {0, 480, 720, 1080};
+        String[] labels = {"Off (use player quality)", "480p - Data saver", "720p - HD", "1080p - Full HD"};
+        int selected = 0;
+        for (int i = 0; i < caps.length; i++) if (caps[i] == prefs.mobileQualityCap()) selected = i;
+        Dialogs.options(this, "Mobile data quality cap", labels, selected, i -> {
+            prefs.setMobileQualityCap(caps[Math.max(0, Math.min(caps.length - 1, i))]);
+            rebuild();
         });
     }
 }

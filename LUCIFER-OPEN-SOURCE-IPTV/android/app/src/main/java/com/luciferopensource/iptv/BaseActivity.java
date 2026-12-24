@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.luciferopensource.iptv.data.CatalogRepository;
 import com.luciferopensource.iptv.data.Channel;
 import com.luciferopensource.iptv.data.I18n;
+import com.luciferopensource.iptv.data.NetworkPolicy;
 import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.GlassBackdrop;
@@ -41,7 +42,7 @@ public abstract class BaseActivity extends AppCompatActivity {
     private String appearanceKey() {
         return prefs.theme() + "|" + prefs.fontFamily() + "|" + prefs.fontStyle() + "|"
                 + prefs.fontSize() + "|" + prefs.glass() + "|" + prefs.glassLiquid() + "|"
-                + prefs.glassBlur();
+                + prefs.glassBlur() + "|" + prefs.highContrast();
     }
 
     @Override
@@ -109,6 +110,12 @@ public abstract class BaseActivity extends AppCompatActivity {
         openPlayerRaw(channel, list);
     }
 
+    /** Runs playback launch after enforcing the Wi-Fi only preference. */
+    protected void guardNetwork(Runnable proceed) {
+        if (NetworkPolicy.blockedByWifiOnly(this, prefs)) Dialogs.wifiOnlyDialog(this, prefs, proceed);
+        else proceed.run();
+    }
+
     private void openPlayerRaw(Channel channel, List<Channel> list) {
         ArrayList<String> ids = new ArrayList<>();
         int index = 0;
@@ -121,11 +128,15 @@ public abstract class BaseActivity extends AppCompatActivity {
             }
         }
         if (ids.isEmpty()) ids.add(channel.id);
-        Intent i = new Intent(this, PlayerActivity.class);
-        i.putExtra(PlayerActivity.EXTRA_ID, channel.id);
-        i.putStringArrayListExtra(PlayerActivity.EXTRA_IDS, ids);
-        i.putExtra(PlayerActivity.EXTRA_INDEX, index);
-        startActivity(i);
+        final ArrayList<String> sendIds = ids;
+        final int sendIndex = index;
+        guardNetwork(() -> {
+            Intent i = new Intent(this, PlayerActivity.class);
+            i.putExtra(PlayerActivity.EXTRA_ID, channel.id);
+            i.putStringArrayListExtra(PlayerActivity.EXTRA_IDS, sendIds);
+            i.putExtra(PlayerActivity.EXTRA_INDEX, sendIndex);
+            startActivity(i);
+        });
     }
 
     protected void openPlayer(Channel channel) {

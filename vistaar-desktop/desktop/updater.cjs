@@ -18,6 +18,7 @@ const crypto = require('node:crypto')
 const { spawn } = require('node:child_process')
 
 const DEFAULT_MANIFEST = 'https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/latest.json'
+const BETA_MANIFEST = 'https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/beta.json'
 const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000
 const MAX_BYTES = 350 * 1024 * 1024
 
@@ -42,7 +43,15 @@ function manifestUrl() {
   if (env && /^https?:\/\//i.test(env.trim())) return env.trim()
   const stored = state.manifestUrl
   if (typeof stored === 'string' && /^https?:\/\//i.test(stored.trim())) return stored.trim()
-  return DEFAULT_MANIFEST
+  return state.channel === 'beta' ? BETA_MANIFEST : DEFAULT_MANIFEST
+}
+
+function getChannel() { return state.channel === 'beta' ? 'beta' : 'stable' }
+function setChannel(channel) {
+  const next = channel === 'beta' ? 'beta' : 'stable'
+  state.channel = next
+  saveState()
+  return next
 }
 
 function send(channel, payload) {
@@ -243,4 +252,4 @@ function startDownload() {
   return { ok: true }
 }
 
-module.exports = { init, scheduleAutoCheck, check, dismiss, startDownload, publicInfo }
+module.exports = { init, scheduleAutoCheck, check, dismiss, startDownload, publicInfo, getChannel, setChannel }

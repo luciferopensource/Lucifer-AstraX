@@ -24,6 +24,11 @@
 
   function getManifestUrl() {
     try { var u = localStorage.getItem('lucifer.tv.update.manifest'); if (u) return u; } catch (e) {}
+    try {
+      if (localStorage.getItem('lucifer.tv.update.channel') === 'beta') {
+        return MANIFEST.replace(/latest\.json$/i, 'beta.json');
+      }
+    } catch (e) {}
     try { if (window.__LUCIFER_UPDATE_URL) return String(window.__LUCIFER_UPDATE_URL); } catch (e) {}
     return MANIFEST;
   }

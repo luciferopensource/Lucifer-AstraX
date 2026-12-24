@@ -33,6 +33,7 @@ import com.luciferopensource.iptv.R;
 import com.luciferopensource.iptv.data.CatalogRepository;
 import com.luciferopensource.iptv.data.Channel;
 import com.luciferopensource.iptv.data.ChannelMeta;
+import com.luciferopensource.iptv.data.I18n;
 import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.data.SourceConfig;
 import com.luciferopensource.iptv.data.Sources;
@@ -1175,6 +1176,24 @@ public final class Dialogs {
             });
         });
         dlg.show();
+    }
+
+
+    /** Shown when Wi-Fi only blocks playback on mobile data. */
+    public static void wifiOnlyDialog(final android.app.Activity activity, final Prefs prefs, final Runnable afterDisable) {
+        if (activity == null || activity.isFinishing()) return;
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle(I18n.t(activity, "Wi-Fi only is on"))
+                .setMessage(I18n.t(activity, "Playback is blocked on mobile data. Connect to Wi-Fi, open Wi-Fi settings, or turn off Wi-Fi only."))
+                .setNegativeButton(I18n.t(activity, "Cancel"), null)
+                .setNeutralButton(I18n.t(activity, "Turn off Wi-Fi only"), (d, w) -> {
+                    prefs.setWifiOnly(false);
+                    if (afterDisable != null) afterDisable.run();
+                })
+                .setPositiveButton(I18n.t(activity, "Wi-Fi settings"), (d, w) -> {
+                    try { activity.startActivity(new android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)); } catch (Exception ignored) { }
+                })
+                .show();
     }
 
 }

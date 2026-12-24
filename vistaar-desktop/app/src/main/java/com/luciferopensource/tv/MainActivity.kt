@@ -3,6 +3,9 @@ package com.luciferopensource.tv
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
@@ -72,7 +75,7 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION") s.allowUniversalAccessFromFileURLs = true
         s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         s.cacheMode = WebSettings.LOAD_DEFAULT
-        s.userAgentString = s.userAgentString + " LuciferAstraX-AndroidTV/0.12.0"
+        s.userAgentString = s.userAgentString + " LuciferAstraX-AndroidTV/0.13.0"
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false
@@ -385,6 +388,19 @@ class MainActivity : Activity() {
                 val appCtx = applicationContext
                 Thread { try { TvWatchNext.sync(appCtx, json) } catch (e: Throwable) { Log.w("LuciferTV", "WatchNext: ${e.message}") } }.start()
             } catch (e: Exception) { Log.w("LuciferTV", "WatchNext thread: ${e.message}") }
+        }
+
+        /** Copies diagnostics/log text to the Android clipboard. */
+        @JavascriptInterface
+        fun copyToClipboard(text: String?) {
+            try {
+                runOnUiThread {
+                    try {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Lucifer AstraX logs", text ?: ""))
+                    } catch (e: Exception) { Log.w("LuciferTV", "clipboard: ${e.message}") }
+                }
+            } catch (e: Exception) { }
         }
 
         @JavascriptInterface

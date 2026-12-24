@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('vistaarDesktop', {
   isFullscreen: () => ipcRenderer.invoke('vistaar:is-fullscreen'),
   paste: () => ipcRenderer.invoke('vistaar:edit-paste'),
   copy: () => ipcRenderer.invoke('vistaar:edit-copy'),
+  copyText: (text) => ipcRenderer.invoke('vistaar:copy-text', String(text || '')),
   cut: () => ipcRenderer.invoke('vistaar:edit-cut'),
   selectAll: () => ipcRenderer.invoke('vistaar:edit-select-all'),
   onFullscreenChange: (callback) => {
@@ -71,4 +72,17 @@ contextBridge.exposeInMainWorld('vistaarDesktop', {
     ipcRenderer.on('vistaar:record-command', handler)
     return () => ipcRenderer.removeListener('vistaar:record-command', handler)
   },
+  // Update channel, diagnostics and VOD downloads.
+  getUpdateChannel: () => ipcRenderer.invoke('vistaar:update-channel-get'),
+  setUpdateChannel: (channel) => ipcRenderer.invoke('vistaar:update-channel-set', String(channel || 'stable')),
+  diagnose: (payload) => ipcRenderer.invoke('vistaar:diagnose', payload || {}),
+  downloadStart: (payload) => ipcRenderer.invoke('vistaar:download-start', payload || {}),
+  downloadCancel: (id) => ipcRenderer.send('vistaar:download-cancel', String(id || '')),
+  onDownloadEvent: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, data) => callback(data || {})
+    ipcRenderer.on('vistaar:download-event', handler)
+    return () => ipcRenderer.removeListener('vistaar:download-event', handler)
+  },
+  openDownloadsFolder: () => ipcRenderer.invoke('vistaar:open-downloads'),
 })

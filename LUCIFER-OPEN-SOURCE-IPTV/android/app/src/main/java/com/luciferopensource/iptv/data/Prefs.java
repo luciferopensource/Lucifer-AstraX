@@ -583,12 +583,12 @@ public final class Prefs {
 
     public int fontSize() {
         int s = plain.getInt("fontSize", 100);
-        return s < 85 || s > 115 ? 100 : s;
+        return s < 85 || s > 150 ? 100 : s;
     }
 
     public void setFontSize(int size) {
         if (size < 85) size = 85;
-        if (size > 115) size = 115;
+        if (size > 150) size = 150;
         plain.edit().putInt("fontSize", size).apply();
     }
 
@@ -868,7 +868,19 @@ public final class Prefs {
     public String updateManifestUrl() {
         String override = plain.getString("updateManifestUrl", "");
         if (override != null && !override.trim().isEmpty()) return override.trim();
+        if ("beta".equals(updateChannel())) {
+            return "https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/beta.json";
+        }
         return com.luciferopensource.iptv.BuildConfig.UPDATE_MANIFEST_URL;
+    }
+
+    /** Update channel: stable (default) or beta pre-release manifest. */
+    public String updateChannel() {
+        return "beta".equals(plain.getString("updateChannel", "stable")) ? "beta" : "stable";
+    }
+
+    public void setUpdateChannel(String channel) {
+        plain.edit().putString("updateChannel", "beta".equals(channel) ? "beta" : "stable").apply();
     }
 
     public void setUpdateManifestUrl(String url) {
@@ -1239,5 +1251,69 @@ public final class Prefs {
             for (String sid : c.sourceIds) if (locked.contains(sid)) return true;
         }
         return false;
+    }
+
+    // ================= Data saver / mobile network / accessibility =================
+
+    public boolean dataSaver() {
+        return plain.getBoolean("dataSaver", false);
+    }
+
+    public void setDataSaver(boolean enabled) {
+        plain.edit().putBoolean("dataSaver", enabled).apply();
+    }
+
+    public boolean wifiOnly() {
+        return plain.getBoolean("wifiOnly", false);
+    }
+
+    public void setWifiOnly(boolean enabled) {
+        plain.edit().putBoolean("wifiOnly", enabled).apply();
+    }
+
+    /** Mobile data video quality cap: 0 off, 480, 720 or 1080. */
+    public int mobileQualityCap() {
+        int v = plain.getInt("mobileQualityCap", 0);
+        return v == 480 || v == 720 || v == 1080 ? v : 0;
+    }
+
+    public void setMobileQualityCap(int height) {
+        if (height != 480 && height != 720 && height != 1080) height = 0;
+        plain.edit().putInt("mobileQualityCap", height).apply();
+    }
+
+    /** Effective cap on metered (non-Wi-Fi) connections; 0 means uncapped. */
+    public int effectiveMobileCap() {
+        int cap = mobileQualityCap();
+        if (dataSaver()) {
+            // Data saver always caps mobile playback to 480p (or the lower manual cap).
+            if (cap == 0 || cap > 480) cap = 480;
+        }
+        return cap;
+    }
+
+    public boolean highContrast() {
+        return plain.getBoolean("highContrast", false);
+    }
+
+    public void setHighContrast(boolean enabled) {
+        plain.edit().putBoolean("highContrast", enabled).apply();
+    }
+
+    public boolean captionsAlways() {
+        return plain.getBoolean("captionsAlways", false);
+    }
+
+    public void setCaptionsAlways(boolean enabled) {
+        plain.edit().putBoolean("captionsAlways", enabled).apply();
+    }
+
+    /** 100 normal, 120 large, 135 extra large (uses font size scale for accessibility). */
+    public boolean largeText() {
+        return fontSize() >= 120;
+    }
+
+    public void setLargeText(boolean enabled) {
+        setFontSize(enabled ? 125 : 100);
     }
 }

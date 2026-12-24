@@ -404,8 +404,8 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
                 Ui.toast(this, "Could not start catch-up playback");
             }
         };
-        if (prefs.isChannelBlocked(channel)) Dialogs.requireParentPin(this, prefs, "Blocked by Parental Lock", "Enter parent PIN to watch this channel", go);
-        else go.run();
+        if (prefs.isChannelBlocked(channel)) Dialogs.requireParentPin(this, prefs, "Blocked by Parental Lock", "Enter parent PIN to watch this channel", () -> guardNetwork(go));
+        else guardNetwork(go);
     }
 
     // ------------------------------------------------------------------

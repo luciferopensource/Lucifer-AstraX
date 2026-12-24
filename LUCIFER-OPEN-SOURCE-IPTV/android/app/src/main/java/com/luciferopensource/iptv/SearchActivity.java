@@ -1,8 +1,10 @@
 package com.luciferopensource.iptv;
 
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.speech.RecognizerIntent;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
@@ -102,6 +104,14 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f);
         ilp.setMargins(Ui.dp(this, 4), 0, 0, 0);
         bar.addView(input, ilp);
+        ImageView voice = Ui.icon(this, R.drawable.ic_mic, ui.accent, 24);
+        voice.setContentDescription("Voice search");
+        voice.setBackground(Ui.surface(this, Ui.dp(this, 14)));
+        voice.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        voice.setOnClickListener(v -> startVoiceSearch());
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
+        vlp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+        bar.addView(voice, vlp);
         root.addView(bar);
 
         chipsScroll = new HorizontalScrollView(this);
@@ -510,8 +520,8 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
                 startActivity(i);
             } catch (Exception e) { Ui.toast(this, "Could not start catch-up playback"); }
         };
-        if (prefs.isChannelBlocked(channel)) Dialogs.requireParentPin(this, prefs, "Blocked by Parental Lock", "Enter parent PIN to watch this channel", go);
-        else go.run();
+        if (prefs.isChannelBlocked(channel)) Dialogs.requireParentPin(this, prefs, "Blocked by Parental Lock", "Enter parent PIN to watch this channel", () -> guardNetwork(go));
+        else guardNetwork(go);
     }
 
     @Override
@@ -548,4 +558,39 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         channelAdapter.setItems(new ArrayList<>(channelResults));
         vodAdapter.setItems(new ArrayList<>(vodResults));
     }
+
+    private static final int REQ_VOICE = 991;
+
+    private void startVoiceSearch() {
+        try {
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a channel, programme or movie");
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+            startActivityForResult(i, REQ_VOICE);
+        } catch (ActivityNotFoundException e) {
+            Ui.toast(this, "Voice search is not available on this device");
+        } catch (Exception e) {
+            Ui.toast(this, "Voice search is not available on this device");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VOICE && resultCode == RESULT_OK && data != null) {
+            java.util.ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (results != null && !results.isEmpty()) {
+                String text = results.get(0);
+                if (text != null && !text.trim().isEmpty() && input != null) {
+                    input.setText(text.trim());
+                    input.setSelection(input.getText().length());
+                    query = text.trim();
+                    handler.removeCallbacks(epgStart);
+                    applySearch(true);
+                }
+            }
+        }
+    }
+
 }

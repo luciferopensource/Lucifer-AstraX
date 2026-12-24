@@ -345,9 +345,14 @@ function pbApplyTechPrefs(force) {
     }
   }
 
-  // 3. Subtitles
+  // 3. Subtitles (channel preference, else global "Captions on by default" accessibility option)
   if (!pbApply.subDone) {
-    const sk = pbPrefs.subs[ch.id] || 'off'
+    let sk = pbPrefs.subs[ch.id]
+    if (!sk) {
+      let capDefault = false
+      try { capDefault = !!(window.__luciferTvPro && typeof window.__luciferTvPro.captionsDefault === 'function' && window.__luciferTvPro.captionsDefault()) } catch { /* ignore */ }
+      sk = capDefault ? 'auto' : 'off'
+    }
     if (sk === 'off') { pbSubOff(tech); pbApply.subDone = true }
     else {
       const subs = pbTextList(tech)
@@ -640,7 +645,12 @@ function pbSyncHudLabels() {
   const auds = pbAudioList(tech)
   const subs = pbTextList(tech)
   const savedAudio = ch ? pbPrefs.audio[ch.id] : ''
-  const savedSub = ch ? (pbPrefs.subs[ch.id] || 'off') : 'off'
+  let savedSub = ch ? (pbPrefs.subs[ch.id] || '') : ''
+  if (!savedSub) {
+    let capDefault = false
+    try { capDefault = !!(window.__luciferTvPro && typeof window.__luciferTvPro.captionsDefault === 'function' && window.__luciferTvPro.captionsDefault()) } catch { /* ignore */ }
+    savedSub = capDefault ? 'auto' : 'off'
+  }
   let aLabel = 'Audio'
   if (savedAudio) {
     const found = auds.find((a) => a.key === savedAudio) || auds.find((a) => a.key.split('#')[0] === savedAudio.split('#')[0])
