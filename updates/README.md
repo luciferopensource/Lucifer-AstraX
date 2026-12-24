@@ -28,6 +28,7 @@ mirrors the manifest to the repository `main` branch on every publish.
 ## Brand
 
 - Name: **Lucifer AstraX**
+- Tagline: **Your Channels. Your Universe.**
 - Logo: gold astral **A** monogram with an X-shaped starlight core, orbital rings,
   four-point star and obsidian-indigo nebula background
   (`updates/branding/astraX-icon.svg`, generated PNG variants in
@@ -40,47 +41,78 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
+## Playback Polish (1.2.0 / TV 0.10.0 / phone 1.9.0)
+
+- **Quality selector:** Auto / 1080p / 720p / 480p. HLS uses the adaptive
+  levels, DASH uses Shaka variants (Auto re-enables ABR), and native Media3
+  ExoPlayer pins the closest available height. Falls back to the nearest
+  available resolution when the exact one is missing.
+- **Audio track & language:** pick audio tracks by language/name; phone and
+  Android TV remember the choice per channel. TV/desktop shows HLS and DASH
+  audio tracks.
+- **Subtitles:** Off / Auto / track list for HLS, DASH (Shaka text tracks) and
+  native video. Subtitles render through the native video text tracks.
+- **Aspect ratio modes:** Fit / Fill / Zoom / 16:9 / 4:3. 16:9 and 4:3 force a
+  centred frame with that ratio; Fit/Fill/Zoom use contain/cover/zoom.
+- **Auto-reconnect on network drop:** retries the same source up to 3 times
+  (phone up to 5) on network errors and stalls, shows a reconnect banner, then
+  falls through to Smart Source Failover. `navigator.onLine`/Android network
+  callbacks resume immediately when connectivity returns.
+- **Buffer size setting:** 15s (Data saver), 30s (Balanced), 45s (Smooth) or
+  60s (Maximum) in Settings → **Playback & buffer** and the in-player Buffer
+  button. Applies to HLS.js `maxBufferLength`, Shaka `bufferingGoal` and
+  ExoPlayer `DefaultLoadControl`.
+- **Phone gestures:** Picture-in-Picture button and automatic PiP when leaving
+  the app (Android 8+), double-tap left/right to seek ±10s (centre =
+  play/pause), vertical swipe on the left half adjusts brightness, right half
+  adjusts player volume, with on-screen bubbles.
+- **Sleep timer:** 15 / 30 / 45 / 60 / 90 minutes, countdown label (`Sleep 29m`)
+  in the HUD; pauses playback when the timer ends.
+- **VOD resume / Continue watching:** finite VOD streams (≥ 3 minutes) save
+  progress every 5 seconds. A **Continue watching** row appears on Home with a
+  progress bar; reopening a VOD shows a **Resume from mm:ss / Start over**
+  prompt. Finished videos clear their resume point.
+- **Android TV native player:** press **Menu** (TV remote or phone remote
+  Menu) to open the Playback controls bar; Left/Right chooses Quality / Audio /
+  Subtitles / Aspect / Buffer / Sleep / Reconnect, OK opens the picker. Prefs
+  and resume points sync both ways with the WebView UI.
+
 ## Smart Source Failover, Source Health & Backup QR (1.1.0 / TV 0.9.0 / phone 1.8.0)
 
 - **Channel mirror failover:** every merged channel keeps all StreamBox sources
   that carry it. Phones try active sources first, then remaining configured
   sources ordered by health; Android TV native ExoPlayer receives the full
   mirror list from the WebView bridge and automatically switches on playback
-  errors; TV/desktop web player switches source views on error
-  (`__luciferFailoverTake`/`FailoverOk`, patched into `tv-base` player).
+  errors; TV/desktop web player switches source views on error.
 - **Source health dashboard:** Settings → **Source health** (phone) / Library →
   **Source health** (TV/desktop) shows per-source latency, channel count, last
-  success, last failure/error and **EXPIRED ID** detection. TV/desktop overlay
-  observes the app's own resolver/feed `fetch` calls, and native Android TV
-  player reports mirror results back via `__luciferSourceHealthReport`.
-- **Replace StreamBox ID shortcut:** expired/offline source rows in the
-  dashboard and source manager expose **Replace ID / Replace StreamBox ID**
-  which edits only the link/token, keeping name and position, then reloads.
-- **Backup file / QR:** phone keeps JSON file export/import and adds **Export
-  backup QR / Import backup QR** (`BackupQr` compact deflate + URL-safe base64,
-  ZXing generator/scanner). TV/desktop Phone Remote & Sync dialog adds a
-  **Backup QR** toggle (pairing QR ↔ backup QR) scannable by the phone's Import
-  backup QR (`ASTRAX-BACKUP1:` / `ASTRAX-BACKUP1Z:`).
+  success, last failure/error and **EXPIRED ID** detection.
+- **Replace StreamBox ID shortcut:** expired/offline source rows expose
+  **Replace ID / Replace StreamBox ID**, editing only the link/token.
+- **Backup file / QR:** phone JSON backup file export/import plus **Export
+  backup QR / Import backup QR** (`ASTRAX-BACKUP1:` / `ASTRAX-BACKUP1Z:`
+  compact deflate + URL-safe base64). TV/desktop Phone Remote & Sync adds a
+  **Backup QR** toggle scannable by the phone.
 
 ## Features
 
 - **Multi-source StreamBox** library: merged channel catalogues from multiple
   StreamBox feeds plus Free TV playlists, source manager, free TV playlist link,
   source health/counts, language and category filters, favourites, recents.
-- **EPG Mini Guide & Reminders**: full timeline grid with live Jio EPG schedule
-  for StreamBox + Free channels with numeric Jio ids, programme details,
-  full-channel programme search, Remind me / Remove reminder, reminders list,
-  auto-switch toggle, show-start popup + notification, player NOW / NEXT strip.
+- **EPG Mini Guide & Reminders**: timeline grid with live Jio EPG schedule for
+  StreamBox + Free channels with numeric Jio ids, programme details, full
+  programme search, reminders, auto-switch toggle, show-start popup +
+  notification, player NOW / NEXT strip.
 - **Catch-up**: programme catch-up URLs and M3U `catchup` / `catchup-source` /
   `catchup-days` templates. Jio-only catch-up needs Jio sign-in and shows a note.
-- **Playback**: native Media3 ExoPlayer on Android phone / Android TV with
+- **Playback:** native Media3 ExoPlayer on Android phone / Android TV with
   ClearKey DASH, HLS, `#EXTHTTP` cookies, resilient source selection; Windows
   and TV playback via the proven web player + localhost proxy.
 - **Phone Remote & Sync**: LAN pairing QR + 6-digit code on Android TV, LG webOS
   and Windows; phone remote (D-pad, OK, Back/Home/Menu, volume, channel keys,
   search typing), StreamBox link/ID push, sources/favourites/appearance sync,
-  JSON backup export/import. Tizen widgets cannot host the inbound LAN server
-  (explained in-app).
+  JSON backup export/import, Backup QR. Tizen widgets cannot host the inbound LAN
+  server (explained in-app).
 - **Appearance**: Light/Dark, fonts/font size, Liquid Glass (glass, liquid,
   blur) on supported devices.
 - **Auto-updates**: shared `latest.json`, native Android/Android TV/SHA-256
@@ -90,24 +122,27 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 1.8.0 (code 13) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 1.1.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.9.0 (code 10) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.9.0 | `Lucifer-AstraX-webOS-0.9.0.ipk` |
-| Samsung Tizen (unsigned) | 0.9.0 | `Lucifer-AstraX-Tizen-0.9.0.wgt` |
+| Android phone | 1.9.0 (code 14) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 1.2.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.10.0 (code 11) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.10.0 | `Lucifer-AstraX-webOS-0.10.0.ipk` |
+| Samsung Tizen (unsigned) | 0.10.0 | `Lucifer-AstraX-Tizen-0.10.0.wgt` |
 
 ## Source layout
 
 - `LUCIFER-OPEN-SOURCE-IPTV/android/` — Android phone app (Java, Media3,
   catalog, EPG, reminders, phone remote, updater).
-- `vistaar-desktop/app/` — Android TV native app (Kotlin, WebView UI,
-  Media3 native player, EPG pill + reminder bridge, native LAN remote server,
-  updater).
+- `vistaar-desktop/app/` — Android TV native app (Kotlin, WebView UI, Media3
+  native player, EPG pill + reminder bridge, native LAN remote server, updater).
 - `vistaar-desktop/desktop/` — Windows Electron wrapper + shared TV frontend
-  staging (`scripts/build-tv-web.cjs`, `overlay/desktop-overlay.js`,
-  `tv-base/`), desktop updater and remote server.
+  staging (`scripts/build-tv-web.cjs`, `overlay/desktop-overlay.js`, `tv-base/`),
+  desktop updater and remote server.
 - `updates/` — build/publish scripts, TV helper service, Android TV hook and
   bridge, phone remote/EPG overlays, updater overlay, manifests and reports.
+  - `updates/playback/overlay-playback-section.js` — Playback Polish overlay.
+  - `updates/failover/overlay-failover-section.js` — Smart Source Failover.
+  - `updates/epg/overlay-epg-section.js` — EPG Mini Guide & Reminders.
+  - `updates/remote/overlay-remote-section.js` — Phone Remote & Sync + Backup QR.
 - `updates/branding/` — AstraX logo SVG/PNG sources and generator.
 
 ## Build commands
@@ -124,16 +159,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as old VISTAAR)
-node updates\build-androidtv.cjs 0.9.0 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.9.0.apk
+node updates\build-androidtv.cjs 0.10.0 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.10.0.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.9.0
-# -> updates\build\Lucifer-AstraX-webOS-0.9.0.ipk
+node updates\build-tv-ipk.cjs 0.10.0
+# -> updates\build\Lucifer-AstraX-webOS-0.10.0.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.9.0
-# -> updates\build\Lucifer-AstraX-Tizen-0.9.0.wgt
+node updates\build-tv-wgt.cjs 0.10.0
+# -> updates\build\Lucifer-AstraX-Tizen-0.10.0.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

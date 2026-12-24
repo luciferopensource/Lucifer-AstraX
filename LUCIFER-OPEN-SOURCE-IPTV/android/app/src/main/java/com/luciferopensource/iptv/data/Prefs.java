@@ -475,6 +475,190 @@ public final class Prefs {
                 .putInt("playerLastVolume", lastVolume).apply();
     }
 
+    // ---- Playback Polish (quality / audio / subtitles / aspect / buffer / PiP) ----
+
+    /** 0 = Auto, otherwise target video height (1080 / 720 / 480). */
+    public int playerQuality() {
+        int v = plain.getInt("playerQuality", 0);
+        return v == 1080 || v == 720 || v == 480 ? v : 0;
+    }
+
+    public void setPlayerQuality(int height) {
+        if (height != 1080 && height != 720 && height != 480) height = 0;
+        plain.edit().putInt("playerQuality", height).apply();
+    }
+
+    /** 0 Fit, 1 Fill, 2 Zoom, 3 16:9, 4 4:3. */
+    public int playerAspect() {
+        int v = plain.getInt("playerAspect", 0);
+        return v < 0 || v > 4 ? 0 : v;
+    }
+
+    public void setPlayerAspect(int mode) {
+        if (mode < 0 || mode > 4) mode = 0;
+        plain.edit().putInt("playerAspect", mode).apply();
+    }
+
+    /** ExoPlayer max buffer in seconds (15 / 30 / 45 / 60). */
+    public int bufferSeconds() {
+        int v = plain.getInt("playerBufferSeconds", 30);
+        return v == 15 || v == 30 || v == 45 || v == 60 ? v : 30;
+    }
+
+    public void setBufferSeconds(int seconds) {
+        if (seconds != 15 && seconds != 30 && seconds != 45 && seconds != 60) seconds = 30;
+        plain.edit().putInt("playerBufferSeconds", seconds).apply();
+    }
+
+    public boolean autoReconnect() {
+        return plain.getBoolean("playerAutoReconnect", true);
+    }
+
+    public void setAutoReconnect(boolean enabled) {
+        plain.edit().putBoolean("playerAutoReconnect", enabled).apply();
+    }
+
+    public boolean pipEnabled() {
+        return plain.getBoolean("playerPipEnabled", true);
+    }
+
+    public void setPipEnabled(boolean enabled) {
+        plain.edit().putBoolean("playerPipEnabled", enabled).apply();
+    }
+
+    /** Per-channel saved audio track key "language|label". */
+    public String audioPref(String channelId) {
+        if (channelId == null || channelId.isEmpty()) return "";
+        try {
+            JSONObject map = new JSONObject(plain.getString("playerAudioPrefs.v1", "{}"));
+            return map.optString(channelId, "");
+        } catch (Exception ignored) { return ""; }
+    }
+
+    public void setAudioPref(String channelId, String key) {
+        if (channelId == null || channelId.isEmpty()) return;
+        try {
+            JSONObject map = new JSONObject(plain.getString("playerAudioPrefs.v1", "{}"));
+            if (key == null || key.isEmpty()) map.remove(channelId);
+            else map.put(channelId, key);
+            plain.edit().putString("playerAudioPrefs.v1", map.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    /** Per-channel subtitle preference: "off", "auto" or "language|label". */
+    public String subtitlePref(String channelId) {
+        if (channelId == null || channelId.isEmpty()) return "off";
+        try {
+            JSONObject map = new JSONObject(plain.getString("playerSubtitlePrefs.v1", "{}"));
+            String value = map.optString(channelId, "off");
+            return value.isEmpty() ? "off" : value;
+        } catch (Exception ignored) { return "off"; }
+    }
+
+    public void setSubtitlePref(String channelId, String key) {
+        if (channelId == null || channelId.isEmpty()) return;
+        try {
+            JSONObject map = new JSONObject(plain.getString("playerSubtitlePrefs.v1", "{}"));
+            map.put(channelId, key == null || key.isEmpty() ? "off" : key);
+            plain.edit().putString("playerSubtitlePrefs.v1", map.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    // ---- VOD resume / Continue watching ----
+
+    private static final String VOD_KEY = "vodProgress.v1";
+    private static final String CATCHUP_VOD_PREFIX = "__catchup__:";
+
+    private JSONObject vodMap() {
+        try {
+            JSONObject o = new JSONObject(plain.getString(VOD_KEY, "{}"));
+            return o == null ? new JSONObject() : o;
+        } catch (Exception ignored) { return new JSONObject(); }
+    }
+
+    public JSONObject vodProgressFor(String key) {
+        if (key == null || key.isEmpty()) return null;
+        JSONObject o = vodMap().optJSONObject(key);
+        if (o == null) return null;
+        long p = o.optLong("p", 0L), d = o.optLong("d", 0L);
+        if (p < 5000L || d <= 0L || p >= d) return null;
+        return o;
+    }
+
+    public void saveVodProgress(String key, String title, long position, long duration) {
+        if (key == null || key.isEmpty() || duration <= 0L) return;
+        if (position < 5000L || position >= duration - 15000L || position >= (long) (duration * 0.985)) {
+            clearVodProgress(key);
+            return;
+        }
+        try {
+            JSONObject map = vodMap();
+            JSONObject o = new JSONObject();
+            o.put("p", position);
+            o.put("d", duration);
+            o.put("t", System.currentTimeMillis());
+            o.put("n", title == null ? "" : title);
+            map.put(key, o);
+            // Keep the 30 most recently watched videos.
+            List<String> keys = new ArrayList<>();
+            java.util.Iterator<String> it = map.keys();
+            while (it.hasNext()) keys.add(it.next());
+            if (keys.size() > 30) {
+                Collections.sort(keys, (a, b) -> Long.compare(
+                        map.optJSONObject(b) == null ? 0L : map.optJSONObject(b).optLong("t", 0L),
+                        map.optJSONObject(a) == null ? 0L : map.optJSONObject(a).optLong("t", 0L)));
+                for (int i = 30; i < keys.size(); i++) map.remove(keys.get(i));
+            }
+            plain.edit().putString(VOD_KEY, map.toString())
+                    .putInt("vodVersion", plain.getInt("vodVersion", 0) + 1).apply();
+        } catch (Exception ignored) { }
+    }
+
+    public void clearVodProgress(String key) {
+        if (key == null || key.isEmpty()) return;
+        try {
+            JSONObject map = vodMap();
+            if (map.has(key)) {
+                map.remove(key);
+                plain.edit().putString(VOD_KEY, map.toString())
+                        .putInt("vodVersion", plain.getInt("vodVersion", 0) + 1).apply();
+            }
+        } catch (Exception ignored) { }
+    }
+
+    public void clearAllVodProgress() {
+        plain.edit().remove(VOD_KEY)
+                .putInt("vodVersion", plain.getInt("vodVersion", 0) + 1).apply();
+    }
+
+    public boolean hasVodProgress(String key) {
+        return vodProgressFor(key) != null;
+    }
+
+    /** Channel ids ordered by last watched time; catch-up pseudo keys are excluded. */
+    public List<String> continueWatchingIds() {
+        final JSONObject map = vodMap();
+        List<String> keys = new ArrayList<>();
+        java.util.Iterator<String> it = map.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            if (k == null || k.isEmpty() || k.startsWith(CATCHUP_VOD_PREFIX)) continue;
+            JSONObject o = map.optJSONObject(k);
+            if (o == null) continue;
+            long p = o.optLong("p", 0L), d = o.optLong("d", 0L);
+            if (p < 5000L || d <= 0L || p >= d) continue;
+            keys.add(k);
+        }
+        Collections.sort(keys, (a, b) -> Long.compare(
+                map.optJSONObject(b) == null ? 0L : map.optJSONObject(b).optLong("t", 0L),
+                map.optJSONObject(a) == null ? 0L : map.optJSONObject(a).optLong("t", 0L)));
+        return keys;
+    }
+
+    public int vodVersion() {
+        return plain.getInt("vodVersion", 0);
+    }
+
     public long lastRefresh() {
         return plain.getLong("lastRefresh", 0L);
     }

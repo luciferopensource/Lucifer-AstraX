@@ -131,6 +131,30 @@ app = replaceOnce(app,
   'c.onFirstFrame=()=>{bi.textContent="",ve.clearBad(o[u].id),S=0,window.__luciferFailoverOk&&window.__luciferFailoverOk(o[u])},c.onTracks=()=>De(),c.onError=nt=>{bi.textContent=String(nt).slice(0,90);let Le=o[u];let __nv=window.__luciferFailoverTake?window.__luciferFailoverTake(Le,String(nt)):null;if(__nv){o[u]=__nv,S=0,Ne("Source failed - trying next source\\u2026"),Qe(!0),ms(u);return}if(y.delete(Le.id),S++<2){',
   'player failover')
 
+// 7d. Playback Polish hooks: network auto-reconnect hook before Smart Source
+//     Failover, track-change notification for quality/audio/subtitle state,
+//     configurable HLS/DASH buffers, and a bridge exposing the current tech.
+app = replaceOnce(app,
+  'c.onTracks=()=>De(),c.onError=nt=>{',
+  'c.onTracks=()=>{De();try{window.__luciferPlaybackTracks&&window.__luciferPlaybackTracks()}catch(__e){}},c.onError=nt=>{',
+  'player tracks hook')
+app = replaceOnce(app,
+  'c.onError=nt=>{bi.textContent=String(nt).slice(0,90);let Le=o[u];let __nv=window.__luciferFailoverTake?window.__luciferFailoverTake(Le,String(nt)):null;',
+  'c.onError=nt=>{bi.textContent=String(nt).slice(0,90);let Le=o[u];if(window.__luciferPlaybackError&&window.__luciferPlaybackError(Le,String(nt)))return;let __nv=window.__luciferFailoverTake?window.__luciferFailoverTake(Le,String(nt)):null;',
+  'player error reconnect hook')
+app = replaceOnce(app,
+  'maxBufferLength:this.preview?8:60,backBufferLength:10',
+  'maxBufferLength:this.preview?8:(window.__luciferHlsBufferSec?window.__luciferHlsBufferSec():30),maxMaxBufferLength:this.preview?16:(window.__luciferHlsBufferSec?window.__luciferHlsBufferSec()*2:60),backBufferLength:10',
+  'hls buffer config')
+app = replaceOnce(app,
+  'S.streaming={lowLatencyMode:false,bufferingGoal:30,rebufferingGoal:3,bufferBehind:30}',
+  'S.streaming={lowLatencyMode:false,bufferingGoal:(window.__luciferDashBufferSec?window.__luciferDashBufferSec():30),rebufferingGoal:2,bufferBehind:(window.__luciferDashBufferSec?window.__luciferDashBufferSec():30)}',
+  'dash buffer config')
+app = replaceOnce(app,
+  'return ms(u),{el:_n,mount(){p.style.objectFit=H[O][0]},unmount(){T++,c.stop(),clearTimeout(M),clearInterval(b)},onBack(){return X?(cn(),!0):E?(f(),!0):oe()?(clearTimeout(M),it(),!0):(f(),!0)}',
+  'window.__luciferPlayerBridge={video:p,tech:c,screen:_n,current:function(){return o[u]},channels:function(){return o},index:function(){return u},reload:function(){ms(u)},setErrorText:function(t){bi.textContent=String(t||"").slice(0,90)}};return ms(u),{el:_n,mount(){p.style.objectFit=H[O][0]},unmount(){if(window.__luciferPlayerBridge&&window.__luciferPlayerBridge.screen===_n)window.__luciferPlayerBridge=null;T++,c.stop(),clearTimeout(M),clearInterval(b)},onBack(){return X?(cn(),!0):E?(f(),!0):oe()?(clearTimeout(M),it(),!0):(f(),!0)}',
+  'player bridge')
+
 app = replaceOnce(app,
   'c.__srcMap[id]={url:c.url,ua:c.ua,ref:c.ref,headers:c.headers,clearKeys:c.clearKeys}',
   'c.__srcMap[id]={url:c.url,ua:c.ua,ref:c.ref,headers:c.headers,clearKeys:c.clearKeys,licenseUrl:c.licenseUrl||""}',

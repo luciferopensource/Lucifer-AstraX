@@ -47,6 +47,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
     private String renderedLang = "";
     private String renderedRecents = "";
     private int renderedSourcesVersion = -1;
+    private int renderedVod = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -169,6 +170,8 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         Channel hero = heroChannel();
         if (hero != null) content.addView(heroCard(hero));
 
+        List<Channel> continueList = channelsByIds(prefs.continueWatchingIds());
+        if (!continueList.isEmpty()) addSection("Continue watching", continueList.size() + " videos", continueList, null, false);
         List<Channel> recents = channelsByIds(prefs.recents());
         addSection("Recently watched", recents.size() + " channels", recents, null, false);
         List<Channel> favs = channelsByIds(prefs.favourites());
@@ -190,6 +193,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         renderedLang = prefs.languages().toString();
         renderedRecents = prefs.recents().toString();
         renderedSourcesVersion = prefs.sourcesVersion();
+        renderedVod = prefs.vodVersion();
         Ui.applyTypography(content);
         if (restoreScroll >= 0) {
             final int y = restoreScroll;
@@ -407,7 +411,8 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
                     || !prefs.activeSource().equals(renderedSource)
                     || !prefs.languages().toString().equals(renderedLang)
                     || !prefs.recents().toString().equals(renderedRecents)
-                    || prefs.sourcesVersion() != renderedSourcesVersion) {
+                    || prefs.sourcesVersion() != renderedSourcesVersion
+                    || prefs.vodVersion() != renderedVod) {
                 render();
             }
         }

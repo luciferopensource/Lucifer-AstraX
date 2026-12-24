@@ -16,11 +16,11 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 1.8.0 (code 13) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 1.0.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.9.0 (code 10) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS TV | 0.8.0 | `Lucifer-AstraX-webOS-0.8.0.ipk` |
-| Samsung Tizen TV (unsigned WGT) | 0.8.0 | `Lucifer-AstraX-Tizen-0.8.0.wgt` |
+| Android phone | 1.9.0 (code 14) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 1.2.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.10.0 (code 11) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.10.0 | `Lucifer-AstraX-webOS-0.10.0.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.10.0 | `Lucifer-AstraX-Tizen-0.10.0.wgt` |
 
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
@@ -36,9 +36,18 @@ All builds are published with SHA-256 hashes in
 
 ## Features
 
+- **Playback Polish (1.2.0 / TV 0.10.0 / phone 1.9.0):**
+  - **Quality selector** — Auto / 1080p / 720p / 480p with nearest-available fallback for HLS, DASH/Shaka and native ExoPlayer.
+  - **Audio track & language** — language-aware audio track picker with per-channel memory.
+  - **Subtitles** — Off / Auto / track list for HLS, DASH and native text tracks.
+  - **Aspect ratio** — Fit / Fill / Zoom / 16:9 / 4:3 with real centred 16:9 and 4:3 frames.
+  - **Auto-reconnect & buffer size** — retries the same source on network drops/stalls before Smart Source Failover; 15 / 30 / 45 / 60 second buffer in Settings → Playback & buffer and the in-player Buffer button.
+  - **Phone gestures** — Picture-in-Picture (Android 8+), double-tap seek ±10s, left-side brightness swipe, right-side volume swipe.
+  - **Sleep timer** — 15 / 30 / 45 / 60 / 90 minutes with countdown and auto-pause.
+  - **VOD resume / Continue watching** — Home row with progress, Resume / Start over prompt, periodic progress saving, automatic clear when finished.
+  - **Android TV native controls** — Menu opens the Playback controls bar (Quality / Audio / Subs / Aspect / Buffer / Sleep / Reconnect) navigated with the D-pad; prefs and resume points sync with the TV UI.
 - **Smart Source Failover & Source Health** — every channel automatically tries its next StreamBox source/mirror when playback fails; Settings → Source health shows latency, channel count, last success, expired-ID detection and a Replace StreamBox ID shortcut. Works on Android phone, Android TV, LG webOS, Windows desktop and Tizen.
 - **Backup file & QR** — export/import a JSON backup file or a compact backup QR (phone displays/scans QR; TV/desktop Phone Remote & Sync can show a backup QR for the phone to scan).
-
 - **Multi-source StreamBox + Free TV library** — multiple StreamBox feeds plus
   Free TV playlists in one merged channel catalogue; source manager, free TV
   playlist link, source health, language/category filters, favourites, recents.
@@ -67,6 +76,18 @@ All builds are published with SHA-256 hashes in
 | Source health (Windows/TV) | Source health (Android) |
 |---|---|
 | ![Source health](updates/screenshots/astrax-source-health.png) | ![Phone source health](updates/screenshots/astrax-phone-source-health.png) |
+
+| Continue watching (TV/Desktop) | Resume prompt |
+|---|---|
+| ![Continue watching](updates/screenshots/astrax-continue-watching.png) | ![Resume prompt](updates/screenshots/astrax-resume-prompt.png) |
+
+| Playback controls (Android phone) | Native playback controls (Android TV) |
+|---|---|
+| ![Phone playback controls](updates/screenshots/astrax-phone-playback-controls.png) | ![Android TV playback controls](updates/screenshots/astrax-androidtv-playback-controls.png) |
+
+| Subtitles (TV/Desktop) | Quality selector |
+|---|---|
+| ![Subtitles](updates/screenshots/astrax-playback-subtitles.png) | ![Quality](updates/screenshots/astrax-playback-quality.png) |
 
 | Backup QR (TV/Desktop) | Backup QR (Phone) |
 |---|---|
@@ -99,6 +120,7 @@ node updates/branding/build-brand-assets.cjs
 | `vistaar-desktop/app/` | Android TV native app (Kotlin, WebView UI, Media3 player, EPG pill + reminder bridge, LAN remote server, updater) |
 | `vistaar-desktop/desktop/` | Windows Electron wrapper, shared TV frontend staging (`tv-base`, `overlay`, `scripts`) |
 | `updates/` | Build/publish scripts, TV helper service, Android TV bridge, phone overlays, manifests, reports, branding |
+| `updates/playback/` | Playback Polish overlay section (quality/audio/subtitles/aspect/reconnect/buffer/sleep/resume) |
 | `updates/latest.json` | CORS-friendly manifest mirror for TV apps |
 
 ## Update feed
@@ -108,36 +130,31 @@ https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/lat
 https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/latest.json
 ```
 
-## Build from source
-
-```bash
-# Windows installer
-cd vistaar-desktop/desktop
-npm ci
+```powershell
+# Windows installer (stages TV frontend, builds NSIS x64)
+cd vistaar-desktop\desktop
 npm run dist:win
-# -> dist/Lucifer-AstraX-Desktop-x64.exe
 
 # Android phone release (JDK 17 + Android SDK + keystore properties)
-cd LUCIFER-OPEN-SOURCE-IPTV/android
+cd LUCIFER-OPEN-SOURCE-IPTV\android
 gradle :app:assembleRelease
-# -> app/build/outputs/apk/release/app-release.apk
 
 # Android TV (same debug signing key as previous builds)
-node updates/build-androidtv.cjs 0.9.0 --build
-# -> updates/build/Lucifer-AstraX-AndroidTV-0.9.0.apk
+node updates\build-androidtv.cjs 0.10.0 --build
 
 # LG webOS IPK
-node updates/build-tv-ipk.cjs 0.9.0
+node updates\build-tv-ipk.cjs 0.10.0
 
 # Samsung Tizen WGT (unsigned)
-node updates/build-tv-wgt.cjs 0.9.0
+node updates\build-tv-wgt.cjs 0.10.0
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
-node updates/publish-update.cjs --github
+node updates\publish-update.cjs --github
 ```
 
-See [`updates/README.md`](updates/README.md) and
-[`updates/ASTRAX-1.0.0-REPORT.md`](updates/ASTRAX-1.0.0-REPORT.md) for the full
+See [`updates/README.md`](updates/README.md),
+[`updates/ASTRAX-1.2.0-REPORT.md`](updates/ASTRAX-1.2.0-REPORT.md) and
+[`updates/ASTRAX-1.1.0-REPORT.md`](updates/ASTRAX-1.1.0-REPORT.md) for the full
 architecture and verification notes.
 
 ## Credits & license

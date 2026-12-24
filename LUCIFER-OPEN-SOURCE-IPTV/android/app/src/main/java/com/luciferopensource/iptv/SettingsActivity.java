@@ -77,6 +77,9 @@ public class SettingsActivity extends BaseActivity {
         addRow(R.drawable.ic_source, "Phone remote & sync",
                 "Scan TV QR, control TV, send StreamBox links, sync and backup file/QR",
                 remoteLabel(), v -> Ui.start(this, RemoteActivity.class));
+        addRow(R.drawable.ic_playback, "Playback & buffer",
+                "Quality, subtitles, aspect, auto-reconnect, buffer size and PiP",
+                playbackLabel(), v -> Dialogs.playbackSettings(this, prefs, this::rebuild));
         addRow(R.drawable.ic_search, "TV Guide & Reminders",
                 "EPG timeline grid, programme search, reminders and catch-up",
                 guideLabel(), v -> Ui.start(this, EpgActivity.class));
@@ -100,10 +103,11 @@ public class SettingsActivity extends BaseActivity {
                             prefs.clearFavourites();
                             rebuild();
                         }));
-        addRow(R.drawable.ic_clear, "Clear recently watched", "Reset the recently watched row",
+        addRow(R.drawable.ic_clear, "Clear recently watched", "Reset the recently watched row and resume points",
                 prefs.recents().size() + " recent", v -> Dialogs.confirm(this, "Clear recently watched",
-                        "Reset the recently watched list?", "Clear", () -> {
+                        "Reset the recently watched list and all Continue watching resume points?", "Clear", () -> {
                             prefs.clearRecents();
+                            prefs.clearAllVodProgress();
                             rebuild();
                         }));
         addRow(R.drawable.ic_refresh, "Reset filters", "Return source, language and category to defaults",
@@ -146,6 +150,13 @@ public class SettingsActivity extends BaseActivity {
         RemoteDevice active = new RemoteStore(this).active();
         if (active != null) return active.tvName;
         return devices.size() + " saved";
+    }
+
+    private String playbackLabel() {
+        int q = prefs.playerQuality();
+        String quality = q == 0 ? "Auto" : q + "p";
+        return quality + "  -  Buffer " + prefs.bufferSeconds() + "s"
+                + (prefs.autoReconnect() ? "  -  Reconnect on" : "  -  Reconnect off");
     }
 
     private String guideLabel() {

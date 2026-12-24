@@ -42,7 +42,7 @@ object RemoteServer {
     private const val LOCK_MS = 60_000L
     private const val LOCK_FAILS = 5
     private const val MAX_CLIENTS = 16
-    private const val SERVICE_VERSION = "0.9.0"
+    private const val SERVICE_VERSION = "0.10.0"
 
     private val main = Handler(Looper.getMainLooper())
     private val rng = SecureRandom()
@@ -264,6 +264,16 @@ object RemoteServer {
                 JSONObject.quote(sourceId ?: "") + "," + (if (ok) "true" else "false") + "," + JSONObject.quote(error ?: "") + ")"
         main.post {
             try { webView?.evaluateJavascript(js, null) } catch (e: Exception) { Log.w(TAG, "reportSourceHealth: ${e.message}") }
+        }
+    }
+
+    /** Native player persists playback polish prefs and VOD resume into the TV UI store. */
+    fun reportPlaybackImport(rawJson: String?) {
+        if (rawJson.isNullOrEmpty()) return
+        val js = "window.__luciferPlaybackImport && window.__luciferPlaybackImport(" +
+                JSONObject.quote(rawJson) + ")"
+        main.post {
+            try { webView?.evaluateJavascript(js, null) } catch (e: Exception) { Log.w(TAG, "reportPlaybackImport: ${e.message}") }
         }
     }
 

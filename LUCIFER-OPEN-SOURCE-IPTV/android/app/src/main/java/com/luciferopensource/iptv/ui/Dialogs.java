@@ -718,6 +718,33 @@ public final class Dialogs {
         dlg.show();
     }
 
+    public static void playbackSettings(Context c, Prefs prefs, Runnable after) {
+        int[] buffers = {15, 30, 45, 60};
+        String[] labels = {
+                "Auto-reconnect on network drop: " + (prefs.autoReconnect() ? "ON" : "OFF"),
+                "Buffer 15s  -  Data saver",
+                "Buffer 30s  -  Balanced (default)",
+                "Buffer 45s  -  Smooth",
+                "Buffer 60s  -  Maximum",
+                "Picture-in-Picture when leaving app: " + (prefs.pipEnabled() ? "ON" : "OFF"),
+        };
+        int selected = 1;
+        for (int i = 0; i < buffers.length; i++) if (buffers[i] == prefs.bufferSeconds()) selected = i + 1;
+        options(c, "Playback & buffer", labels, selected, index -> {
+            if (index == 0) {
+                prefs.setAutoReconnect(!prefs.autoReconnect());
+                Ui.toast(c, prefs.autoReconnect() ? "Auto-reconnect on" : "Auto-reconnect off");
+            } else if (index >= 1 && index <= 4) {
+                prefs.setBufferSeconds(buffers[index - 1]);
+                Ui.toast(c, "Player buffer: " + buffers[index - 1] + "s");
+            } else if (index == 5) {
+                prefs.setPipEnabled(!prefs.pipEnabled());
+                Ui.toast(c, prefs.pipEnabled() ? "Picture-in-Picture on" : "Picture-in-Picture off");
+            }
+            if (after != null) after.run();
+        });
+    }
+
     public static void confirm(Context c, String title, String message, String positive, Runnable action) {
         Ui.Palette p = Ui.palette(c);
         AlertDialog dlg = new MaterialAlertDialogBuilder(c)

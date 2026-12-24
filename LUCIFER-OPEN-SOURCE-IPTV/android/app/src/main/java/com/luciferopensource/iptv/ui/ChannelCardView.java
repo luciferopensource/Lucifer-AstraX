@@ -10,6 +10,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.bumptech.glide.Glide;
@@ -31,6 +32,7 @@ public final class ChannelCardView extends MaterialCardView {
     private final TextView name;
     private final TextView meta;
     private final ImageView star;
+    private final ProgressBar vodBar;
     private Channel channel;
 
     public ChannelCardView(Context c) {
@@ -80,6 +82,15 @@ public final class ChannelCardView extends MaterialCardView {
         slp.gravity = Gravity.TOP | Gravity.END;
         slp.setMargins(0, Ui.dp(c, 2), Ui.dp(c, 2), 0);
         frame.addView(star, slp);
+
+        vodBar = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
+        vodBar.setMax(1000);
+        vodBar.setProgressTintList(Ui.tint(0xFF38E8FF));
+        vodBar.setProgressBackgroundTintList(Ui.tint(0x33FFFFFF));
+        FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 4));
+        vlp.gravity = Gravity.BOTTOM;
+        frame.addView(vodBar, vlp);
         body.addView(frame);
 
         name = new TextView(c);
@@ -113,6 +124,16 @@ public final class ChannelCardView extends MaterialCardView {
         setStrokeColor(prefs.isLight() ? 0x1411151D : 0x1FFFFFFF);
         name.setText(c.name);
         meta.setText(c.meta());
+        org.json.JSONObject vp = prefs.vodProgressFor(c.id);
+        if (vp != null) {
+            long pos = vp.optLong("p", 0L), dur = Math.max(1L, vp.optLong("d", 1L));
+            vodBar.setProgress((int) Math.max(0, Math.min(1000, pos * 1000 / dur)));
+            vodBar.setVisibility(View.VISIBLE);
+            live.setText("CONTINUE");
+        } else {
+            vodBar.setVisibility(View.GONE);
+            live.setText(R.string.live);
+        }
         Glide.with(logo).load(c.logo.isEmpty() ? null : c.logo)
                 .placeholder(R.drawable.logo_placeholder)
                 .error(R.drawable.logo_placeholder)

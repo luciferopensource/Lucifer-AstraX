@@ -78,6 +78,8 @@
                   licenseUrl: p.clearKeyUrl || view.licenseUrl || view.clearKeyUrl || ''
                 });
               }
+              var playbackExport = null;
+              try { if (window.__luciferPlaybackExport) playbackExport = JSON.parse(window.__luciferPlaybackExport()); } catch (pe) {}
               var payload = {
                 name: view.name || chosen && chosen.name || '',
                 id: view.id || chosen && chosen.id || '',
@@ -91,7 +93,8 @@
                 licenseUrl: p.clearKeyUrl || view.licenseUrl || view.clearKeyUrl || '',
                 sourceId: String(view.__srcCurrent || curSrc || ''),
                 sourceName: String(srcNames[view.__srcCurrent || curSrc] || ''),
-                mirrors: mirrors
+                mirrors: mirrors,
+                playback: playbackExport
               };
               window.AndroidTV.playStream(JSON.stringify(payload));
             } catch (e) {
