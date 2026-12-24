@@ -731,17 +731,25 @@ function searchScreen(params) {
 let slUi = { kind: 'favs', id: '', page: 0, addQuery: '', reorderQuery: '' }
 let slRoot = null
 let slModal = null
+let slModalReturnFocus = null
 
 function slChannelMetas() { return scBuildMetas() }
 function slMetaById(id) { const d = scBuildMetas(); return d.metas.find((m) => m.id === id) || null }
 function slCloseModal(restore) {
   const m = slModal
+  const returnFocus = slModalReturnFocus
+  slModalReturnFocus = null
   if (!m) return
   try { if (typeof m.__cleanup === 'function') m.__cleanup() } catch { /* ignore */ }
   slModal = null
   try { if (m.bg && m.bg.parentNode) m.bg.parentNode.removeChild(m.bg) } catch { /* ignore */ }
   try { if (document.removeEventListener) document.removeEventListener('keydown', slModalKey, true) } catch { /* ignore */ }
-  if (restore !== false) { try { const f = slRoot && slRoot.querySelector('.vs-lib-side-item.on'); if (f && window.__v && window.__v.focus) window.__v.focus(f) } catch { /* ignore */ } }
+  if (restore !== false) {
+    try {
+      const f = (slRoot && slRoot.querySelector('.vs-lib-side-item.on')) || returnFocus
+      if (f && document.body.contains(f) && window.__v && window.__v.focus) window.__v.focus(f)
+    } catch { /* ignore */ }
+  }
 }
 function slModalKey(ev) {
   if (!slModal) return
@@ -752,8 +760,10 @@ function slModalKey(ev) {
   }
   if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); ev.stopPropagation(); slCloseModal() }
 }
-function slOpenModal(build) {
+function slOpenModal(build, returnFocus) {
+  const prevFocus = returnFocus || document.querySelector('.focus') || (document.activeElement && document.activeElement !== document.body ? document.activeElement : null)
   slCloseModal(false)
+  slModalReturnFocus = prevFocus
   const bg = document.createElement('div')
   bg.className = 'dlg-bg vs-dlg'
   const dlg = document.createElement('div')

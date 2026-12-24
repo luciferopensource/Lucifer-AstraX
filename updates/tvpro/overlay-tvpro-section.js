@@ -449,6 +449,7 @@ function tpShowShortcuts() {
 }
 function tpShowRecentsDialog() {
   var list = tpRecentsMetas()
+  var opener = document.querySelector('#vsRecentsAll') || (tpRecentsWrap && tpRecentsWrap.querySelector('[data-tprc]')) || document.querySelector('.hscroll .focus')
   slOpenModal(function (dlg) {
     var html = '<h3>' + scEsc(tpvT('Recent channels')) + '</h3><div class="vs-lib-dlgsub">' + scEsc(tpvT('Pick a channel to tune immediately.')) + '</div><div class="vs-fam-mpicklist">'
     if (!list.length) html += '<div class="vs-sc-empty">' + scEsc(tpvT('No recent channels yet.')) + '</div>'
@@ -467,11 +468,22 @@ function tpShowRecentsDialog() {
     dlg.querySelector('#tpRcClose').addEventListener('click', function () { slCloseModal() })
     try { famI18nApply(dlg) } catch (e) { /* ignore */ }
     famModalFocus(dlg, '[data-tp-rc]')
-  })
+  }, opener)
 }
 
 /* ---------------- recents strip on Home ---------------- */
 var tpRecentsWrap = null
+var tpRecentsClosed = false
+function tpHideRecentsStrip() {
+  tpRecentsClosed = true
+  if (tpRecentsWrap && tpRecentsWrap.parentNode) tpRecentsWrap.parentNode.removeChild(tpRecentsWrap)
+  tpRecentsWrap = null
+  try {
+    var hscroll = document.querySelector('.screen .hscroll') || document.querySelector('.screen')
+    var target = hscroll && hscroll.querySelector('[data-f]')
+    if (target && window.__v && window.__v.focus) window.__v.focus(target)
+  } catch (e) { /* ignore */ }
+}
 function tpRecentsMetas() {
   var mm = tpMetaMap()
   var out = []
@@ -484,7 +496,7 @@ function tpRecentsMetas() {
   return out.slice(0, 12)
 }
 function tpEnsureRecentsStrip() {
-  if (!tpPrefs.recents) {
+  if (!tpPrefs.recents || tpRecentsClosed) {
     if (tpRecentsWrap && tpRecentsWrap.parentNode) tpRecentsWrap.parentNode.removeChild(tpRecentsWrap)
     tpRecentsWrap = null; return
   }
@@ -511,7 +523,8 @@ function tpEnsureRecentsStrip() {
   tpRecentsWrap.innerHTML =
     '<div class="vs-recents-head"><span class="vs-recents-title">' + scEsc(tpvT('Recent channels')) + '</span>' +
       (mini ? '<span class="vs-recents-watch">▶ ' + scEsc(tpvT('Watching now')) + ': ' + scEsc((tpMini.meta || {}).name || '') + '</span>' : '<span class="vs-recents-sub">' + scEsc(tpvT('Press OK to tune · Ch+ / Ch− or digits anywhere on Home')) + '</span>') +
-      '<span class="vs-recents-all" data-f role="button" id="vsRecentsAll">' + scEsc(tpvT('See all')) + '</span></div>' +
+      '<span class="vs-recents-all" data-f role="button" id="vsRecentsAll">' + scEsc(tpvT('See all')) + '</span>' +
+      '<span class="vs-recents-close" data-f role="button" id="vsRecentsClose" aria-label="' + scEsc(tpvT('Close')) + '" title="' + scEsc(tpvT('Close')) + '">×</span></div>' +
     '<div class="vs-recents-strip">' + list.map(function (m, idx) {
       var watching = mini && m.id === mini
       return '<div class="vs-recent-card' + (watching ? ' watching' : '') + '" data-f role="button" data-tprc="' + scEsc(m.id) + '">' +
@@ -522,6 +535,8 @@ function tpEnsureRecentsStrip() {
     }).join('') + '</div>'
   var allBtn = tpRecentsWrap.querySelector('#vsRecentsAll')
   if (allBtn) allBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpShowRecentsDialog() })
+  var closeBtn = tpRecentsWrap.querySelector('#vsRecentsClose')
+  if (closeBtn) closeBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpHideRecentsStrip() })
   $$('[data-tprc]', tpRecentsWrap).forEach(function (card) {
     card.addEventListener('click', function (ev) {
       ev.preventDefault(); ev.stopPropagation()
@@ -647,6 +662,13 @@ function tpHandleKeydown(ev) {
   if (tpMini && !tpDesktopMini && !slModal && !tpHudPresent() && typeof isBackEvent === 'function' && isBackEvent(ev)) {
     ev.preventDefault(); ev.stopImmediatePropagation(); tpRestoreMiniPlayer(); return
   }
+  // 2b. Back while focus is inside the Home recents strip closes the strip.
+  if (!slModal && !tpHudPresent() && tpRecentsWrap && tpRecentsWrap.parentNode && typeof isBackEvent === 'function' && isBackEvent(ev)) {
+    var focusedInRecents = document.querySelector('.focus') || document.activeElement
+    if (focusedInRecents && tpRecentsWrap.contains(focusedInRecents)) {
+      ev.preventDefault(); ev.stopImmediatePropagation(); ev.stopPropagation(); tpHideRecentsStrip(); return
+    }
+  }
   // 3. Desktop keyboard shortcuts.
   var typing = tpTypingTarget(ev)
   if (tpIsDesktop() && tpPrefs.shortcuts && !typing && !tpHudPresent()) {
@@ -764,6 +786,8 @@ function tpEnsureStyle() {
     '.vs-recents-watch{font-size:14px;font-weight:650;color:#7dd3fc;flex:1}',
     '.vs-recents-all{font-size:13px;font-weight:700;color:#38e8ff;padding:6px 12px;border-radius:10px;background:rgba(56,232,255,.14);cursor:pointer}',
     '.vs-recents-all.focus{background:#fff;color:#0a0d12}',
+    '.vs-recents-close{width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(255,255,255,.08);color:#e8ecf4;font-size:20px;font-weight:600;line-height:1;cursor:pointer}',
+    '.vs-recents-close.focus{background:#fff;color:#0a0d12}',
     '.vs-recents-strip{display:flex;gap:12px;overflow:hidden}',
     '.vs-recent-card{flex:1 1 0;min-width:0;max-width:262px;height:70px;border-radius:16px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;gap:10px;padding:8px 12px;box-sizing:border-box;cursor:pointer;color:#f4f4f5}',
     '.vs-recent-card.focus,.vs-recent-card:hover{background:#fff;color:#0a0d12;border-color:#fff}',
@@ -812,6 +836,7 @@ function tpToggleRow(key) {
     tpPrefs[key] = !tpPrefs[key]
   }
   tpSavePrefs()
+  if (key === 'recents') tpRecentsClosed = false
   if (key === 'recents' || key === 'mini') tpRecentsDirty = true
   if (key === 'watchNext') tpSyncWatchNext(true)
   try { if (window.__luciferFamily) window.__luciferFamily.refreshSettingsRows() } catch (e) { /* ignore */ }
@@ -840,6 +865,7 @@ function tpRenderScreen() {
     rows.push(row('openVoice', 'Try voice search', 'Open Powerful Search and listen for a spoken query.', 'Voice'))
   } else if (tpIsDesktop()) {
     rows.push(row('mini', 'Always-on-top mini player', 'Shrink the app to a compact always-on-top video window and restore it with one click.', null, tpPrefs.mini))
+    rows.push(row('recents', 'Recent channels strip', 'Show the recent channels bar at the bottom of Home while browsing.', null, tpPrefs.recents))
     rows.push(row('shortcuts', 'Keyboard shortcuts', 'Space play/pause, arrows seek/volume, F fullscreen, P PiP, T mini player, M mute, digits zap, 0–9 channel number.', null, tpPrefs.shortcuts))
     rows.push(row('recordTray', 'System tray recording', 'Record the current stream to a WebM file from the system tray.', null, tpPrefs.recordTray))
     rows.push(row('newWindow', 'Open new window', 'Open another independent Lucifer AstraX window.', 'Ctrl+Shift+N'))
