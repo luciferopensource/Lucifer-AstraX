@@ -41,7 +41,15 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — 2.1.5 / TV 0.13.5 / phone 2.1.5
+## Latest update — 2.1.6 / TV 0.13.6 / phone 2.1.6
+
+- **Change download folder (Windows):** **TV & Desktop Controls → Download folder** opens the native folder picker; downloads and Open downloads folder use the chosen folder immediately. **Reset download folder** returns to `Downloads\Lucifer AstraX`. The choice persists across restarts.
+- **Home freeze fix:** closing a recently watched/recent channel no longer narrows focus to the Continue watching row; keyboard, mouse and D-pad navigation keep working across Home when Continue watching / Recently watched rows are present.
+- **Faster Home loading:** Free TV channels appear immediately while StreamBox sources load in parallel with a 12-second timeout, instead of staying on “Loading your channels…”.
+- **Desktop stability:** closed stdout/stderr pipes (terminal/launcher exited) no longer raise the `EPIPE: broken pipe` main-process dialog.
+- **Includes 2.1.5** uploaded/seekable StreamBox video downloads and robust HLS saving, plus **2.1.4** logo/viewport, **2.1.3** theme, **2.1.2** EPG and **2.1.1** fixes. Package IDs and signing keys unchanged; Samsung Tizen WGT remains unsigned.
+
+## Previous update — 2.1.5 / TV 0.13.5 / phone 2.1.5
 
 - **StreamBox uploaded-video downloads:** uploaded movies/videos from StreamBox and Free TV that are not tagged VOD now get the player **Download** button as soon as playback is finite, seekable and non-live (e.g. HLS VOD or direct files) — on Windows desktop and Android phone.
 - **Smarter HLS saving:** downloads detect HLS from Content-Type or the `#EXTM3U` header even when the URL has no `.m3u8` extension or carries tokens, saving a playable `.ts`/`.mp4` file instead of raw playlist text.
@@ -83,7 +91,7 @@ mirrors the manifest to the repository `main` branch on every publish.
   - **Android TV / LG webOS / Samsung Tizen:** the shared overlay diagnostics screen runs WebView HTTP/HLS/DRM checks (CORS permitting) and shows recent logs; Android TV copies through the `AndroidTV.copyToClipboard` bridge, webOS/Tizen use the browser clipboard/execCommand fallback. DNS/TLS inspection is desktop/phone-only.
 - **DVR recordings & VOD downloads (clear/free streams only):**
   - **Android phone (`DvrRecorder`, `DvrActivity`):** the Record button in the player records live clear streams (direct MP4/WebM/MKV or followed clear HLS; `.ts` or fMP4 -> `.mp4`) into `Movies/Lucifer AstraX/Recordings`, and Download saves VOD titles into `Downloads`. DRM/ClearKey, license-protected, DASH and encrypted HLS (`#EXT-X-KEY`) streams are refused with an explanation. Settings > Recordings & Downloads lists saved files with Play/Delete.
-  - **Windows desktop:** Download in the player HUD saves clear VOD/HLS into `Downloads\Lucifer AstraX` (HLS segments assembled to `.ts`/`.mp4`, progress/cancel events, Open downloads folder row); the DVR recording timer (Off / 15 / 30 / 60 min options in TV & Desktop Controls) auto-stops tray recording.
+  - **Windows desktop:** Download in the player HUD saves clear VOD/HLS into `Downloads\Lucifer AstraX` by default (change it via **TV & Desktop Controls → Download folder**; HLS segments assembled to `.ts`/`.mp4`, progress/cancel events, Open downloads folder row); the DVR recording timer (Off / 15 / 30 / 60 min options in TV & Desktop Controls) auto-stops tray recording.
   - **Android TV / webOS / Tizen:** download and DVR storage are not part of the TV builds in this release (use the phone app or Windows desktop).
 - **Update channel:** Stable / Beta selector on phone Settings (Update channel), Windows/TV **TV & Desktop Controls** and the TV updater overlay. Beta reads `https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/beta.json`.
 - **Phone data controls (`NetworkPolicy`):** Data saver caps video to 480p on mobile data; Wi-Fi only blocks playback on mobile data with a dialog offering Wi-Fi settings or Turn off Wi-Fi only; Mobile data quality cap (Off / 480p / 720p / 1080p) is applied through Media3 `TrackSelectionParameters` (Data saver overrides to 480p).
@@ -221,11 +229,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.5 (code 22) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.5 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.5 (code 19) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.13.5 | `Lucifer-AstraX-webOS-0.13.5.ipk` |
-| Samsung Tizen (unsigned) | 0.13.5 | `Lucifer-AstraX-Tizen-0.13.5.wgt` |
+| Android phone | 2.1.6 (code 23) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.6 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.6 (code 20) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.13.6 | `Lucifer-AstraX-webOS-0.13.6.ipk` |
+| Samsung Tizen (unsigned) | 0.13.6 | `Lucifer-AstraX-Tizen-0.13.6.wgt` |
 
 ## Source layout
 
@@ -265,16 +273,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as previous releases)
-node updates\build-androidtv.cjs 0.13.5 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.5.apk
+node updates\build-androidtv.cjs 0.13.6 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.6.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.5
-# -> updates\build\Lucifer-AstraX-webOS-0.13.5.ipk
+node updates\build-tv-ipk.cjs 0.13.6
+# -> updates\build\Lucifer-AstraX-webOS-0.13.6.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.5
-# -> updates\build\Lucifer-AstraX-Tizen-0.13.5.wgt
+node updates\build-tv-wgt.cjs 0.13.6
+# -> updates\build\Lucifer-AstraX-Tizen-0.13.6.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

@@ -85,4 +85,7 @@ contextBridge.exposeInMainWorld('vistaarDesktop', {
     return () => ipcRenderer.removeListener('vistaar:download-event', handler)
   },
   openDownloadsFolder: () => ipcRenderer.invoke('vistaar:open-downloads'),
+  getDownloadFolder: () => ipcRenderer.invoke('vistaar:download-dir-get'),
+  chooseDownloadFolder: () => ipcRenderer.invoke('vistaar:download-dir-choose'),
+  resetDownloadFolder: () => ipcRenderer.invoke('vistaar:download-dir-reset'),
 })

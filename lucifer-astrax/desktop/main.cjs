@@ -67,6 +67,19 @@ if (!gotLock) {
   let recordTray = null
   const activeDownloads = new Map()
   let downloadSeq = 0
+  const desktopSettingsFile = () => path.join(app.getPath('userData'), 'desktop-settings.json')
+  const defaultDownloadDirectory = () => path.join(app.getPath('downloads'), 'Lucifer AstraX')
+  const desktopSettings = { downloadDir: '' }
+  try {
+    const saved = JSON.parse(fs.readFileSync(desktopSettingsFile(), 'utf8'))
+    if (saved && typeof saved.downloadDir === 'string' && saved.downloadDir.trim()) desktopSettings.downloadDir = saved.downloadDir.trim()
+  } catch { /* first run */ }
+  const saveDesktopSettings = () => {
+    try {
+      fs.mkdirSync(path.dirname(desktopSettingsFile()), { recursive: true })
+      fs.writeFileSync(desktopSettingsFile(), JSON.stringify(desktopSettings, null, 2), 'utf8')
+    } catch (e) { try { console.error('[settings] save:', e.message) } catch { /* ignore */ } }
+  }
   const windowFor = (event) => {
     try {
       const w = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null
@@ -326,9 +339,15 @@ if (!gotLock) {
 
   /* -------- Diagnostics + VOD download helpers (TV/Desktop overlay) -------- */
   function downloadDirectory() {
-    const dir = path.join(app.getPath('downloads'), 'Lucifer AstraX')
+    const custom = String(desktopSettings.downloadDir || '').trim()
+    const dir = custom && path.isAbsolute(custom) ? custom : defaultDownloadDirectory()
     try { fs.mkdirSync(dir, { recursive: true }) } catch { /* ignore */ }
     return dir
+  }
+  function downloadDirectoryInfo() {
+    const custom = String(desktopSettings.downloadDir || '').trim()
+    const dir = downloadDirectory()
+    return { ok: true, path: dir, custom: !!(custom && path.isAbsolute(custom)), defaultPath: defaultDownloadDirectory() }
   }
   function safeFileName(raw) {
     let v = String(raw == null ? '' : raw).replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '')
@@ -757,6 +776,32 @@ if (!gotLock) {
     })
     ipcMain.handle('vistaar:open-downloads', async () => {
       try { const dir = downloadDirectory(); const err = await shell.openPath(dir); return { ok: !err, path: dir, error: err || '' } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
+    ipcMain.handle('vistaar:download-dir-get', () => downloadDirectoryInfo())
+    ipcMain.handle('vistaar:download-dir-choose', async (event) => {
+      try {
+        const parent = BrowserWindow.fromWebContents(event.sender) || win
+        const opts = {
+          title: 'Choose download folder',
+          defaultPath: downloadDirectory(),
+          buttonLabel: 'Use this folder',
+          properties: ['openDirectory', 'createDirectory'],
+        }
+        const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts)
+        if (!res || res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true, ...downloadDirectoryInfo() }
+        const chosen = path.resolve(res.filePaths[0])
+        try { fs.mkdirSync(chosen, { recursive: true }); fs.accessSync(chosen, fs.constants.W_OK) } catch (e) {
+          return { ok: false, canceled: false, error: 'Folder is not writable: ' + String((e && e.message) || e), ...downloadDirectoryInfo() }
+        }
+        desktopSettings.downloadDir = chosen
+        saveDesktopSettings()
+        return { ok: true, changed: true, ...downloadDirectoryInfo() }
+      } catch (e) { return { ok: false, error: String((e && e.message) || e), ...downloadDirectoryInfo() } }
+    })
+    ipcMain.handle('vistaar:download-dir-reset', () => {
+      desktopSettings.downloadDir = ''
+      saveDesktopSettings()
+      return { ok: true, changed: true, ...downloadDirectoryInfo() }
     })
     ipcMain.handle('vistaar:toggle-fullscreen', (event) => { const w = windowFor(event); if (w) w.setFullScreen(!w.isFullScreen()); return w ? w.isFullScreen() : false })
     ipcMain.handle('vistaar:is-fullscreen', (event) => { const w = windowFor(event); return !!(w && w.isFullScreen()) })

@@ -1112,7 +1112,7 @@ function slApplyDomHiddenOrder(force) {
   if (!force && sig === slDomSig && now - slDomAt < 1500) return
   slDomSig = sig; slDomAt = now
   if (!isHome()) return
-  try { window.__luciferSourceApi && window.__luciferSourceApi.scope && window.__luciferSourceApi.scope(document) } catch { /* ignore */ }
+  try { window.__vistaarSourceApi && window.__vistaarSourceApi.scope && window.__vistaarSourceApi.scope(document) } catch { /* ignore */ }
   const rank = slRank()
   const blocked = {}
   try {

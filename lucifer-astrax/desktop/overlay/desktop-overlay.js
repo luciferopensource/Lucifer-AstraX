@@ -7275,7 +7275,7 @@ function pbEnsureHomeResumeRow() {
     strip.appendChild(card)
   })
   firstSec.parentNode.insertBefore(sec, firstSec)
-  try { if (window.__vistaarSourceApi && window.__vistaarSourceApi.scope) window.__vistaarSourceApi.scope(sec) } catch { /* ignore */ }
+  try { if (window.__vistaarSourceApi && window.__vistaarSourceApi.scope) window.__vistaarSourceApi.scope(document) } catch { /* ignore */ }
 }
 
 /* ------------------------------------------------------------------ *
@@ -8584,7 +8584,7 @@ function slApplyDomHiddenOrder(force) {
   if (!force && sig === slDomSig && now - slDomAt < 1500) return
   slDomSig = sig; slDomAt = now
   if (!isHome()) return
-  try { window.__luciferSourceApi && window.__luciferSourceApi.scope && window.__luciferSourceApi.scope(document) } catch { /* ignore */ }
+  try { window.__vistaarSourceApi && window.__vistaarSourceApi.scope && window.__vistaarSourceApi.scope(document) } catch { /* ignore */ }
   const rank = slRank()
   const blocked = {}
   try {
@@ -11192,6 +11192,32 @@ function diagnosticsScreen(params) {
 
 /* ---------------- Desktop VOD download ---------------- */
 var tpDownload = { active: false, id: '', name: '', percent: 0 }
+var tp2DownloadFolder = { path: '', defaultPath: '', custom: false, loaded: false }
+function tp2DownloadFolderDesc() {
+  var p = tp2DownloadFolder.path || tp2DownloadFolder.defaultPath || ''
+  return p ? ('Downloaded movies are saved in: ' + p + ' — click to choose another folder.') : 'Choose where downloaded movies are saved.'
+}
+function tp2ApplyDownloadFolderInfo(r) {
+  if (!r || !r.path) return
+  tp2DownloadFolder.path = String(r.path)
+  tp2DownloadFolder.defaultPath = String(r.defaultPath || '')
+  tp2DownloadFolder.custom = !!r.custom
+  tp2DownloadFolder.loaded = true
+}
+function tp2LoadDownloadFolder() {
+  if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.getDownloadFolder) return
+  try {
+    Promise.resolve(window.vistaarDesktop.getDownloadFolder()).then(function (r) {
+      if (!r || !r.path) return
+      var wasLoaded = tp2DownloadFolder.loaded
+      tp2ApplyDownloadFolderInfo(r)
+      if (!wasLoaded && document.querySelector('.screen.vs-tvpro-screen [data-tpkey="downloadFolder"]')) {
+        tpFocusKey = 'downloadFolder'
+        try { tpRenderScreen() } catch (e) { /* ignore */ }
+      }
+    }).catch(function () { /* ignore */ })
+  } catch (e) { /* ignore */ }
+}
 function tp2OnDownloadEvent(ev) {
   if (!ev || !ev.id || ev.id !== tpDownload.id) return
   if (ev.status === 'progress') {
@@ -11287,6 +11313,8 @@ function tp2AppendExtraRows() {
   if (tpIsDesktop()) {
     var tl = tpPrefs.recordTimer === 15 ? '15 min' : (tpPrefs.recordTimer === 30 ? '30 min' : (tpPrefs.recordTimer === 60 ? '60 min' : famTr('Off')))
     h += tp2RowHtml('recordTimer', 'DVR recording timer', 'Automatically stop recording after the chosen duration', famTr(tl))
+    h += tp2RowHtml('downloadFolder', 'Download folder', tp2DownloadFolderDesc(), famTr(tp2DownloadFolder.custom ? 'Custom' : 'Default'))
+    if (tp2DownloadFolder.custom) h += tp2RowHtml('resetDownloadFolder', 'Reset download folder', 'Return to the default Downloads\\Lucifer AstraX folder', famTr('Reset'))
     h += tp2RowHtml('openDownloads', 'Open downloads folder', 'Show downloaded VOD files in Explorer', famTr('Downloads'))
   }
   h += tp2RowHtml('diagnose', 'Diagnostics', "Why isn't this channel playing? HTTP status, DNS/TLS, DRM keys and copyable logs", famTr('Run'))
@@ -11323,6 +11351,33 @@ tpRunRowAction = function (key) {
     tpSavePrefs()
     tpFocusKey = key
     tpRenderScreen()
+    return
+  }
+  if (key === 'downloadFolder') {
+    if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.chooseDownloadFolder) return
+    try {
+      Promise.resolve(window.vistaarDesktop.chooseDownloadFolder()).then(function (res) {
+        if (!res || res.canceled) return
+        if (!res.ok) { toast(famTr('Could not set download folder') + (res.error ? ': ' + res.error : '')); return }
+        tp2ApplyDownloadFolderInfo(res)
+        tpFocusKey = 'downloadFolder'
+        tpRenderScreen()
+        toast(famTr('Download folder changed') + ': ' + res.path)
+      }).catch(function (e) { toast(famTr('Could not set download folder') + ': ' + String(e && e.message || e)) })
+    } catch (e) { /* ignore */ }
+    return
+  }
+  if (key === 'resetDownloadFolder') {
+    if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.resetDownloadFolder) return
+    try {
+      Promise.resolve(window.vistaarDesktop.resetDownloadFolder()).then(function (res) {
+        if (!res || !res.ok) { toast(famTr('Could not reset download folder')); return }
+        tp2ApplyDownloadFolderInfo(res)
+        tpFocusKey = 'downloadFolder'
+        tpRenderScreen()
+        toast(famTr('Download folder reset') + ': ' + res.path)
+      }).catch(function () { toast(famTr('Could not reset download folder')) })
+    } catch (e) { /* ignore */ }
     return
   }
   if (key === 'openDownloads') {
@@ -11396,6 +11451,7 @@ tpEnsureHudButtons = function () {
 function tp2Init() {
   tp2EnsureStyle()
   tp2ApplyAccess()
+  tp2LoadDownloadFolder()
   try { localStorage.setItem(TP2_UPD_KEY, tpPrefs.updateChannel) } catch (e) { /* ignore */ }
   if (tpIsDesktop() && window.vistaarDesktop) {
     try { if (window.vistaarDesktop.setUpdateChannel) Promise.resolve(window.vistaarDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }

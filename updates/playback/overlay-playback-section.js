@@ -961,7 +961,7 @@ function pbEnsureHomeResumeRow() {
     strip.appendChild(card)
   })
   firstSec.parentNode.insertBefore(sec, firstSec)
-  try { if (window.__vistaarSourceApi && window.__vistaarSourceApi.scope) window.__vistaarSourceApi.scope(sec) } catch { /* ignore */ }
+  try { if (window.__vistaarSourceApi && window.__vistaarSourceApi.scope) window.__vistaarSourceApi.scope(document) } catch { /* ignore */ }
 }
 
 /* ------------------------------------------------------------------ *
