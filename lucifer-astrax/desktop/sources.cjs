@@ -24,7 +24,7 @@ const SOURCES = [
   { id: 'zee-network', name: 'Zee Network', uri: 'streambox://open/ce1698e8ddbe13ce6bb31899df3110a7' },
 ]
 
-const hdRe = /\b(HD|FHD|4K|1080p?|720p?)\b/i
+const hdRe = /(?:^|[^a-z0-9])(?:hd[+]?|fhd|uhd|4k|1080p?|720p?)(?:[^a-z0-9]|$)/i
 const httpRe = /^https?:\/\//i
 
 function hash(s) {
