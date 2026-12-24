@@ -11,6 +11,30 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.9] — 2026-12-25
+
+**Platform versions:** Android phone 2.1.9 (code 26) · Windows desktop 2.1.9 · Android TV 0.13.9 (code 23) · LG webOS 0.13.9 · Samsung Tizen 0.13.9.
+
+Release: `updates-20261224-220010` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-220010). Report: [`updates/ASTRAX-2.1.9-REPORT.md`](updates/ASTRAX-2.1.9-REPORT.md).
+
+### Added
+
+- **Quick Guide overlay (Windows, Android TV, LG webOS, Samsung Tizen):** Guide buttons/tabs and the player Guide button open a bottom-sheet TV guide over live video with Languages / Categories / Day selectors, quick chips (Clear All, Most Popular, For You, favourite channels, top languages and categories), a 2-hour timeline with 30-minute ticks and NOW marker, channel logo rows (number badge, favourite heart) and rounded programme blocks with the focused block in blue and its time range.
+- **Colour keys:** Yellow = Set Favourite, Green = For You (favourites + recently watched), Red = jump to Now / open guide from player, Blue = programme Search. On-screen chips and legend give the same actions without colour keys.
+- **Phone TV Guide redesign:** EpgActivity/EpgGridView now have Languages / Categories dialogs, quick filter chips, logo tiles with favourite hearts, blue selected/live blocks with time range and a white NOW triangle + line; reminders, search, catch-up and day chips are kept.
+
+### Fixed
+
+- Desktop TV shortcuts (Space/arrows) no longer intercept arrow keys while Quick Guide is open over the player; Home recent strip/mini-player no longer overlap the overlay; EPG dialog punctuation fixed.
+
+### Included
+
+- 2.1.8 name-based HD detection (HD, HD+, FHD, UHD, 4K, 1080p, 720p); 2.1.7 source recovery/new-link import, Settings refresh scroll/focus and metadata cache; 2.1.6 download folder, Home freeze/loading and EPIPE guard; 2.1.5 seekable StreamBox downloads and HLS sniffing; 2.1.4/2.1.3/2.1.2/2.1.1 fixes.
+
+### Notes
+
+- Verified on Windows via Electron/CDP and the phone guide on Android 7.0 API 24 emulator; shared TV build staged as Chrome 52-compatible bundle. Real TV/phone hardware verification was not available. Language filters depend on feed language tags; Most Popular/For You use favourites and recents only (no view tracking). Package IDs and signing keys unchanged; Tizen WGT remains unsigned.
+
 ## [2.1.8] — 2026-12-24
 
 **Platform versions:** Android phone 2.1.8 (code 25) · Windows desktop 2.1.8 · Android TV 0.13.8 (code 22) · LG webOS 0.13.8 · Samsung Tizen 0.13.8.
