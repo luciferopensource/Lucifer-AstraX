@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T13:12:52.677Z",
+  "updatedAt": "2026-12-24T17:57:19.423Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX 2.1.5 / TV 0.13.5 / phone 2.1.5 - StreamBox uploaded-video download fix.\n\nUPLOADED / SEEKABLE VIDEOS: StreamBox and Free TV links that host uploaded movies or other on-demand videos (e.g. HLS VOD with ENDLIST, or direct files) but are not tagged as VOD now show the Download button once the player detects a finite, seekable, non-live duration. Works on Windows desktop (player HUD Download) and Android phone (player Download button).\n\nSMARTER HLS DETECTION: Downloads now detect HLS from Content-Type or the #EXTM3U header when the URL has no .m3u8 extension or carries tokens, so uploaded movie links save as a playable .ts/.mp4 instead of raw playlist text.\n\nWHERE FILES SAVE: Windows -> Downloads\\Lucifer AstraX (TV & Desktop Controls > Open downloads folder). Android phone -> Settings > Recordings & Downloads (app Movies/Lucifer AstraX/Downloads folder; Play/Delete from there).\n\nLIMITS: DRM/ClearKey, license-protected, DASH and encrypted HLS remain blocked. TV apps (Android TV / LG webOS / Samsung Tizen) still do not store downloads; use the Windows desktop app or Android phone. Includes the 2.1.4 professional logo refresh, viewport/white-strip fix, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes. Package IDs and signing keys unchanged; Tizen WGT remains unsigned.",
+  "releaseNotes": "Lucifer AstraX 2.1.6 / TV 0.13.6 / phone 2.1.6 - Download folder chooser, Home freeze fix and faster Home loading.\n\nNEW - CHANGE DOWNLOAD FOLDER (Windows desktop): TV & Desktop Controls now has a Download folder row showing the current save path. Click it to pick any folder with the native Windows folder picker; downloads and Open downloads folder use the new location immediately. A Reset download folder row appears when a custom folder is set and returns to the default Downloads\\Lucifer AstraX folder. The choice persists in desktop-settings.json.\n\nFIXED - HOME FREEZE AFTER CLOSING A CHANNEL: the Continue watching row rebuild no longer narrows keyboard/pointer focus to that row, and the hidden-order focus reset typo is fixed. Home keyboard, mouse, D-pad focus and channel navigation work after closing a player when Continue watching / Recently watched are present.\n\nFIXED - HOME CHANNELS NOT SHOWING AT OPEN: base Free TV channels now publish immediately while StreamBox sources load in parallel with a 12-second timeout, instead of waiting indefinitely on a slow resolver.\n\nFIXED - EPIPE: desktop console logging ignores closed stdout/stderr pipes, so the Uncaught Exception EPIPE: broken pipe dialog no longer appears when a terminal or launcher exits.\n\nStill included: seekable/uploaded StreamBox video downloads on Windows and Android phone, HLS Content-Type/#EXTM3U detection, 2.1.4 logo/viewport fixes, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes. Phone downloads remain in Settings > Recordings & Downloads; TV apps do not store downloads. DRM/ClearKey/license/DASH/encrypted HLS remain blocked. Package IDs and signing keys unchanged; Tizen WGT remains unsigned.",
   "platforms": {
     "android": {
-      "versionName": "2.1.5",
-      "versionCode": 22,
+      "versionName": "2.1.6",
+      "versionCode": 23,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "ca4cdabb6489ea3c252a0e3e16941743ddb57ee6e27959c05cbdb32241177bce",
-      "size": 4453652,
-      "notes": "Lucifer AstraX 2.1.5 for Android phones (com.luciferopensource.iptv, versionCode 22, same signing key):\n- Download button now appears for uploaded/seekable StreamBox videos that are not tagged VOD: any non-live playback with a finite duration exposes the player Download button (alongside static VOD titles).\n- Downloader detects HLS from Content-Type / #EXTM3U even when the URL has no .m3u8 extension, so uploaded movie links save correctly as .ts or .mp4.\n- Saved files: Settings > Recordings & Downloads (app storage Movies/Lucifer AstraX/Downloads); DRM/ClearKey, license, DASH and encrypted HLS stay blocked.\n- Includes 2.1.4 logo refresh, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
+      "sha256": "594ed09b17f3620480d533da118689943935015a382a699f9c00712c237fb15e",
+      "size": 4453644,
+      "notes": "Lucifer AstraX 2.1.6 for Android phones (com.luciferopensource.iptv, versionCode 23, same signing key):\n- Keeps 2.1.5 uploaded/seekable StreamBox video downloads (non-live finite playback shows Download) and Content-Type/#EXTM3U HLS detection.\n- Downloads stay in Settings > Recordings & Downloads (app storage Movies/Lucifer AstraX/Downloads); DRM/ClearKey/license/DASH/encrypted HLS remain blocked.\n- Includes 2.1.4 logo refresh, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
     },
     "windows": {
-      "version": "2.1.5",
-      "versionName": "2.1.5",
+      "version": "2.1.6",
+      "versionName": "2.1.6",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "5e8b124797287c39f089a8ecf93c9a5873eb9adfe81bd79842294161b22b01ed",
-      "size": 122102240,
-      "notes": "Lucifer AstraX 2.1.5 for Windows:\n- Download button in the player HUD now appears for uploaded/seekable StreamBox videos not tagged VOD: any non-live playback with a finite, seekable duration enables Download (works alongside static VOD titles).\n- Downloader detects HLS from Content-Type / first bytes (#EXTM3U) when the URL has no .m3u8 extension or carries tokens, saving a playable .ts/.mp4 file instead of raw playlist text.\n- Files are saved to Downloads\\Lucifer AstraX (open via TV & Desktop Controls > Open downloads folder). DRM/ClearKey, license, DASH and encrypted HLS stay blocked.\n- Includes 2.1.4 professional logo and viewport/white-strip fixes, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
+      "sha256": "784bdd83ba8ddb32d8db5b247e8c4317239703cd62a0a1991853dcb93daf89d6",
+      "size": 122103646,
+      "notes": "Lucifer AstraX 2.1.6 for Windows:\n- NEW: Download folder row in TV & Desktop Controls - pick any folder with the Windows folder picker; downloads and Open downloads folder switch immediately. Reset download folder row restores the default Downloads\\Lucifer AstraX. The setting persists in desktop-settings.json.\n- FIXED: Home no longer freezes after closing a recently watched / recent channel when Continue watching or Recently watched rows exist; focus stays on the whole Home screen and keyboard/mouse/D-pad navigation works.\n- FIXED: Home shows Free TV channels immediately on launch while StreamBox sources load in parallel with a 12-second timeout, instead of staying on 'Loading your channels?'.\n- FIXED: no more 'Uncaught Exception: Error: EPIPE: broken pipe, write' dialog when the app is launched from a terminal or launcher whose stdout/stderr pipe closes.\n- Includes 2.1.5 seekable StreamBox uploaded-video Download button, HLS Content-Type/#EXTM3U detection for extensionless links, 2.1.4 logo and viewport/white-strip fixes, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
     },
     "androidtv": {
-      "version": "0.13.5",
-      "versionName": "0.13.5",
-      "versionCode": 19,
+      "version": "0.13.6",
+      "versionName": "0.13.6",
+      "versionCode": 20,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "7f76a66155993fe58df0c644fd5705b39d4ab6769d3314d06be9778ce952157b",
-      "size": 7102734,
-      "notes": "Lucifer AstraX 0.13.5 for Android TV (com.vistaar.tv, versionCode 19, same key/data):\n- Updated shared web UI with 2.1.5 seekable-video detection logic and 2.1.4 logo, viewport/white-strip and theme/EPG fixes.\n- TV apps do not store downloads (downloads remain available on Windows desktop and Android phone).\n- Keeps Diagnostics, Update channel, Accessibility, voice search, Watch Next, quick zapping, EPG/reminders, profiles, 6-language UI and remote/sync; Chrome 52-compatible bundle."
+      "sha256": "37630a94faccc290b2d31510f56cace50c6127c8aad130e757ddaad48d5e9439",
+      "size": 7103396,
+      "notes": "Lucifer AstraX 0.13.6 for Android TV (com.vistaar.tv, versionCode 20, same key/data):\n- Updated shared web UI from 2.1.6: Home freeze fix (focus root after closing a channel), faster Home channel loading (base channels publish immediately, 12s source timeout), 2.1.5 seekable-video detection logic, 2.1.4 logo/viewport and theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, Accessibility, voice search, Watch Next, quick zapping, EPG/reminders, profiles, 6-language UI and remote/sync; Chrome 52-compatible bundle."
     },
     "webos": {
-      "version": "0.13.5",
-      "versionName": "0.13.5",
-      "file": "Lucifer-AstraX-webOS-0.13.5.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.5.ipk",
-      "sha256": "05ef59d7d19417f915a203b1bb645424c70692dffd079a29f57d791a91601e6f",
-      "size": 637854,
-      "notes": "Lucifer AstraX 0.13.5 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.5):\n- Updated shared web UI with 2.1.5 seekable-video detection logic and 2.1.4 logo, viewport/white-strip and theme/EPG fixes.\n- TV apps do not store downloads (downloads remain available on Windows desktop and Android phone).\n- Keeps Diagnostics, Update channel, Accessibility, quick zapping, mini player, recents, EPG, failover, profiles/parental lock, 6-language UI and Phone Remote/Sync. Same package ID keeps data."
+      "version": "0.13.6",
+      "versionName": "0.13.6",
+      "file": "Lucifer-AstraX-webOS-0.13.6.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.6.ipk",
+      "sha256": "36a63be2993d2a85560c8c183bdb11193802d4cdc83e18e1cf867fa974aaea6c",
+      "size": 638362,
+      "notes": "Lucifer AstraX 0.13.6 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.6):\n- Updated shared web UI from 2.1.6: Home freeze fix (focus root after closing a channel), faster Home channel loading (base channels publish immediately, 12s source timeout), 2.1.5 seekable-video detection logic, 2.1.4 logo/viewport and theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, Accessibility, quick zapping, mini player, recents, EPG, failover, profiles/parental lock, 6-language UI and Phone Remote/Sync. Same package ID keeps data."
     },
     "tizen": {
-      "version": "0.13.5",
-      "versionName": "0.13.5",
-      "file": "Lucifer-AstraX-Tizen-0.13.5.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.5.wgt",
-      "sha256": "cacc9953f40538527a897a27b6fb4e621a4e63296ca87a5ce3b924b9e4d69069",
-      "size": 774700,
-      "notes": "Lucifer AstraX 0.13.5 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- Updated shared web UI with 2.1.5 seekable-video detection logic and 2.1.4 logo, viewport/white-strip and theme/EPG fixes.\n- TV apps do not store downloads (downloads remain available on Windows desktop and Android phone).\n- Keeps Diagnostics, Update channel, High contrast, Larger text, Captions, quick zapping, mini player, EPG/reminders, failover, profiles/parental lock and Backup QR. Tizen cannot host the LAN remote server."
+      "version": "0.13.6",
+      "versionName": "0.13.6",
+      "file": "Lucifer-AstraX-Tizen-0.13.6.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.6.wgt",
+      "sha256": "3400d5055e6aeb7eea9fedc1fc59f4994636d3a0ec4533aee8907a8f6a0dbae2",
+      "size": 775312,
+      "notes": "Lucifer AstraX 0.13.6 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- Updated shared web UI from 2.1.6: Home freeze fix (focus root after closing a channel), faster Home channel loading (base channels publish immediately, 12s source timeout), 2.1.5 seekable-video detection logic, 2.1.4 logo/viewport and theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, High contrast, Larger text, Captions, quick zapping, mini player, EPG/reminders, failover, profiles/parental lock and Backup QR. Tizen cannot host the LAN remote server."
     }
   }
 }
