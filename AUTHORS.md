@@ -18,7 +18,7 @@ The published repository history contains commits authored under the public iden
 |---|---|---|
 | **Lucifer AstraX contributors** | Collective copyright holder and author attribution for the project | Copyright line in [`LICENSE`](LICENSE): *Copyright (c) 2026 Lucifer AstraX contributors*; `author` field in [`lucifer-astrax/desktop/package.json`](lucifer-astrax/desktop/package.json) (`Lucifer AstraX contributors`). |
 
-Code, translations, overlays, build tooling and documentation were added across the LUCIFER and Lucifer AstraX release lines (`0.5.0` through `2.1.3`), as recorded in [`CHANGELOG.md`](CHANGELOG.md), the release reports under [`updates/`](updates/) and the published Git history. Individual contributor identities beyond the repository author identity are not recorded in repository metadata and are therefore omitted rather than guessed.
+Code, translations, overlays, build tooling and documentation were added across the LUCIFER and Lucifer AstraX release lines (`0.5.0` through `2.1.4`), as recorded in [`CHANGELOG.md`](CHANGELOG.md), the release reports under [`updates/`](updates/) and the published Git history. Individual contributor identities beyond the repository author identity are not recorded in repository metadata and are therefore omitted rather than guessed.
 
 ## Upstream Heritage
 

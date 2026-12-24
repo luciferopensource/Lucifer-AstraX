@@ -16,11 +16,11 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.3 (code 20) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.3 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.3 (code 17) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS TV | 0.13.3 | `Lucifer-AstraX-webOS-0.13.3.ipk` |
-| Samsung Tizen TV (unsigned WGT) | 0.13.3 | `Lucifer-AstraX-Tizen-0.13.3.wgt` |
+| Android phone | 2.1.4 (code 21) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.4 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.4 (code 18) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.13.4 | `Lucifer-AstraX-webOS-0.13.4.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.13.4 | `Lucifer-AstraX-Tizen-0.13.4.wgt` |
 
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
@@ -34,7 +34,14 @@ All builds are published with SHA-256 hashes in
 > certificate profile before installing. Tizen web widgets cannot host the
 > inbound LAN phone-remote server (the app explains this).
 
-## Latest update — 2.1.3 / TV 0.13.3 / phone 2.1.3
+## Latest update — 2.1.4 / TV 0.13.4 / phone 2.1.4
+
+- **Professional logo refresh:** cleaner gold **A** monogram with an astral star inside a dark rounded plate, applied to the shared desktop/TV header/player brand mark, Windows installer icon, Android phone launcher/round/splash icons, Android TV launcher icon and TV banner, LG webOS and Samsung Tizen packages.
+- **Viewport / white strip fix:** letterbox margins now follow the active screen and theme — black behind the video player, active theme background on menus and custom screens — removing the white strip on the right side in Light theme.
+- **Includes 2.1.3** theme-aware Favourites/Diagnostics/Controls/Profiles/Search screens, **2.1.2** automatic live TV guide (Now programme titles under channel cards/rows, guide and player NOW/NEXT for Free TV and StreamBox/JioTV channels) and all 2.1.1/audit fixes.
+- Package IDs and signing keys are unchanged so existing installs update in place and keep data. Samsung Tizen WGT remains unsigned.
+
+## Previous update — 2.1.3 / TV 0.13.3 / phone 2.1.3
 
 - **Theme & readability fix:** Favourites & Collections, Playback Diagnostics, TV & Desktop Controls, Profiles/Language and Search screens now follow the selected Light/Dark theme instead of using a hardcoded dark background. Titles, descriptions, cards, badges, diagnostics logs and selected rows update immediately when switching theme; the white strip on the right side (theme letterbox mismatch) is fixed.
 - **Includes 2.1.2:** automatic live TV guide — current programme titles under Home channel cards and in Browse rows, plus guide/player NOW/NEXT for Free TV and StreamBox/JioTV channels; compact EPG index refreshed daily by GitHub Actions and cached for 6 hours.
@@ -224,19 +231,20 @@ cd LUCIFER-OPEN-SOURCE-IPTV\android
 gradle :app:assembleRelease
 
 # Android TV (same debug signing key as previous builds)
-node updates\build-androidtv.cjs 0.13.3 --build
+node updates\build-androidtv.cjs 0.13.4 --build
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.3
+node updates\build-tv-ipk.cjs 0.13.4
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.3
+node updates\build-tv-wgt.cjs 0.13.4
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
 node updates\publish-update.cjs --github
 ```
 
 See [`updates/README.md`](updates/README.md),
+[`updates/ASTRAX-2.1.4-REPORT.md`](updates/ASTRAX-2.1.4-REPORT.md),
 [`updates/ASTRAX-2.1.3-REPORT.md`](updates/ASTRAX-2.1.3-REPORT.md),
 [`updates/ASTRAX-2.1.2-REPORT.md`](updates/ASTRAX-2.1.2-REPORT.md),
 [`updates/ASTRAX-2.1.1-REPORT.md`](updates/ASTRAX-2.1.1-REPORT.md),

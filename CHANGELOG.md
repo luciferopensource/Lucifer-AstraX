@@ -11,6 +11,22 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.4] — 2026-12-24
+
+**Platform versions:** Android phone 2.1.4 (code 21) · Windows desktop 2.1.4 · Android TV 0.13.4 (code 18) · LG webOS 0.13.4 · Samsung Tizen 0.13.4.
+
+Release: `updates-20261224-122244` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-122244).
+
+### Changed
+
+- **Professional logo refresh:** new cleaner gold **A** monogram with a subtle astral star inside an obsidian rounded plate; regenerated SVG/PNG brand assets, desktop installer icon, Android phone launcher/round/splash/adaptive icons, Android TV launcher icons and TV banner, LG webOS/Tizen icons and the shared overlay `ASTRAX_MARK_DATA` brand mark.
+- **Viewport background sync:** the letterbox area now uses the active screen background (black behind the video player, active theme colour on menus/custom screens) and updates on screen/theme changes — removes the white strip on the right side in Light theme.
+
+### Fixed
+
+- White right-side strip on Player and other dark screens in Light theme.
+- Includes all 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes.
+
 ## [2.1.3] — 2026-12-24
 
 **Platform versions:** Android phone 2.1.3 (code 20) · Windows desktop 2.1.3 · Android TV 0.13.3 (code 17) · LG webOS 0.13.3 · Samsung Tizen 0.13.3.
