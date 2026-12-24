@@ -1,5 +1,28 @@
 'use strict'
 
+// Never let a closed terminal / broken stdout pipe crash the desktop app.
+// Node/Electron otherwise raises "Uncaught Exception: Error: EPIPE: broken pipe,
+// write" the next time the main process logs (for example `[sources] ...`).
+function guardConsoleStream(stream) {
+  try {
+    if (!stream || typeof stream.on !== 'function') return
+    stream.on('error', () => { /* ignore EPIPE / closed stdout or stderr */ })
+  } catch { /* ignore */ }
+}
+guardConsoleStream(process.stdout)
+guardConsoleStream(process.stderr)
+for (const method of ['log', 'info', 'warn', 'error', 'debug']) {
+  try {
+    const original = console[method]
+    if (typeof original !== 'function' || original.__astraXGuarded) continue
+    const safe = function (...args) {
+      try { return original.apply(console, args) } catch { return undefined }
+    }
+    safe.__astraXGuarded = true
+    console[method] = safe
+  } catch { /* ignore */ }
+}
+
 const { app, BrowserWindow, protocol, session, ipcMain, shell, dialog, Tray, Menu, nativeImage, screen, clipboard } = require('electron')
 const fs = require('node:fs')
 const os = require('node:os')
