@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T17:57:19.423Z",
+  "updatedAt": "2026-12-24T18:25:39.866Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX 2.1.6 / TV 0.13.6 / phone 2.1.6 - Download folder chooser, Home freeze fix and faster Home loading.\n\nNEW - CHANGE DOWNLOAD FOLDER (Windows desktop): TV & Desktop Controls now has a Download folder row showing the current save path. Click it to pick any folder with the native Windows folder picker; downloads and Open downloads folder use the new location immediately. A Reset download folder row appears when a custom folder is set and returns to the default Downloads\\Lucifer AstraX folder. The choice persists in desktop-settings.json.\n\nFIXED - HOME FREEZE AFTER CLOSING A CHANNEL: the Continue watching row rebuild no longer narrows keyboard/pointer focus to that row, and the hidden-order focus reset typo is fixed. Home keyboard, mouse, D-pad focus and channel navigation work after closing a player when Continue watching / Recently watched are present.\n\nFIXED - HOME CHANNELS NOT SHOWING AT OPEN: base Free TV channels now publish immediately while StreamBox sources load in parallel with a 12-second timeout, instead of waiting indefinitely on a slow resolver.\n\nFIXED - EPIPE: desktop console logging ignores closed stdout/stderr pipes, so the Uncaught Exception EPIPE: broken pipe dialog no longer appears when a terminal or launcher exits.\n\nStill included: seekable/uploaded StreamBox video downloads on Windows and Android phone, HLS Content-Type/#EXTM3U detection, 2.1.4 logo/viewport fixes, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes. Phone downloads remain in Settings > Recordings & Downloads; TV apps do not store downloads. DRM/ClearKey/license/DASH/encrypted HLS remain blocked. Package IDs and signing keys unchanged; Tizen WGT remains unsigned.",
+  "releaseNotes": "Lucifer AstraX 2.1.7 / TV 0.13.7 / phone 2.1.7 - Settings, StreamBox sources, refresh scroll and performance fixes.\n\nSTREAMBOX SOURCES RESTORED: if a profile was reduced to a single Main StreamBox source (as after older data issues), a one-time migration adds back the missing built-in default sources (JioTv Plus, Airtel Digital, Zee Network) without duplicating existing links. Main and custom sources are preserved.\n\nNEW LINK NOW BECOMES A SOURCE: adding a StreamBox link/token from Settings > Free TV & StreamBox now adds it as a new source (e.g. StreamBox 2) instead of only overwriting the Main source. The new source appears immediately in StreamBox sources and persists across restarts.\n\nSETTINGS REFRESH: Refresh StreamBox feed no longer jumps Settings upward or loses focus; the list stays at the same scroll position and the focused row is restored after the redraw.\n\nPERFORMANCE: channel metadata is cached until source/language/filter/favourite changes, removing repeated full-catalog rebuilds from 450-700 ms UI timers (measured renderer idle task time dropped ~14x; Home scroll works as soon as channels appear, ~1s after launch). Recents strip skips all work when empty.\n\nIncludes 2.1.6: changeable Windows download folder, Home freeze fix, fast Home channel loading with 12s source timeout and EPIPE guard; 2.1.5 uploaded/seekable StreamBox downloads and HLS detection; 2.1.4 logo/viewport, 2.1.3 theme, 2.1.2 EPG and 2.1.1 fixes. Phone downloads remain in Settings > Recordings & Downloads; TV apps do not store downloads. DRM/ClearKey/DASH/encrypted HLS remain blocked. Package IDs and signing keys unchanged; Tizen WGT remains unsigned.",
   "platforms": {
     "android": {
-      "versionName": "2.1.6",
-      "versionCode": 23,
+      "versionName": "2.1.7",
+      "versionCode": 24,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "594ed09b17f3620480d533da118689943935015a382a699f9c00712c237fb15e",
-      "size": 4453644,
-      "notes": "Lucifer AstraX 2.1.6 for Android phones (com.luciferopensource.iptv, versionCode 23, same signing key):\n- Keeps 2.1.5 uploaded/seekable StreamBox video downloads (non-live finite playback shows Download) and Content-Type/#EXTM3U HLS detection.\n- Downloads stay in Settings > Recordings & Downloads (app storage Movies/Lucifer AstraX/Downloads); DRM/ClearKey/license/DASH/encrypted HLS remain blocked.\n- Includes 2.1.4 logo refresh, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
+      "sha256": "a2d8095f2ce3923f71895760987c99b7ecd5d5458b406a0b8100c351b95a2216",
+      "size": 4453648,
+      "notes": "Lucifer AstraX 2.1.7 for Android phones (com.luciferopensource.iptv, versionCode 24, same signing key):\n- Keeps 2.1.5/2.1.6 uploaded/seekable StreamBox video downloads and Content-Type/#EXTM3U HLS detection.\n- Downloads stay in Settings > Recordings & Downloads (app storage Movies/Lucifer AstraX/Downloads); DRM/ClearKey/license/DASH/encrypted HLS remain blocked.\n- Includes 2.1.4 logo refresh, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
     },
     "windows": {
-      "version": "2.1.6",
-      "versionName": "2.1.6",
+      "version": "2.1.7",
+      "versionName": "2.1.7",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "784bdd83ba8ddb32d8db5b247e8c4317239703cd62a0a1991853dcb93daf89d6",
-      "size": 122103646,
-      "notes": "Lucifer AstraX 2.1.6 for Windows:\n- NEW: Download folder row in TV & Desktop Controls - pick any folder with the Windows folder picker; downloads and Open downloads folder switch immediately. Reset download folder row restores the default Downloads\\Lucifer AstraX. The setting persists in desktop-settings.json.\n- FIXED: Home no longer freezes after closing a recently watched / recent channel when Continue watching or Recently watched rows exist; focus stays on the whole Home screen and keyboard/mouse/D-pad navigation works.\n- FIXED: Home shows Free TV channels immediately on launch while StreamBox sources load in parallel with a 12-second timeout, instead of staying on 'Loading your channels?'.\n- FIXED: no more 'Uncaught Exception: Error: EPIPE: broken pipe, write' dialog when the app is launched from a terminal or launcher whose stdout/stderr pipe closes.\n- Includes 2.1.5 seekable StreamBox uploaded-video Download button, HLS Content-Type/#EXTM3U detection for extensionless links, 2.1.4 logo and viewport/white-strip fixes, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
+      "sha256": "4e2e30fb74ef30eb09566f604c9067a35620a6f2126024620b7b87782748ce2b",
+      "size": 122104752,
+      "notes": "Lucifer AstraX 2.1.7 for Windows:\n- FIXED: StreamBox sources reduced to one? A one-time migration restores missing built-in default sources (JioTv Plus, Airtel Digital, Zee Network) without duplicating links.\n- FIXED: Adding a StreamBox link/token in Free TV & StreamBox now creates a new StreamBox source (visible immediately in StreamBox sources and saved) instead of only overwriting Main.\n- FIXED: Refresh StreamBox feed keeps the Settings scroll position and focused row instead of jumping upward.\n- FASTER: cached channel metadata removes repeated catalog rebuilds from background timers; Home and menus feel smoother and Home scroll responds as soon as channels load.\n- Includes 2.1.6: changeable Download folder row (folder picker + Reset) in TV & Desktop Controls, Home freeze fix after closing recent channels, fast Home loading with 12s source timeout, EPIPE console guard; plus 2.1.5 uploaded/seekable downloads and 2.1.4/2.1.3/2.1.2/2.1.1 fixes."
     },
     "androidtv": {
-      "version": "0.13.6",
-      "versionName": "0.13.6",
-      "versionCode": 20,
+      "version": "0.13.7",
+      "versionName": "0.13.7",
+      "versionCode": 21,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "37630a94faccc290b2d31510f56cace50c6127c8aad130e757ddaad48d5e9439",
-      "size": 7103396,
-      "notes": "Lucifer AstraX 0.13.6 for Android TV (com.vistaar.tv, versionCode 20, same key/data):\n- Updated shared web UI from 2.1.6: Home freeze fix (focus root after closing a channel), faster Home channel loading (base channels publish immediately, 12s source timeout), 2.1.5 seekable-video detection logic, 2.1.4 logo/viewport and theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, Accessibility, voice search, Watch Next, quick zapping, EPG/reminders, profiles, 6-language UI and remote/sync; Chrome 52-compatible bundle."
+      "sha256": "7d87a5b18ffa15cdc08b80a2a2f27509a0159dd0ec3627db88cb65f54864a475",
+      "size": 7104700,
+      "notes": "Lucifer AstraX 0.13.7 for Android TV (com.vistaar.tv, versionCode 21, same key/data):\n- Updated shared web UI from 2.1.7: source list migration/new-link source import, Settings refresh scroll/focus fix, cached channel metadata for much lower idle CPU and faster Home scroll, 2.1.6 Home freeze/loading fixes, 2.1.5 seekable-video detection and 2.1.4 logo/viewport/theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, Accessibility, voice search, Watch Next, quick zapping, EPG/reminders, profiles, 6-language UI and remote/sync; Chrome 52-compatible bundle."
     },
     "webos": {
-      "version": "0.13.6",
-      "versionName": "0.13.6",
-      "file": "Lucifer-AstraX-webOS-0.13.6.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.6.ipk",
-      "sha256": "36a63be2993d2a85560c8c183bdb11193802d4cdc83e18e1cf867fa974aaea6c",
-      "size": 638362,
-      "notes": "Lucifer AstraX 0.13.6 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.6):\n- Updated shared web UI from 2.1.6: Home freeze fix (focus root after closing a channel), faster Home channel loading (base channels publish immediately, 12s source timeout), 2.1.5 seekable-video detection logic, 2.1.4 logo/viewport and theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, Accessibility, quick zapping, mini player, recents, EPG, failover, profiles/parental lock, 6-language UI and Phone Remote/Sync. Same package ID keeps data."
+      "version": "0.13.7",
+      "versionName": "0.13.7",
+      "file": "Lucifer-AstraX-webOS-0.13.7.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.7.ipk",
+      "sha256": "49c83bab70bb3880974431e198ef04b9ac0fd099ed4038e76b00f9d1224c2199",
+      "size": 639258,
+      "notes": "Lucifer AstraX 0.13.7 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.7):\n- Updated shared web UI from 2.1.7: source list migration/new-link source import, Settings refresh scroll/focus fix, cached channel metadata for much lower idle CPU and faster Home scroll, 2.1.6 Home freeze/loading fixes, 2.1.5 seekable-video detection and 2.1.4 logo/viewport/theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, Accessibility, quick zapping, mini player, recents, EPG, failover, profiles/parental lock, 6-language UI and Phone Remote/Sync. Same package ID keeps data."
     },
     "tizen": {
-      "version": "0.13.6",
-      "versionName": "0.13.6",
-      "file": "Lucifer-AstraX-Tizen-0.13.6.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.6.wgt",
-      "sha256": "3400d5055e6aeb7eea9fedc1fc59f4994636d3a0ec4533aee8907a8f6a0dbae2",
-      "size": 775312,
-      "notes": "Lucifer AstraX 0.13.6 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- Updated shared web UI from 2.1.6: Home freeze fix (focus root after closing a channel), faster Home channel loading (base channels publish immediately, 12s source timeout), 2.1.5 seekable-video detection logic, 2.1.4 logo/viewport and theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, High contrast, Larger text, Captions, quick zapping, mini player, EPG/reminders, failover, profiles/parental lock and Backup QR. Tizen cannot host the LAN remote server."
+      "version": "0.13.7",
+      "versionName": "0.13.7",
+      "file": "Lucifer-AstraX-Tizen-0.13.7.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.7.wgt",
+      "sha256": "ccef4f4c47c1649ff38cc4835e95a0616f8ec89ffd5d51b663ed95afd4ee9c25",
+      "size": 776820,
+      "notes": "Lucifer AstraX 0.13.7 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- Updated shared web UI from 2.1.7: source list migration/new-link source import, Settings refresh scroll/focus fix, cached channel metadata for much lower idle CPU and faster Home scroll, 2.1.6 Home freeze/loading fixes, 2.1.5 seekable-video detection and 2.1.4 logo/viewport/theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, High contrast, Larger text, Captions, quick zapping, mini player, EPG/reminders, failover, profiles/parental lock and Backup QR. Tizen cannot host the LAN remote server."
     }
   }
 }

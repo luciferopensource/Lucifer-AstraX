@@ -11,6 +11,27 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.7] — 2026-12-24
+
+**Platform versions:** Android phone 2.1.7 (code 24) · Windows desktop 2.1.7 · Android TV 0.13.7 (code 21) · LG webOS 0.13.7 · Samsung Tizen 0.13.7.
+
+Release: `updates-20261224-182543` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-182543).
+
+### Fixed
+
+- **StreamBox sources restored:** a one-time migration (`vistaar.desktop.sources.v4`) restores missing built-in default sources when a profile was stuck with only Main StreamBox, without duplicating links; existing main/custom entries are kept.
+- **New StreamBox link now appears as a source:** pasting a StreamBox link/token in Free TV & StreamBox adds it as a new StreamBox source (saved and loaded immediately) instead of only overwriting the Main source.
+- **Settings refresh no longer jumps upward:** Refresh StreamBox feed keeps the Settings scroll position and restores the focused row after the redraw (`vs-settings-rebuilt`).
+- **Home / UI performance:** cached channel metadata (`scBuildMetas` signature cache + `tpMetaMap` cache) and skipped Recents work when empty; measured renderer task time dropped ~14× and Home scroll works as soon as channels appear (~1 s on fresh profile).
+
+### Included
+
+- Includes all 2.1.6 changes: changeable Windows download folder, Home freeze fix, fast Home loading with 12 s source timeout and EPIPE console guard; plus 2.1.5 uploaded/seekable StreamBox downloads and HLS sniffing, 2.1.4 logo/viewport, 2.1.3 theme, 2.1.2 EPG and 2.1.1/audit fixes.
+
+### Notes
+
+- The migration restores built-in defaults only; a custom source whose token was lost must be re-added once. Phone native settings/UI were not changed this cycle beyond the version rebuild; shared overlay fixes apply to Windows and TV web UIs. Package IDs and signing keys are unchanged; Tizen WGT remains unsigned.
+
 ## [2.1.6] — 2026-12-24
 
 **Platform versions:** Android phone 2.1.6 (code 23) · Windows desktop 2.1.6 · Android TV 0.13.6 (code 20) · LG webOS 0.13.6 · Samsung Tizen 0.13.6.
