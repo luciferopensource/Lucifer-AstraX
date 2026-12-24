@@ -87,6 +87,12 @@ public class SettingsActivity extends BaseActivity {
                 healthValue, v -> Dialogs.sourceHealth(this, prefs, repo(), this::rebuild));
         addRow(R.drawable.ic_language, "Languages", "Multi-select channel languages",
                 Ui.languageLabel(this), v -> Dialogs.languagePicker(this, prefs, repo(), this::rebuild));
+        addRow(R.drawable.ic_star, "Favourites folders & custom groups",
+                "Create folders and groups, hide channels or change channel order",
+                collectionsLabel(), v -> Ui.start(this, CollectionsActivity.class));
+        addRow(R.drawable.ic_playback, "Hide & reorder channels",
+                "Hide channels from Home/Browse/Search or move channels up and down",
+                hiddenOrderLabel(), v -> Ui.start(this, CollectionsActivity.class));
         addRow(R.drawable.ic_appearance, "Appearance", "Fonts, theme and liquid glass",
                 prefs.glass() ? "Glass " + prefs.glassIntensity() + "/" + prefs.glassLiquid()
                         + "/" + prefs.glassBlur() : "",
@@ -150,6 +156,18 @@ public class SettingsActivity extends BaseActivity {
         RemoteDevice active = new RemoteStore(this).active();
         if (active != null) return active.tvName;
         return devices.size() + " saved";
+    }
+
+    private String collectionsLabel() {
+        int f = prefs.favFolders().length(), g = prefs.customGroups().length();
+        if (f + g == 0) return "Create";
+        return f + " folder" + (f == 1 ? "" : "s") + " · " + g + " group" + (g == 1 ? "" : "s");
+    }
+
+    private String hiddenOrderLabel() {
+        int h = prefs.hiddenIds().size(), o = prefs.channelOrder().size();
+        if (h == 0 && o == 0) return "Default";
+        return h + " hidden" + (o > 0 ? " · " + o + " ranked" : "");
     }
 
     private String playbackLabel() {

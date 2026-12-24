@@ -281,6 +281,7 @@ public final class Prefs {
         boolean add = !list.remove(id);
         if (add) list.add(id);
         saveFavourites(list);
+        if (!add) removeChannelFromFolders(id);
         return add;
     }
 
@@ -306,6 +307,194 @@ public final class Prefs {
     public void clearFavourites() {
         plain.edit().remove("favourites").apply();
     }
+
+    // ---- Favourites folders, custom groups, hidden channels and manual order ----
+
+    private static final String FOLDERS_KEY = "favFolders.v1";
+    private static final String GROUPS_KEY = "customGroups.v1";
+    private static final String HIDDEN_KEY = "hiddenChannels.v1";
+    private static final String ORDER_KEY = "channelOrder.v1";
+
+    private JSONObject readCollections(String key) {
+        try {
+            JSONObject o = new JSONObject(plain.getString(key, "{}"));
+            return o == null ? new JSONObject() : o;
+        } catch (Exception ignored) { return new JSONObject(); }
+    }
+
+    private void writeCollections(String key, JSONObject map) {
+        plain.edit().putString(key, map.toString()).apply();
+    }
+
+    private JSONArray idsArray(List<String> ids) {
+        JSONArray a = new JSONArray();
+        if (ids != null) {
+            Set<String> seen = new LinkedHashSet<>();
+            for (String id : ids) if (id != null && !id.isEmpty() && seen.add(id)) a.put(id);
+        }
+        return a;
+    }
+
+    private List<String> stringList(JSONArray a) {
+        List<String> out = new ArrayList<>();
+        if (a == null) return out;
+        Set<String> seen = new LinkedHashSet<>();
+        for (int i = 0; i < a.length(); i++) {
+            String s = a.optString(i, "");
+            if (!s.isEmpty() && seen.add(s)) out.add(s);
+        }
+        return out;
+    }
+
+    public JSONObject favFolders() { return readCollections(FOLDERS_KEY); }
+    public JSONObject customGroups() { return readCollections(GROUPS_KEY); }
+
+    private String addCollection(String key, String prefix, String name) {
+        String clean = name == null ? "" : name.trim();
+        if (clean.isEmpty()) clean = "New list";
+        if (clean.length() > 36) clean = clean.substring(0, 36);
+        String id = prefix + Long.toString(System.currentTimeMillis(), 36) + Integer.toHexString(clean.hashCode() & 0xffff);
+        try {
+            JSONObject map = readCollections(key);
+            while (map.has(id)) id = prefix + Long.toString(System.nanoTime(), 36);
+            JSONObject o = new JSONObject();
+            o.put("name", clean);
+            o.put("ids", new JSONArray());
+            map.put(id, o);
+            writeCollections(key, map);
+            return id;
+        } catch (Exception ignored) { return id; }
+    }
+
+    public String addFavFolder(String name) { return addCollection(FOLDERS_KEY, "f", name); }
+    public String addCustomGroup(String name) { return addCollection(GROUPS_KEY, "g", name); }
+
+    private void renameCollection(String key, String id, String name) {
+        if (id == null || id.isEmpty()) return;
+        String clean = name == null ? "" : name.trim();
+        if (clean.isEmpty()) return;
+        if (clean.length() > 36) clean = clean.substring(0, 36);
+        try {
+            JSONObject map = readCollections(key);
+            JSONObject o = map.optJSONObject(id);
+            if (o == null) return;
+            o.put("name", clean);
+            map.put(id, o);
+            writeCollections(key, map);
+        } catch (Exception ignored) { }
+    }
+
+    private void deleteCollection(String key, String id) {
+        if (id == null || id.isEmpty()) return;
+        try {
+            JSONObject map = readCollections(key);
+            if (map.has(id)) { map.remove(id); writeCollections(key, map); }
+        } catch (Exception ignored) { }
+    }
+
+    private List<String> collectionIds(String key, String id) {
+        if (id == null || id.isEmpty()) return new ArrayList<>();
+        JSONObject o = readCollections(key).optJSONObject(id);
+        return o == null ? new ArrayList<>() : stringList(o.optJSONArray("ids"));
+    }
+
+    private void setCollectionIds(String key, String id, List<String> ids) {
+        if (id == null || id.isEmpty()) return;
+        try {
+            JSONObject map = readCollections(key);
+            JSONObject o = map.optJSONObject(id);
+            if (o == null) return;
+            o.put("ids", idsArray(ids));
+            map.put(id, o);
+            writeCollections(key, map);
+        } catch (Exception ignored) { }
+    }
+
+    private boolean toggleCollectionChannel(String key, String id, String channelId) {
+        if (id == null || id.isEmpty() || channelId == null || channelId.isEmpty()) return false;
+        List<String> ids = collectionIds(key, id);
+        boolean add;
+        if (ids.contains(channelId)) { ids.remove(channelId); add = false; }
+        else { ids.add(channelId); add = true; }
+        setCollectionIds(key, id, ids);
+        return add;
+    }
+
+    private boolean collectionHas(String key, String id, String channelId) {
+        return channelId != null && collectionIds(key, id).contains(channelId);
+    }
+
+    public void renameFavFolder(String id, String name) { renameCollection(FOLDERS_KEY, id, name); }
+    public void deleteFavFolder(String id) { deleteCollection(FOLDERS_KEY, id); }
+    public List<String> favFolderIds(String id) { return collectionIds(FOLDERS_KEY, id); }
+    public List<String> favFolderIdsFor(String channelId) {
+        List<String> out = new ArrayList<>();
+        JSONObject map = readCollections(FOLDERS_KEY);
+        java.util.Iterator<String> it = map.keys();
+        while (it.hasNext()) {
+            String id = it.next();
+            if (collectionHas(FOLDERS_KEY, id, channelId)) out.add(id);
+        }
+        return out;
+    }
+    public boolean toggleFavFolderChannel(String id, String channelId) { return toggleCollectionChannel(FOLDERS_KEY, id, channelId); }
+    public void setFavFolderIds(String id, List<String> ids) { setCollectionIds(FOLDERS_KEY, id, ids); }
+    public void removeChannelFromFolders(String channelId) {
+        if (channelId == null || channelId.isEmpty()) return;
+        JSONObject map = readCollections(FOLDERS_KEY);
+        boolean changed = false;
+        java.util.Iterator<String> it = map.keys();
+        while (it.hasNext()) {
+            JSONObject o = map.optJSONObject(it.next());
+            if (o == null) continue;
+            List<String> ids = stringList(o.optJSONArray("ids"));
+            if (ids.remove(channelId)) { try { o.put("ids", idsArray(ids)); changed = true; } catch (Exception ignored) { } }
+        }
+        if (changed) writeCollections(FOLDERS_KEY, map);
+    }
+
+    public void renameCustomGroup(String id, String name) { renameCollection(GROUPS_KEY, id, name); }
+    public void deleteCustomGroup(String id) { deleteCollection(GROUPS_KEY, id); }
+    public List<String> customGroupIds(String id) { return collectionIds(GROUPS_KEY, id); }
+    public List<String> customGroupIdsFor(String channelId) {
+        List<String> out = new ArrayList<>();
+        JSONObject map = readCollections(GROUPS_KEY);
+        java.util.Iterator<String> it = map.keys();
+        while (it.hasNext()) {
+            String id = it.next();
+            if (collectionHas(GROUPS_KEY, id, channelId)) out.add(id);
+        }
+        return out;
+    }
+    public boolean toggleCustomGroupChannel(String id, String channelId) { return toggleCollectionChannel(GROUPS_KEY, id, channelId); }
+    public void setCustomGroupIds(String id, List<String> ids) { setCollectionIds(GROUPS_KEY, id, ids); }
+
+    // Hidden channels
+    public List<String> hiddenIds() {
+        try { return stringList(new JSONArray(plain.getString(HIDDEN_KEY, "[]"))); }
+        catch (Exception ignored) { return new ArrayList<>(); }
+    }
+    public boolean isHidden(String channelId) {
+        return channelId != null && hiddenIds().contains(channelId);
+    }
+    public void setHidden(String channelId, boolean hidden) {
+        if (channelId == null || channelId.isEmpty()) return;
+        List<String> ids = hiddenIds();
+        if (hidden) { if (!ids.contains(channelId)) ids.add(channelId); }
+        else ids.remove(channelId);
+        plain.edit().putString(HIDDEN_KEY, idsArray(ids).toString()).apply();
+    }
+    public void unhideAll() { plain.edit().remove(HIDDEN_KEY).apply(); }
+
+    // Manual channel order
+    public List<String> channelOrder() {
+        try { return stringList(new JSONArray(plain.getString(ORDER_KEY, "[]"))); }
+        catch (Exception ignored) { return new ArrayList<>(); }
+    }
+    public void saveChannelOrder(List<String> ids) {
+        plain.edit().putString(ORDER_KEY, idsArray(ids).toString()).apply();
+    }
+    public void resetChannelOrder() { plain.edit().remove(ORDER_KEY).apply(); }
 
     public List<String> recents() {
         List<String> out = new ArrayList<>();

@@ -9,7 +9,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -29,11 +31,14 @@ import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.luciferopensource.iptv.R;
 import com.luciferopensource.iptv.data.CatalogRepository;
+import com.luciferopensource.iptv.data.Channel;
+import com.luciferopensource.iptv.data.ChannelMeta;
 import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.data.SourceConfig;
 import com.luciferopensource.iptv.data.Sources;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -743,6 +748,115 @@ public final class Dialogs {
             }
             if (after != null) after.run();
         });
+    }
+
+    public interface IdsPick { void done(java.util.List<String> ids); }
+
+    /**
+     * Searchable multi-select channel picker used for folders, custom groups
+     * and hidden channels. Shows up to 80 matches at a time.
+     */
+    public static void multiChannelPicker(Context c, final String title, final String message,
+                                          final List<Channel> channels, final List<String> selectedIds,
+                                          final IdsPick pick) {
+        Ui.Palette p = Ui.palette(c);
+        final java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<>();
+        if (selectedIds != null) selected.addAll(selectedIds);
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(Ui.dp(c, 18), Ui.dp(c, 8), Ui.dp(c, 18), Ui.dp(c, 6));
+        if (message != null && !message.isEmpty()) {
+            TextView msg = Ui.text(c, message, 12, p.text2);
+            msg.setPadding(0, 0, 0, Ui.dp(c, 8));
+            root.addView(msg);
+        }
+        final EditText filter = new EditText(c);
+        filter.setSingleLine(true);
+        filter.setHint("Filter channels…");
+        filter.setHintTextColor(p.muted);
+        filter.setTextColor(p.text);
+        filter.setTextSize(14);
+        filter.setBackground(Ui.surface(c, Ui.dp(c, 12)));
+        filter.setPadding(Ui.dp(c, 12), Ui.dp(c, 8), Ui.dp(c, 12), Ui.dp(c, 8));
+        root.addView(filter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextView hint = Ui.text(c, "", 11, p.muted);
+        hint.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 4));
+        root.addView(hint);
+        ScrollView scroll = new ScrollView(c);
+        final LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 350));
+        root.addView(scroll, slp);
+
+        final List<Channel> sorted = new ArrayList<>(channels == null ? Collections.emptyList() : channels);
+        Collections.sort(sorted, (a, b) -> a.name.compareToIgnoreCase(b.name));
+
+        final Runnable render = new Runnable() {
+            @Override public void run() {
+                list.removeAllViews();
+                String q = filter.getText() == null ? "" : filter.getText().toString().trim().toLowerCase(Locale.ROOT);
+                String[] toks = q.isEmpty() ? new String[0] : q.split("\\s+");
+                List<Channel> matched = new ArrayList<>();
+                for (Channel ch : sorted) {
+                    if (toks.length > 0) {
+                        String hay = (ch.name + " " + ch.category + " " + ch.language + " " + ChannelMeta.countryOf(ch)).toLowerCase(Locale.ROOT);
+                        boolean ok = true;
+                        for (String t : toks) if (!hay.contains(t)) { ok = false; break; }
+                        if (!ok) continue;
+                    }
+                    matched.add(ch);
+                }
+                int shown = Math.min(80, matched.size());
+                hint.setText("Showing " + shown + " of " + matched.size() + " · selected " + selected.size()
+                        + (matched.size() > shown ? " · type to narrow the list" : ""));
+                if (matched.isEmpty()) {
+                    TextView none = Ui.text(c, "No channels match this filter.", 13, p.muted);
+                    none.setPadding(Ui.dp(c, 8), Ui.dp(c, 16), Ui.dp(c, 8), Ui.dp(c, 16));
+                    list.addView(none);
+                    return;
+                }
+                for (int i = 0; i < shown; i++) {
+                    final Channel ch = matched.get(i);
+                    CheckBox cb = new CheckBox(c);
+                    cb.setText(ch.name + "  ·  " + ChannelMeta.countryOf(ch) + "  ·  " + ChannelMeta.qualityOf(ch)
+                            + (ChannelMeta.isVod(ch) ? "  ·  VOD" : ""));
+                    cb.setTextColor(p.text);
+                    cb.setTextSize(14);
+                    cb.setChecked(selected.contains(ch.id));
+                    cb.setPadding(Ui.dp(c, 4), Ui.dp(c, 3), Ui.dp(c, 4), Ui.dp(c, 3));
+                    cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                        if (isChecked) selected.add(ch.id); else selected.remove(ch.id);
+                        hint.setText("Showing " + shown + " of " + matched.size() + " · selected " + selected.size()
+                                + (matched.size() > shown ? " · type to narrow the list" : ""));
+                    });
+                    list.addView(cb);
+                }
+            }
+        };
+        filter.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { render.run(); }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        render.run();
+        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
+                .setTitle(title)
+                .setView(root)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Apply", null)
+                .create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                dlg.dismiss();
+                if (pick != null) pick.done(new ArrayList<>(selected));
+            });
+        });
+        dlg.show();
     }
 
     public static void confirm(Context c, String title, String message, String positive, Runnable action) {

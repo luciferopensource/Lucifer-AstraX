@@ -478,6 +478,9 @@ public final class CatalogRepository {
                 if (m == null) {
                     m = new Mutable(prev.id, prev.name, prev.logo, prev.category, prev.language, prev.hd,
                             prev.tvgId, prev.catchup, prev.catchupDays, prev.catchupSource);
+                    m.country = prev.country == null ? "" : prev.country;
+                    m.vod = prev.vod;
+                    m.fourK = prev.fourK;
                     map.put(prev.id, m);
                 }
                 StreamRef ref = prev.streams.get(sid);
@@ -513,8 +516,14 @@ public final class CatalogRepository {
                 if (m == null) {
                     m = new Mutable(id, p.name, p.logo, p.category, p.language, p.hd,
                             p.tvgId, p.catchup, p.catchupDays, p.catchupSource);
+                    m.country = p.country == null ? "" : p.country;
+                    m.vod = p.vod;
+                    m.fourK = p.fourK || Channel.looks4k(p.name);
                     map.put(id, m);
                 }
+                if (m.country.isEmpty() && p.country != null && !p.country.isEmpty()) m.country = p.country.trim();
+                m.vod = m.vod || p.vod || isVodUrl(p.url);
+                m.fourK = m.fourK || p.fourK || Channel.looks4k(p.name);
                 if (m.tvgId.isEmpty() && !p.tvgId.isEmpty()) m.tvgId = p.tvgId;
                 if (m.catchupSource.isEmpty() && !p.catchupSource.isEmpty()) {
                     m.catchupSource = p.catchupSource;
@@ -542,7 +551,8 @@ public final class CatalogRepository {
             if (m.streams.isEmpty()) continue;
             out.add(new Channel(m.id, m.name, m.logo, m.category, m.language, m.hd,
                     new LinkedHashSet<>(m.streams.keySet()), m.streams,
-                    m.tvgId, m.catchup, m.catchupDays, m.catchupSource));
+                    m.tvgId, m.catchup, m.catchupDays, m.catchupSource,
+                    m.country, m.vod, m.fourK));
         }
         out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
         return out;
@@ -552,8 +562,9 @@ public final class CatalogRepository {
         final String id, name;
         String logo, category, language;
         final boolean hd;
-        String tvgId, catchup, catchupSource;
+        String tvgId, catchup, catchupSource, country = "";
         int catchupDays;
+        boolean vod, fourK;
         final Map<String, StreamRef> streams = new LinkedHashMap<>();
         Mutable(String id, String name, String logo, String category, String language, boolean hd) {
             this(id, name, logo, category, language, hd, "", "", 0, "");
@@ -570,6 +581,7 @@ public final class CatalogRepository {
             this.catchup = catchup == null ? "" : catchup;
             this.catchupDays = Math.max(0, catchupDays);
             this.catchupSource = catchupSource == null ? "" : catchupSource;
+            this.fourK = Channel.looks4k(name);
         }
     }
 
@@ -579,20 +591,28 @@ public final class CatalogRepository {
         final Map<String, String> headers;
         final Map<String, String> keys;
         final String licenseUrl;
-        final String tvgId, catchup, catchupSource;
+        final String tvgId, catchup, catchupSource, country;
         final int catchupDays;
+        final boolean vod, fourK;
         ParsedChannel(String name, String url, String logo, String category, String language,
                       String format, boolean hd, Map<String, String> headers, Map<String, String> keys) {
-            this(name, url, logo, category, language, format, hd, headers, keys, "", "", "", 0, "");
+            this(name, url, logo, category, language, format, hd, headers, keys, "", "", "", 0, "", "", false, false);
         }
         ParsedChannel(String name, String url, String logo, String category, String language,
                       String format, boolean hd, Map<String, String> headers, Map<String, String> keys,
                       String licenseUrl) {
-            this(name, url, logo, category, language, format, hd, headers, keys, licenseUrl, "", "", 0, "");
+            this(name, url, logo, category, language, format, hd, headers, keys, licenseUrl, "", "", 0, "", "", false, false);
         }
         ParsedChannel(String name, String url, String logo, String category, String language,
                       String format, boolean hd, Map<String, String> headers, Map<String, String> keys,
                       String licenseUrl, String tvgId, String catchup, int catchupDays, String catchupSource) {
+            this(name, url, logo, category, language, format, hd, headers, keys, licenseUrl, tvgId, catchup,
+                    catchupDays, catchupSource, "", false, false);
+        }
+        ParsedChannel(String name, String url, String logo, String category, String language,
+                      String format, boolean hd, Map<String, String> headers, Map<String, String> keys,
+                      String licenseUrl, String tvgId, String catchup, int catchupDays, String catchupSource,
+                      String country, boolean vod, boolean fourK) {
             this.name = name;
             this.url = url;
             this.logo = logo == null ? "" : logo;
@@ -607,6 +627,9 @@ public final class CatalogRepository {
             this.catchup = catchup == null ? "" : catchup.trim();
             this.catchupDays = Math.max(0, catchupDays);
             this.catchupSource = catchupSource == null ? "" : catchupSource.trim();
+            this.country = country == null ? "" : country.trim();
+            this.vod = vod || isVodUrl(url);
+            this.fourK = fourK || Channel.looks4k(name);
         }
     }
 
@@ -664,8 +687,10 @@ public final class CatalogRepository {
                 if (keys.isEmpty()) keys = keysOf(o.optJSONObject("clearKeys"));
                 String licenseUrl = first(o, "licenseUrl", "license_url", "clearKeyUrl",
                         "clearkey_url", "clearkeyUrl");
+                String country = first(o, "country", "country_name", "tvg-country");
                 out.add(new ParsedChannel(name, url, logo, category, languageOf(name),
-                        formatOf(url, ""), isHd(name), headers, keys, licenseUrl));
+                        formatOf(url, ""), isHd(name), headers, keys, licenseUrl, "", "", 0, "",
+                        country, true, Channel.looks4k(name)));
             }
         } catch (Exception ignored) {}
         return out;
@@ -777,7 +802,8 @@ public final class CatalogRepository {
             try { capDays = Integer.parseInt(attr(inf, "catchup-days")); } catch (Exception ignored) { }
             out.add(new ParsedChannel(name, url, attr(inf, "tvg-logo"), attr(inf, "group-title"),
                     lang, formatOf(url, ""), isHd(name), headers, channelKeys, channelLicense,
-                    attr(inf, "tvg-id"), attr(inf, "catchup"), capDays, attr(inf, "catchup-source")));
+                    attr(inf, "tvg-id"), attr(inf, "catchup"), capDays, attr(inf, "catchup-source"),
+                    attr(inf, "tvg-country"), isVodUrl(url), Channel.looks4k(name)));
         }
         return out;
     }
@@ -802,8 +828,12 @@ public final class CatalogRepository {
                 Map<String, String> keys = keysOf(o.optJSONObject("clear_keys"));
                 String licenseUrl = first(o, "licenseUrl", "license_url", "clearKeyUrl",
                         "clearkey_url", "clearkeyUrl");
+                String country = first(o, "country", "country_name", "tvg-country");
+                String kind = first(o, "type", "kind", "media_type").toLowerCase(Locale.ROOT);
                 out.add(new ParsedChannel(name, url, logo, category, languageOf(name, o),
-                        format, isHd(name), headers, keys, licenseUrl));
+                        format, isHd(name), headers, keys, licenseUrl, "", "", 0, "",
+                        country, kind.contains("vod") || kind.contains("movie") || isVodUrl(url),
+                        Channel.looks4k(name)));
             }
             return out;
         }
@@ -989,7 +1019,13 @@ public final class CatalogRepository {
     }
 
     private static boolean isHd(String name) {
-        return name != null && name.matches("(?i).*(\\bHD\\b|HD\\+|4K).*");
+        return name != null && name.matches("(?i).*(\\bHD\\b|HD\\+|4K|UHD).*");
+    }
+
+    static boolean isVodUrl(String url) {
+        if (url == null) return false;
+        String u = url.toLowerCase(Locale.ROOT).split("\\?")[0];
+        return u.endsWith(".mp4") || u.endsWith(".m4v") || u.endsWith(".webm") || u.endsWith(".mov") || u.endsWith(".mkv");
     }
 
     private static boolean isHttp(String s) {
@@ -1030,7 +1066,7 @@ public final class CatalogRepository {
     private void writeCache(Map<String, SourceResult> results, List<SourceConfig> list) {
         try {
             JSONObject root = new JSONObject();
-            root.put("v", 2);
+            root.put("v", 3);
             root.put("at", lastUpdated);
             root.put("sources", sourcesKey(list));
             JSONArray statesJson = new JSONArray();
@@ -1057,6 +1093,7 @@ public final class CatalogRepository {
                 o.put("category", c.category); o.put("language", c.language); o.put("hd", c.hd);
                 o.put("tvgId", c.tvgId); o.put("catchup", c.catchup);
                 o.put("catchupDays", c.catchupDays); o.put("catchupSource", c.catchupSource);
+                o.put("country", c.country); o.put("vod", c.vod); o.put("fourK", c.fourK);
                 JSONArray ids = new JSONArray();
                 for (String sid : c.sourceIds) ids.put(sid);
                 o.put("sourceIds", ids);
@@ -1157,7 +1194,8 @@ public final class CatalogRepository {
                     Channel c = new Channel(o.optString("id"), o.optString("name"), o.optString("logo"),
                             o.optString("category"), o.optString("language"), o.optBoolean("hd"), ids, streams,
                             o.optString("tvgId", ""), o.optString("catchup", ""),
-                            o.optInt("catchupDays", 0), o.optString("catchupSource", ""));
+                            o.optInt("catchupDays", 0), o.optString("catchupSource", ""),
+                            o.optString("country", ""), o.optBoolean("vod", false), o.optBoolean("fourK", false));
                     list.add(c); map.put(c.id, c);
                 }
                 list.sort((a, b) -> a.name.compareToIgnoreCase(b.name));

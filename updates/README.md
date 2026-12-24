@@ -41,6 +41,35 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
+## Powerful Search + Filters, Favourites folders, custom groups, hide & reorder (1.3.0 / TV 0.11.0 / phone 1.10.0)
+
+- **One search for everything:** a single query searches live channels,
+  today's TV Guide programmes (EPG scan across all EPG-capable channels) and
+  VOD / movie titles. Result tabs show All / Channels / TV Guide / VOD counts.
+- **Filters:** Language, Category, HD/4K/SD quality, Source, Country and
+  Favourites-only — combinable and resetable; filters apply to channels, VOD
+  and guide results. M3U `tvg-country`, JSON `country` / `language` and VOD
+  JSON arrays are parsed and cached; quality/language/country fallbacks are
+  derived from channel names, URLs and brands.
+- **Favourites folders:** create named folders on phone/TV/desktop, add
+  favourites to folders, open a folder as its own channel grid/list and drag
+  (phone) or use Up/Down (TV/desktop) to order channels inside it.
+- **Custom groups:** named groups that can contain any channels (not only
+  favourites), with a searchable multi-select channel picker on phone and a
+  searchable add/remove modal on TV/desktop.
+- **Hide channels:** hide from channel preview (phone) or Favourites/Reorder
+  screen (TV/desktop); hidden channels disappear from Home rows, Browse,
+  Search, Favourites, folders, groups and guide results and can be unhidden in
+  Favourites & Collections / Hidden channels.
+- **Reorder channels:** drag ≡ or ↑ ↓ buttons on phone, Up/Down + paginated
+  list on TV/desktop; the order applies to Home rows, Browse, Search,
+  Favourites, folders and groups. Reset restores alphabetical order.
+- **TV/Desktop:** compiled `search` and `favs` screens are re-registered by
+  `updates/search/overlay-search-section.js` — header Search and Favourites
+  tabs open the new UI with a TV on-screen keyboard, filter chips and
+  D-pad/pointer friendly dialogs. Hidden/order are also applied to compiled
+  Home cards.
+
 ## Playback Polish (1.2.0 / TV 0.10.0 / phone 1.9.0)
 
 - **Quality selector:** Auto / 1080p / 720p / 480p. HLS uses the adaptive
@@ -122,11 +151,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 1.9.0 (code 14) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 1.2.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.10.0 (code 11) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.10.0 | `Lucifer-AstraX-webOS-0.10.0.ipk` |
-| Samsung Tizen (unsigned) | 0.10.0 | `Lucifer-AstraX-Tizen-0.10.0.wgt` |
+| Android phone | 1.10.0 (code 15) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 1.3.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.11.0 (code 12) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.11.0 | `Lucifer-AstraX-webOS-0.11.0.ipk` |
+| Samsung Tizen (unsigned) | 0.11.0 | `Lucifer-AstraX-Tizen-0.11.0.wgt` |
 
 ## Source layout
 
@@ -139,6 +168,7 @@ mirrors the manifest to the repository `main` branch on every publish.
   desktop updater and remote server.
 - `updates/` — build/publish scripts, TV helper service, Android TV hook and
   bridge, phone remote/EPG overlays, updater overlay, manifests and reports.
+  - `updates/search/overlay-search-section.js` — Powerful Search, filters, folders, groups, hide & reorder overlay.
   - `updates/playback/overlay-playback-section.js` — Playback Polish overlay.
   - `updates/failover/overlay-failover-section.js` — Smart Source Failover.
   - `updates/epg/overlay-epg-section.js` — EPG Mini Guide & Reminders.
@@ -159,16 +189,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as old VISTAAR)
-node updates\build-androidtv.cjs 0.10.0 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.10.0.apk
+node updates\build-androidtv.cjs 0.11.0 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.11.0.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.10.0
-# -> updates\build\Lucifer-AstraX-webOS-0.10.0.ipk
+node updates\build-tv-ipk.cjs 0.11.0
+# -> updates\build\Lucifer-AstraX-webOS-0.11.0.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.10.0
-# -> updates\build\Lucifer-AstraX-Tizen-0.10.0.wgt
+node updates\build-tv-wgt.cjs 0.11.0
+# -> updates\build\Lucifer-AstraX-Tizen-0.11.0.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

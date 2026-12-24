@@ -23,6 +23,8 @@ public final class PreviewSheet {
     public interface Listener {
         void onWatch(Channel channel, List<Channel> list);
         void onFavourite(Channel channel);
+        default void onHide(Channel channel) {}
+        default void onFolder(Channel channel) {}
     }
 
     private final Context context;
@@ -73,7 +75,11 @@ public final class PreviewSheet {
         top.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(top);
 
-        TextView desc = Ui.text(context, "Live channel from the configured StreamBox catalogue. Original logo and classification are preserved.", 13, p.text2);
+        TextView desc = Ui.text(context, (com.luciferopensource.iptv.data.ChannelMeta.isVod(channel)
+                ? "VOD title" : "Channel") + " · " + com.luciferopensource.iptv.data.ChannelMeta.qualityOf(channel)
+                + " · " + com.luciferopensource.iptv.data.ChannelMeta.countryOf(channel)
+                + (com.luciferopensource.iptv.data.ChannelMeta.sourcesLabel(channel).isEmpty() ? "" : " · " + com.luciferopensource.iptv.data.ChannelMeta.sourcesLabel(channel))
+                + ". Original logo and classification are preserved.", 13, p.text2);
         desc.setPadding(0, Ui.dp(context, 14), 0, Ui.dp(context, 14));
         root.addView(desc);
 
@@ -86,15 +92,23 @@ public final class PreviewSheet {
             if (listener != null) listener.onWatch(channel, list);
         });
         actions.addView(watch, new LinearLayout.LayoutParams(0, Ui.dp(context, 50), 1f));
-        TextView fav = action(context, prefs.isFavourite(channel.id) ? "Remove favourite" : "Add favourite", p.surface2, p.text);
+        TextView fav = action(context, prefs.isFavourite(channel.id) ? "Unfavourite" : "Favourite", p.surface2, p.text);
         fav.setOnClickListener(v -> {
             if (listener != null) listener.onFavourite(channel);
-            fav.setText(prefs.isFavourite(channel.id) ? "Remove favourite" : "Add favourite");
+            fav.setText(prefs.isFavourite(channel.id) ? "Unfavourite" : "Favourite");
             fav.setBackground(Ui.rounded(p.surface2, Ui.dp(context, 14)));
         });
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, Ui.dp(context, 50), 1f);
-        flp.setMargins(Ui.dp(context, 10), 0, 0, 0);
+        flp.setMargins(Ui.dp(context, 8), 0, 0, 0);
         actions.addView(fav, flp);
+        TextView hide = action(context, "Hide", p.surface2, p.text2);
+        hide.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (listener != null) listener.onHide(channel);
+        });
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, Ui.dp(context, 50), 0.72f);
+        hlp.setMargins(Ui.dp(context, 8), 0, 0, 0);
+        actions.addView(hide, hlp);
         root.addView(actions);
 
         dialog.setContentView(root);

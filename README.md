@@ -16,11 +16,11 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 1.9.0 (code 14) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 1.2.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.10.0 (code 11) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS TV | 0.10.0 | `Lucifer-AstraX-webOS-0.10.0.ipk` |
-| Samsung Tizen TV (unsigned WGT) | 0.10.0 | `Lucifer-AstraX-Tizen-0.10.0.wgt` |
+| Android phone | 1.10.0 (code 15) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 1.3.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.11.0 (code 12) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.11.0 | `Lucifer-AstraX-webOS-0.11.0.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.11.0 | `Lucifer-AstraX-Tizen-0.11.0.wgt` |
 
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
@@ -36,6 +36,12 @@ All builds are published with SHA-256 hashes in
 
 ## Features
 
+- **Powerful Search + Filters (1.3.0 / TV 0.11.0 / phone 1.10.0):**
+  - One search for **Channels + EPG programmes + VOD** with live result counts and tabs.
+  - Filters: **Favourites only, Language, Category, HD/4K/SD, Source, Country** (combinable and resetable).
+  - **Favourites folders** and **custom groups** (any channels), searchable add/remove pickers.
+  - **Hide channels** across Home, Browse, Search, Favourites, folders, groups and guide results.
+  - **Reorder channels** (drag / ? ? on phone, paginated Up/Down on TV/desktop) driving Home, Browse, Search and collections.
 - **Playback Polish (1.2.0 / TV 0.10.0 / phone 1.9.0):**
   - **Quality selector** — Auto / 1080p / 720p / 480p with nearest-available fallback for HLS, DASH/Shaka and native ExoPlayer.
   - **Audio track & language** — language-aware audio track picker with per-channel memory.
@@ -72,6 +78,14 @@ All builds are published with SHA-256 hashes in
   Android TV SHA-256 installers, Windows NSIS updater and TV updater popup.
 
 ## Screenshots
+
+| Powerful Search (TV/Desktop) | Favourites & Collections (TV/Desktop) |
+|---|---|
+| ![Powerful Search](updates/screenshots/astrax-powerful-search.png) | ![Collections](updates/screenshots/astrax-favourites-collections.png) |
+
+| Powerful Search (Android phone) |
+|---|
+| ![Phone search](updates/screenshots/astrax-phone-powerful-search.png) |
 
 | Source health (Windows/TV) | Source health (Android) |
 |---|---|
@@ -140,19 +154,20 @@ cd LUCIFER-OPEN-SOURCE-IPTV\android
 gradle :app:assembleRelease
 
 # Android TV (same debug signing key as previous builds)
-node updates\build-androidtv.cjs 0.10.0 --build
+node updates\build-androidtv.cjs 0.11.0 --build
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.10.0
+node updates\build-tv-ipk.cjs 0.11.0
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.10.0
+node updates\build-tv-wgt.cjs 0.11.0
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
 node updates\publish-update.cjs --github
 ```
 
 See [`updates/README.md`](updates/README.md),
+[`updates/ASTRAX-1.3.0-REPORT.md`](updates/ASTRAX-1.3.0-REPORT.md),
 [`updates/ASTRAX-1.2.0-REPORT.md`](updates/ASTRAX-1.2.0-REPORT.md) and
 [`updates/ASTRAX-1.1.0-REPORT.md`](updates/ASTRAX-1.1.0-REPORT.md) for the full
 architecture and verification notes.

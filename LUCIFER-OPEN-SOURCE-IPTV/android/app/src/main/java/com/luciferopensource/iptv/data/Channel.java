@@ -21,6 +21,10 @@ public final class Channel {
     public final String catchup;
     public final int catchupDays;
     public final String catchupSource;
+    /** Optional metadata (M3U tvg-country / JSON country, VOD flag, 4K/UHD flag). */
+    public final String country;
+    public final boolean vod;
+    public final boolean fourK;
 
     public Channel(String id, String name, String logo, String category, String language,
                    boolean hd, Set<String> sourceIds, Map<String, StreamRef> streams) {
@@ -30,6 +34,13 @@ public final class Channel {
     public Channel(String id, String name, String logo, String category, String language,
                    boolean hd, Set<String> sourceIds, Map<String, StreamRef> streams,
                    String tvgId, String catchup, int catchupDays, String catchupSource) {
+        this(id, name, logo, category, language, hd, sourceIds, streams, tvgId, catchup, catchupDays, catchupSource, "", false, false);
+    }
+
+    public Channel(String id, String name, String logo, String category, String language,
+                   boolean hd, Set<String> sourceIds, Map<String, StreamRef> streams,
+                   String tvgId, String catchup, int catchupDays, String catchupSource,
+                   String country, boolean vod, boolean fourK) {
         this.id = id;
         this.name = name == null ? "" : name;
         this.logo = logo == null ? "" : logo;
@@ -42,6 +53,25 @@ public final class Channel {
         this.catchup = catchup == null ? "" : catchup.trim();
         this.catchupDays = Math.max(0, catchupDays);
         this.catchupSource = catchupSource == null ? "" : catchupSource.trim();
+        this.country = country == null ? "" : country.trim();
+        this.vod = vod;
+        this.fourK = fourK || looks4k(name);
+    }
+
+    public static boolean looks4k(String name) {
+        if (name == null) return false;
+        String s = name.toLowerCase(java.util.Locale.ROOT);
+        return s.contains("4k") || s.contains("uhd") || s.contains("2160") || s.contains("ultra hd");
+    }
+
+    public boolean isVodLike() {
+        if (vod) return true;
+        for (StreamRef r : streams.values()) {
+            String u = r.url == null ? "" : r.url.toLowerCase(java.util.Locale.ROOT).split("\\?")[0];
+            if (u.endsWith(".mp4") || u.endsWith(".m4v") || u.endsWith(".webm")
+                    || u.endsWith(".mov") || u.endsWith(".mkv")) return true;
+        }
+        return false;
     }
 
     public StreamRef streamFor(String sourceFilter) {

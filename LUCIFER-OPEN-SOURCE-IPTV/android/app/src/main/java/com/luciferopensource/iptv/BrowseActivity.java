@@ -22,6 +22,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.luciferopensource.iptv.data.Channel;
+import com.luciferopensource.iptv.data.ChannelMeta;
 import com.luciferopensource.iptv.ui.ChannelGridAdapter;
 import com.luciferopensource.iptv.ui.ChannelRowAdapter;
 import com.luciferopensource.iptv.ui.Dialogs;
@@ -54,6 +55,8 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
     private String renderedLang = "";
     private String lastFilterKey = "";
     private int renderedSourcesVersion = -1;
+    private String renderedHidden = "";
+    private int renderedOrder = -1;
     private boolean landscape;
 
     @Override
@@ -350,8 +353,10 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         String key = prefs.activeSource() + "|" + prefs.languages() + "|" + prefs.browseCategory();
         boolean filtersChanged = !key.equals(lastFilterKey);
         lastFilterKey = key;
-        current = repo().filtered(prefs.activeSource(), prefs.languages(),
-                prefs.browseCategory(), "");
+        current = ChannelMeta.visibleOrdered(repo().filtered(prefs.activeSource(), prefs.languages(),
+                prefs.browseCategory(), ""), prefs);
+        renderedHidden = prefs.hiddenIds().toString();
+        renderedOrder = prefs.channelOrder().hashCode();
         adapter.submitList(current);
         loading.setVisibility(repo().isLoading() && current.isEmpty() ? View.VISIBLE : View.GONE);
         emptyBox.setVisibility(current.isEmpty() && !repo().isLoading() ? View.VISIBLE : View.GONE);
@@ -463,6 +468,9 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         if (!prefs.favourites().toString().equals(renderedFavs)) {
             renderedFavs = prefs.favourites().toString();
             adapter.notifyDataSetChanged();
+        }
+        if (!prefs.hiddenIds().toString().equals(renderedHidden) || prefs.channelOrder().hashCode() != renderedOrder) {
+            applyFilter();
         }
         if (previewPane != null && !current.isEmpty()) previewPane.bind(current.get(0), current);
     }

@@ -23,6 +23,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import com.bumptech.glide.Glide;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.luciferopensource.iptv.data.Channel;
+import com.luciferopensource.iptv.data.ChannelMeta;
 import com.luciferopensource.iptv.data.Sources;
 import com.luciferopensource.iptv.ui.ChannelRowAdapter;
 import com.luciferopensource.iptv.ui.Dialogs;
@@ -48,6 +49,8 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
     private String renderedRecents = "";
     private int renderedSourcesVersion = -1;
     private int renderedVod = -1;
+    private String renderedHidden = "";
+    private int renderedOrder = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -194,6 +197,8 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         renderedRecents = prefs.recents().toString();
         renderedSourcesVersion = prefs.sourcesVersion();
         renderedVod = prefs.vodVersion();
+        renderedHidden = prefs.hiddenIds().toString();
+        renderedOrder = prefs.channelOrder().hashCode();
         Ui.applyTypography(content);
         if (restoreScroll >= 0) {
             final int y = restoreScroll;
@@ -230,11 +235,11 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
     }
 
     private Channel heroChannel() {
-        List<Channel> recents = channelsByIds(prefs.recents());
+        List<Channel> recents = ChannelMeta.visibleOrdered(channelsByIds(prefs.recents()), prefs);
         if (!recents.isEmpty()) return recents.get(0);
-        List<Channel> favs = channelsByIds(prefs.favourites());
+        List<Channel> favs = ChannelMeta.visibleOrdered(channelsByIds(prefs.favourites()), prefs);
         if (!favs.isEmpty()) return favs.get(0);
-        List<Channel> list = repo().channelsFor(prefs.activeSource());
+        List<Channel> list = ChannelMeta.visibleOrdered(repo().channelsFor(prefs.activeSource()), prefs);
         return list.isEmpty() ? null : list.get(0);
     }
 
@@ -310,6 +315,9 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
     }
 
     private void addSection(String title, String count, List<Channel> channels, String category, boolean viewAll) {
+        channels = ChannelMeta.visibleOrdered(channels, prefs);
+        if ("Continue watching".equals(title)) count = channels.size() + " videos";
+        else count = channels.size() + " channels";
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hp.setMargins(0, Ui.dp(this, 4), 0, 0);
@@ -412,7 +420,9 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
                     || !prefs.languages().toString().equals(renderedLang)
                     || !prefs.recents().toString().equals(renderedRecents)
                     || prefs.sourcesVersion() != renderedSourcesVersion
-                    || prefs.vodVersion() != renderedVod) {
+                    || prefs.vodVersion() != renderedVod
+                    || !prefs.hiddenIds().toString().equals(renderedHidden)
+                    || prefs.channelOrder().hashCode() != renderedOrder) {
                 render();
             }
         }

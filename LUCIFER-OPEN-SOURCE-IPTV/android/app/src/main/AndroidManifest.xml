@@ -50,6 +50,12 @@
             android:name=".SettingsActivity"
             android:exported="false" />
         <activity
+            android:name=".CollectionsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ReorderActivity"
+            android:exported="false" />
+        <activity
             android:name=".AppearanceActivity"
             android:exported="false" />
         <activity

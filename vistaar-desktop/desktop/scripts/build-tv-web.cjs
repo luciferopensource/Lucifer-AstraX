@@ -155,6 +155,7 @@ app = replaceOnce(app,
   'window.__luciferPlayerBridge={video:p,tech:c,screen:_n,current:function(){return o[u]},channels:function(){return o},index:function(){return u},reload:function(){ms(u)},setErrorText:function(t){bi.textContent=String(t||"").slice(0,90)}};return ms(u),{el:_n,mount(){p.style.objectFit=H[O][0]},unmount(){if(window.__luciferPlayerBridge&&window.__luciferPlayerBridge.screen===_n)window.__luciferPlayerBridge=null;T++,c.stop(),clearTimeout(M),clearInterval(b)},onBack(){return X?(cn(),!0):E?(f(),!0):oe()?(clearTimeout(M),it(),!0):(f(),!0)}',
   'player bridge')
 
+
 app = replaceOnce(app,
   'c.__srcMap[id]={url:c.url,ua:c.ua,ref:c.ref,headers:c.headers,clearKeys:c.clearKeys}',
   'c.__srcMap[id]={url:c.url,ua:c.ua,ref:c.ref,headers:c.headers,clearKeys:c.clearKeys,licenseUrl:c.licenseUrl||""}',
@@ -366,6 +367,25 @@ const epgPatches = [
   ],
 ]
 for (const [label, from, to] of epgPatches) app = replaceOnce(app, from, to, 'epg: ' + label)
+
+// Metadata extensions for Powerful Search filters (VOD marker, country, language).
+app = replaceOnce(app,
+  'u.push({id:I,name:S,cat:String(T.category||"General").trim()||"General",hd:uF.test(S),logo:String(T.thumbnail||T.logo||""),url:A,ua:"",ref:"",headers:{},keys:{}})',
+  'u.push({id:I,name:S,cat:String(T.category||"General").trim()||"General",hd:uF.test(S),logo:String(T.thumbnail||T.logo||""),url:A,ua:"",ref:"",headers:{},keys:{},__vod:!0,__country:String(T.country||T.country_name||""),__language:String(T.language||T.language_name||"")})',
+  'json array vod metadata')
+app = replaceOnce(app,
+  'return{channels:u.map(function(T,S){return{id:T.id,name:T.name,order:S,lang:-(c.indexOf(T.cat)+1),hd:T.hd,logo:T.logo,lg:"",url:T.url,ua:T.ua,ref:T.ref,cat:0,premium:!1,headers:T.headers,clearKeys:T.keys}}),cats:c}',
+  'return{channels:u.map(function(T,S){return{id:T.id,name:T.name,order:S,lang:-(c.indexOf(T.cat)+1),hd:T.hd,logo:T.logo,lg:"",url:T.url,ua:T.ua,ref:T.ref,cat:0,premium:!1,headers:T.headers,clearKeys:T.keys,__vod:!0,__country:T.__country||"",__language:T.__language||""}}),cats:c}',
+  'json array channel map')
+app = replaceOnce(app,
+  'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,tvgId:Av(I,"tvg-id")||"",catchup:Av(I,"catchup")||"",catchupDays:parseInt(Av(I,"catchup-days")||"0",10)||0,catchupSource:Av(I,"catchup-source")||""})',
+  'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,tvgId:Av(I,"tvg-id")||"",catchup:Av(I,"catchup")||"",catchupDays:parseInt(Av(I,"catchup-days")||"0",10)||0,catchupSource:Av(I,"catchup-source")||"",__country:Av(I,"tvg-country")||"",__language:Av(I,"tvg-language")||""})',
+  'm3u country metadata')
+app = replaceOnce(app,
+  'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,tvgId:S.tvgId,catchup:S.catchup,catchupDays:S.catchupDays,catchupSource:S.catchupSource,cat:0,premium:!1})),cats:y}}',
+  'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,tvgId:S.tvgId,catchup:S.catchup,catchupDays:S.catchupDays,catchupSource:S.catchupSource,__country:S.__country||"",__language:S.__language||"",cat:0,premium:!1})),cats:y}}',
+  'm3u map metadata')
+
 
 if (app === before) { console.error('[tv-web] no changes applied'); process.exit(1) }
 

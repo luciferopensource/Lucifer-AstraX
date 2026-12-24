@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T01:42:52.273Z",
+  "updatedAt": "2026-12-24T02:32:19.252Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX 1.2.0 / TV 0.10.0 / phone 1.9.0 - Playback Polish.\n\nNEW Playback Polish across Windows desktop, LG webOS, Samsung Tizen, Android TV and Android phones:\n- Quality selector: Auto / 1080p / 720p / 480p (adaptive HLS & DASH, nearest available fallback)\n- Audio track & language selector with per-channel memory\n- Subtitles: Off / Auto / track picker (HLS, DASH and native text tracks)\n- Aspect ratio modes: Fit / Fill / Zoom / 16:9 / 4:3\n- Auto-reconnect on network drop before Smart Source Failover + configurable buffer size (15/30/45/60s)\n- Sleep timer (15-90 minutes) with countdown\n- VOD resume with Continue watching row on Home and a Resume / Start over prompt\n- Phone extras: Picture-in-Picture, double-tap seek (-10s/+10s, centre play/pause), left-side brightness swipe and right-side volume swipe.\n\nAuto-reconnect prefs, buffer size, sleep timer and resume points sync between the TV/desktop UI and the Android TV native player. Existing package IDs/signing keys keep your data. Samsung Tizen WGT remains unsigned.",
+  "releaseNotes": "Lucifer AstraX 1.3.0 / TV 0.11.0 / phone 1.10.0 - Powerful Search + Filters, Favourites folders, custom groups, channel hide & reorder.\n\nOne search now covers live channels, TV Guide programmes (EPG) and VOD titles, with live filters for language, category, HD/4K/SD quality, source, country and favourites-only. Favourites can be organised into folders, any channels can be grouped into custom groups, channels can be hidden across Home/Browse/Search/Favourites/guide results, and the manual channel order drives Home rows, Browse, Search, Favourites, folders and groups.\n\nAvailable on Windows desktop, Android phones, Android TV, LG webOS and Samsung Tizen. Includes all Playback Polish, Smart Source Failover, Source Health, Backup QR and EPG features. Existing package IDs/signing keys keep your data. Samsung Tizen WGT remains unsigned.",
   "platforms": {
     "android": {
-      "versionName": "1.9.0",
-      "versionCode": 14,
+      "versionName": "1.10.0",
+      "versionCode": 15,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "7fe8f890d62be800845f044d4dfccb23e8e9b366bd4a7a60386a31e9c5863889",
-      "size": 4463680,
-      "notes": "Lucifer AstraX 1.9.0 for Android phones (com.luciferopensource.iptv, versionCode 14, same signing key):\n- NEW Playback Polish: Quality selector (Auto / 1080p / 720p / 480p with nearest available match), Audio track & language picker with per-channel memory, Subtitles (Off / Auto / track picker)\n- Aspect ratio modes: Fit / Fill / Zoom / 16:9 / 4:3 with proper centred 16:9 and 4:3 frames\n- Auto-reconnect on network drop / stalls (up to 5 retries before Smart Source Failover) + Buffer size setting (15/30/45/60s) in Settings -> Playback & buffer\n- Phone gestures: Picture-in-Picture button + auto-enter on Home (API 26+), double-tap left/right to seek 10s and centre to play/pause, vertical swipe on left half for brightness and right half for volume with on-screen HUD\n- Sleep timer (15/30/45/60/90 min) with top-bar countdown chip and auto-pause\n- VOD resume: Continue watching row on Home with progress bars, Continue watching prompt on playback (Resume / Start over), auto-saves progress and clears finished videos\n- Keeps Smart Source Failover, Source health, Replace ID, Backup file/QR, EPG Mini Guide & Reminders, Phone Remote & Sync and all earlier fixes."
+      "sha256": "d6952a23e30b27c42245fa7c195b268f77877974b42a273e526da1e5bb46547b",
+      "size": 4482364,
+      "notes": "Lucifer AstraX 1.10.0 for Android phones (com.luciferopensource.iptv, versionCode 15, same signing key):\n- NEW Powerful Search: one query searches Channels + TV Guide programmes (EPG, live scan) + VOD & Movies, with result counts and separate sections\n- NEW Filters: Favourites only, Language, Category, HD/4K/SD quality, Source, Country ? combinable chips, reset, and visible channel count summary\n- NEW Favourites folders: create folders from Favourites or Settings, add/remove favourite channels, drag to reorder inside a folder\n- NEW Custom groups: create named groups with any channels from the full catalogue (searchable multi-select picker)\n- NEW Channel hide: hide channels from Favourites & Collections or the channel preview; hidden channels disappear from Home, Browse, Search, Favourites, groups and EPG results; manage/unhide in Collections\n- NEW Channel reorder: drag ? or use ? ? in Reorder channels; order applies to Home rows, Browse, Search, Favourites, folders and groups\n- Settings adds Favourites folders & custom groups and Hide & reorder channels; VOD marker, country, 4K/UHD and language metadata are parsed and cached from M3U/JSON/feeds.\n- Keeps Playback Polish, Smart Source Failover, Source Health, Replace ID, Backup QR, EPG Mini Guide & Reminders, Phone Remote & Sync and all earlier fixes."
     },
     "windows": {
-      "version": "1.2.0",
-      "versionName": "1.2.0",
+      "version": "1.3.0",
+      "versionName": "1.3.0",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "1ebfa61db836d543ba83459679c43f87e4860ca0145e4054e3661e965724d4ba",
-      "size": 122098138,
-      "notes": "Lucifer AstraX 1.2.0 for Windows:\n- NEW Playback Polish: HUD Quality selector (Auto/1080p/720p/480p for HLS & DASH), Audio track & language, Subtitles (Off/Auto/tracks), Aspect ratio (Fit/Fill/Zoom/16:9/4:3), Sleep timer and Buffer / Auto-reconnect settings\n- NEW VOD resume / Continue watching row on Home with Resume / Start over prompt\n- NEW Auto-reconnect on network drop / stall (retries same source before Smart Source Failover)\n- Settings -> Library -> Playback & buffer and in-player Buffer button (15/30/45/60s, reconnect toggle)\n- Keeps Smart Source Failover, Source health, Replace ID, Backup QR, EPG Mini Guide & Reminders, Phone Remote & Sync and all earlier fixes."
+      "sha256": "c7d16d2e7b546fc50ab87b37d3675cc9b26607cdcd4c6c3af73302cb21095078",
+      "size": 122111240,
+      "notes": "Lucifer AstraX 1.3.0 for Windows:\n- NEW Powerful Search screen (replaces the old search): channels + EPG programmes + VOD in one query, with TV on-screen keyboard and D-pad friendly filters\n- NEW Filters: Favourites only, Language, Category, HD/4K/SD, Source, Country; live counts and result tabs (All / Channels / TV Guide / VOD)\n- NEW Favourites & Collections screen (replaces Favourites): favourites folders, custom groups with add-channel picker, hidden channels manager, reorder channels with Up/Down and pagination\n- Hidden channels and manual order apply to compiled Home rows and Search/Browse cards; hide + order also respected in Favourites, folders and groups\n- Keeps Playback Polish, Smart Source Failover, Source Health, Replace ID, Backup QR, EPG Mini Guide & Reminders, Phone Remote & Sync and all earlier fixes."
     },
     "androidtv": {
-      "version": "0.10.0",
-      "versionName": "0.10.0",
-      "versionCode": 11,
+      "version": "0.11.0",
+      "versionName": "0.11.0",
+      "versionCode": 12,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "e6923ef7091afc08f272c1033ffd9cec796689f2aa0710dd2aa77e890649eb4b",
-      "size": 7123220,
-      "notes": "Lucifer AstraX 0.10.0 for Android TV:\n- NEW Playback Polish in the native Media3 ExoPlayer: Quality (Auto/1080p/720p/480p), Audio track/language, Subtitles, Aspect ratio (Fit/Fill/Zoom/16:9/4:3), Buffer size, Auto-reconnect and Sleep timer\n- NEW TV playback controls bar: press Menu (TV remote or phone remote Menu) then Left/Right to choose a control, OK to open\n- NEW Auto-reconnect on network drop/stall before Smart Source Failover; prefs sync both ways with the TV UI\n- NEW VOD resume / Continue watching row and Resume / Start over prompt in native playback\n- Keeps Smart Source Failover, Source health, Replace ID, Backup QR, EPG Mini Guide & Reminders, native NOW/NEXT pill + reminder auto-switch, Phone Remote & Sync 0.10.0 and all earlier fixes. Same package/key keeps data."
+      "sha256": "918158de3bfbbe207cf35bb1bf13431c7fac971bfd6f1d6363fd0049795e1b8f",
+      "size": 7028148,
+      "notes": "Lucifer AstraX 0.11.0 for Android TV:\n- NEW Powerful Search in the WebView UI: channels + EPG programmes + VOD, filters Favourites only / Language / Category / HD-4K / Source / Country, D-pad on-screen keyboard and result tabs\n- NEW Favourites & Collections screen: folders, custom groups, hidden channels and reorder channels with Up/Down\n- Hidden channels/order applied to Home and Browse cards; latest Playback Polish native player, Smart Source Failover, Source Health, Backup QR, EPG/reminders and Phone Remote & Sync 0.11.0 kept. Same package/key keeps data."
     },
     "webos": {
-      "version": "0.10.0",
-      "versionName": "0.10.0",
-      "file": "Lucifer-AstraX-webOS-0.10.0.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.10.0.ipk",
-      "sha256": "92e01da50c8d638ca275e670d7ad39774a2a917b2212013445cdebfb83d7da10",
-      "size": 593620,
-      "notes": "Lucifer AstraX 0.10.0 for LG webOS TV:\n- NEW Playback Polish: Quality (Auto/1080p/720p/480p), Audio track/language, Subtitles, Aspect ratio (Fit/Fill/Zoom/16:9/4:3), Sleep timer, Buffer size and Auto-reconnect with D-pad friendly dialogs\n- NEW VOD resume / Continue watching row and Resume / Start over prompt\n- Settings -> Playback & buffer; helper service 0.10.0\n- Keeps Smart Source Failover, Source health, Replace ID, Backup QR, EPG Mini Guide & Reminders, Phone Remote & Sync and all earlier fixes. Same package ID keeps data."
+      "version": "0.11.0",
+      "versionName": "0.11.0",
+      "file": "Lucifer-AstraX-webOS-0.11.0.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.11.0.ipk",
+      "sha256": "3799b80afb3d642d36113171d6de66b739a4fa63c35a9583f192f7afbb2a6344",
+      "size": 607898,
+      "notes": "Lucifer AstraX 0.11.0 for LG webOS TV:\n- NEW Powerful Search (channels + EPG + VOD) with filters Favourites only / Language / Category / HD-4K / Source / Country and result tabs\n- NEW Favourites & Collections: folders, custom groups, hidden channels, reorder channels (TV on-screen keyboard and D-pad dialogs)\n- Helper service 0.11.0; hidden/order applied to Home rows and search/browse cards\n- Keeps Playback Polish, Smart Source Failover, Source Health, Backup QR, EPG Mini Guide & Reminders, Phone Remote & Sync. Same package ID keeps data."
     },
     "tizen": {
-      "version": "0.10.0",
-      "versionName": "0.10.0",
-      "file": "Lucifer-AstraX-Tizen-0.10.0.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.10.0.wgt",
-      "sha256": "17f055ce66022a6d3d26279aa06136c0da26f401cf99325a7cfd857176c7c3ad",
-      "size": 781261,
-      "notes": "Lucifer AstraX 0.10.0 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile before installing):\n- NEW Playback Polish: Quality (Auto/1080p/720p/480p), Audio track/language, Subtitles, Aspect ratio (Fit/Fill/Zoom/16:9/4:3), Sleep timer, Buffer size and Auto-reconnect\n- NEW VOD resume / Continue watching row + Resume / Start over prompt\n- Keeps Smart Source Failover, Source health, Replace ID, Backup QR, EPG Mini Guide & Reminders, NOW/NEXT HUD and all earlier fixes\n- Tizen widgets cannot host the phone-remote LAN server; Backup QR + phone file backup work without the server. Must be signed before installing."
+      "version": "0.11.0",
+      "versionName": "0.11.0",
+      "file": "Lucifer-AstraX-Tizen-0.11.0.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.11.0.wgt",
+      "sha256": "44fb0a164b8b4c676fae4522785ba629f94241a21c18eaf045beddd72d8ce62f",
+      "size": 798051,
+      "notes": "Lucifer AstraX 0.11.0 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile before installing):\n- NEW Powerful Search (channels + EPG + VOD) with language / category / HD-4K / source / country / favourites-only filters\n- NEW Favourites folders, custom groups, channel hide and reorder; shared overlay with webOS/Windows\n- Keeps Playback Polish, Smart Source Failover, Source Health, Backup QR, EPG Mini Guide & Reminders, NOW/NEXT HUD\n- Tizen cannot host the phone-remote LAN server; must be signed before installing."
     }
   }
 }

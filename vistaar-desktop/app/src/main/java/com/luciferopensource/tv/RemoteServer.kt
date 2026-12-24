@@ -42,7 +42,7 @@ object RemoteServer {
     private const val LOCK_MS = 60_000L
     private const val LOCK_FAILS = 5
     private const val MAX_CLIENTS = 16
-    private const val SERVICE_VERSION = "0.10.0"
+    private const val SERVICE_VERSION = "0.11.0"
 
     private val main = Handler(Looper.getMainLooper())
     private val rng = SecureRandom()
