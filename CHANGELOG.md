@@ -11,6 +11,28 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.6] — 2026-12-24
+
+**Platform versions:** Android phone 2.1.6 (code 23) · Windows desktop 2.1.6 · Android TV 0.13.6 (code 20) · LG webOS 0.13.6 · Samsung Tizen 0.13.6.
+
+Release: `updates-20261224-175720` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-175720).
+
+### Added
+
+- **Changeable download folder (Windows desktop):** TV & Desktop Controls → **Download folder** opens the native Windows folder picker; downloads and Open downloads folder use the selected folder immediately. **Reset download folder** returns to the default `Downloads\Lucifer AstraX`. The setting persists in `desktop-settings.json`.
+- **Desktop console-pipe guard:** closed stdout/stderr pipes from a terminal or launcher no longer raise the main-process `EPIPE: broken pipe` error dialog.
+
+### Fixed
+
+- **Home freeze after closing a channel:** removed the focus-scope narrowing to the rebuilt Continue watching row (`scope(sec)`) and fixed the `__luciferSourceApi` typo in the hidden-order apply so keyboard, mouse and D-pad navigation keep working across Home when Continue watching / Recently watched rows exist.
+- **Home channels not showing at launch:** base Free TV channels now publish immediately while StreamBox sources load in parallel with a 12-second timeout, instead of Home remaining on “Loading your channels…” behind slow resolver requests.
+- Includes all 2.1.5 uploaded/seekable video download and HLS detection improvements, 2.1.4 logo/viewport fixes, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes.
+
+### Notes
+
+- Download folder selection applies to Windows desktop VOD downloads; Android phone downloads stay in Settings → Recordings & Downloads, and TV apps do not store downloads. DRM/ClearKey/license/DASH/encrypted HLS remain blocked.
+- Package IDs and signing keys are unchanged; Tizen WGT remains unsigned.
+
 ## [2.1.5] — 2026-12-24
 
 **Platform versions:** Android phone 2.1.5 (code 22) · Windows desktop 2.1.5 · Android TV 0.13.5 (code 19) · LG webOS 0.13.5 · Samsung Tizen 0.13.5.
