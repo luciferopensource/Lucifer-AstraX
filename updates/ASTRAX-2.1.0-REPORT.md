@@ -77,6 +77,13 @@ Versions: phone **2.1.0 (code 17)** · Windows **2.1.0** · Android TV / LG webO
 
 `updates/latest.json` (and `updates/beta.json`) contains the same five platforms with download URLs at the latest GitHub release; `SHA256SUMS.txt` lists the five artifact hashes.
 
+## Release & repository
+
+- GitHub release: `updates-20261224-091554` — https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-091554 (assets: `latest.json`, `Lucifer-AstraX-Phone.apk`, `Lucifer-AstraX-Desktop-x64.exe`, `Lucifer-AstraX-AndroidTV.apk`, `Lucifer-AstraX-webOS-0.13.0.ipk`, `Lucifer-AstraX-Tizen-0.13.0.wgt`). The previous `updates-20261224-040412` release was pruned by the publish script.
+- Raw manifest mirrors (verified HTTP 200): `https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/latest.json` (9,358 chars) and `https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/beta.json`; release manifest `https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/latest.json` (9,358 chars).
+- Source: GitHub `luciferopensource/Lucifer-AstraX` and GitLab `luciferopensource/Lucifer-AstraX` `main`, release commit `0b342f1` ("Release 2.1.0: DVR & VOD downloads, playback diagnostics, data saver & accessibility"); manifest mirror commit `307b2bf`.
+- Local delivery mirrors: workspace root, `updates/dist`, `C:\Users\shank\OneDrive\Desktop` and `C:\Users\shank\Downloads` hold the same artifacts.
+
 ## Limitations / notes
 - DVR recording/download refuses DRM/ClearKey/license-protected, DASH, and encrypted HLS (`#EXT-X-KEY` with non-NONE method) streams by design.
 - TV & Desktop Controls on non-desktop platforms (Android TV/webOS/Tizen) do not expose VOD download or the DVR recording timer; those are desktop/phone features.
