@@ -1,0 +1,39 @@
+name: Refresh EPG index
+
+on:
+  schedule:
+    - cron: '15 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: epg-refresh
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build compact EPG index
+        run: node updates/epg/build-epg.cjs
+      - name: Commit updated index
+        run: |
+          if git diff --quiet -- updates/epg/epg-india.json; then
+            echo "EPG index unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates/epg/epg-india.json
+          git commit -m "chore: refresh EPG index"
+          git push

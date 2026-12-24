@@ -4354,7 +4354,7 @@ function epgIdOf(ch) {
 function epgLoad(channelOrId, day) {
   const engine = epgEngine()
   const eid = typeof channelOrId === 'object' ? epgIdOf(channelOrId) : String(channelOrId || '')
-  if (!engine || !eid || !/^\d{1,4}$/.test(eid)) return Promise.resolve([])
+  if (!engine || !eid || (!/^\d{1,4}$/.test(eid) && !/^fx:/.test(eid))) return Promise.resolve([])
   try {
     return Promise.resolve(engine.load(eid, day || 0)).then((list) => Array.isArray(list) ? list : []).catch(() => [])
   } catch (e) { return Promise.resolve([]) }
@@ -4841,7 +4841,7 @@ function epgSearchChannels() {
   for (let i = 0; i < list.length; i++) {
     const ch = list[i]
     const eid = epgIdOf(ch)
-    if (!ch || !eid || !/^\d{1,4}$/.test(eid) || seen[eid]) continue
+    if (!ch || !eid || (!/^\d{1,4}$/.test(eid) && !/^fx:/.test(eid)) || seen[eid]) continue
     seen[eid] = 1
     out.push({ eid: eid, ch: ch })
   }
@@ -5340,7 +5340,8 @@ function epgUpdatePlayerBar() {
   epgEnsureStyle()
   let bar = info.querySelector('.vs-epg-bar')
   const ch = epgCurrentPlayerChannel()
-  if (!ch || !/^\d{1,4}$/.test(epgIdOf(ch))) {
+  const __playerEid = ch ? epgIdOf(ch) : ''
+  if (!ch || (!/^\d{1,4}$/.test(__playerEid) && !/^fx:/.test(__playerEid))) {
     if (bar) bar.style.display = 'none'
     return
   }
@@ -5457,6 +5458,238 @@ setInterval(() => {
 }, 500)
 setInterval(() => { try { epgCheckReminders() } catch (e) { /* ignore */ } }, 5000)
 setTimeout(() => { try { epgCheckReminders() } catch (e) { /* ignore */ } }, 1500)
+
+/* ------------------------------------------------------------------ *
+ *  Automatic free / JioTV EPG index (all platforms)
+ *  Loads the compact schedule published at updates/epg/epg-india.json and
+ *  decorates Home cards, channel list rows and the existing guide with the
+ *  current programme title. Cached in localStorage for 6 hours.
+ * ------------------------------------------------------------------ */
+const FREE_EPG_URL = 'https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/epg/epg-india.json'
+const FREE_EPG_CACHE_KEY = 'lucifer.freeEpg.v1'
+const FREE_EPG_TTL = 6 * 3600 * 1000
+const freeEpgState = { data: null, at: 0, loading: null, byIdx: new Map(), idxSig: '', byId: null, byName: null, styleDone: false }
+
+function freeEpgNormName(v) {
+  return String(v || '')
+    .toLowerCase()
+    .replace(/^in\s*-\s*/i, '')
+    .replace(/\.in$/i, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(uhd|fhd|hd|sd|4k|1080p|720p|576p|480p|360p)\b/gi, ' ')
+    .replace(/[^a-z0-9]+/g, '')
+}
+function freeEpgNormId(v) {
+  return String(v || '').trim().toLowerCase().replace(/@[^@]*$/, '').replace(/[^a-z0-9]+/g, '')
+}
+function freeEpgApply(data, at) {
+  if (!data || !data.keys || !Array.isArray(data.channels)) return false
+  freeEpgState.data = data
+  freeEpgState.at = at || Date.now()
+  freeEpgState.byIdx.clear()
+  freeEpgState.idxSig = ''
+  freeEpgState.byId = null
+  freeEpgState.byName = null
+  return true
+}
+function freeEpgStore(data) {
+  try { localStorage.setItem(FREE_EPG_CACHE_KEY, JSON.stringify({ at: Date.now(), data: data })) } catch (e) { /* quota or private mode */ }
+}
+function freeEpgRestore() {
+  try {
+    const raw = localStorage.getItem(FREE_EPG_CACHE_KEY)
+    if (!raw) return false
+    const o = JSON.parse(raw)
+    if (!o || !o.at || !o.data) return false
+    return freeEpgApply(o.data, o.at)
+  } catch (e) { return false }
+}
+function freeEpgFetch() {
+  if (freeEpgState.loading) return freeEpgState.loading
+  const bucket = Math.floor(Date.now() / FREE_EPG_TTL)
+  const url = FREE_EPG_URL + '?v=' + bucket
+  let p
+  try {
+    p = fetch(url, { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((j) => {
+      if (j && j.keys && Array.isArray(j.channels)) {
+        freeEpgApply(j, Date.now())
+        freeEpgStore(j)
+      }
+      return freeEpgState.data
+    })
+  } catch (e) { p = Promise.resolve(freeEpgState.data) }
+  freeEpgState.loading = Promise.resolve(p).catch(() => freeEpgState.data).then((d) => {
+    freeEpgState.loading = null
+    try { freeEpgDecorateCards() } catch (e) { /* ignore */ }
+    return d
+  })
+  return freeEpgState.loading
+}
+function freeEpgEnsure() {
+  if (freeEpgState.data) return Promise.resolve(freeEpgState.data)
+  if (freeEpgState.loading) return freeEpgState.loading
+  return freeEpgFetch()
+}
+function freeEpgKey(ch) {
+  const d = freeEpgState.data
+  if (!d || !ch) return ''
+  const tvg = String(ch.tvgId || ch.tvgid || ch.epgId || '').trim()
+  if (tvg) {
+    const k = 'id:' + freeEpgNormId(tvg)
+    if (d.keys && d.keys[k] != null) return 'fx:' + k
+  }
+  const n = freeEpgNormName(ch.name || ch.title || '')
+  if (n) {
+    const nk = 'name:' + n
+    if (d.keys && d.keys[nk] != null) return 'fx:' + nk
+  }
+  return ''
+}
+function freeEpgProgrammes(key) {
+  const d = freeEpgState.data
+  const k = String(key || '')
+  if (!d || !/^fx:/.test(k)) return []
+  const idx = d.keys[k.slice(3)]
+  if (idx == null || !d.channels[idx]) return []
+  if (freeEpgState.byIdx.has(idx)) return freeEpgState.byIdx.get(idx)
+  const src = d.channels[idx].p || []
+  const list = src.map((p, i) => ({
+    srno: i + 1,
+    title: String(p[2] || ''),
+    desc: '',
+    start: Number(p[0]) * 1000,
+    end: Number(p[1]) * 1000,
+    showtime: epgFmtTime(Number(p[0]) * 1000),
+    showend: epgFmtTime(Number(p[1]) * 1000),
+    catchup: false,
+    showId: '',
+    catchupUrl: '',
+  }))
+  freeEpgState.byIdx.set(idx, list)
+  return list
+}
+function freeEpgLoad(key) { return Promise.resolve(freeEpgProgrammes(key)) }
+function freeEpgNow(key) {
+  const list = freeEpgProgrammes(key)
+  const now = Date.now()
+  for (let i = 0; i < list.length; i++) if (now >= list[i].start && now < list[i].end) return list[i]
+  return null
+}
+function freeEpgNext(key) {
+  const list = freeEpgProgrammes(key)
+  const now = Date.now()
+  let next = null
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i]
+    if (p.start > now && (!next || p.start < next.start)) next = p
+  }
+  return next
+}
+function freeEpgChannelIndex() {
+  let free = []
+  let cat = []
+  try { free = (window.__v && window.__v.Free && Array.isArray(window.__v.Free.channels)) ? window.__v.Free.channels : [] } catch (e) { free = [] }
+  try {
+    const c = window.__v && window.__v.Catalog
+    if (c) {
+      if (Array.isArray(c.all)) cat = cat.concat(c.all)
+      if (typeof c.playableChannels === 'function') cat = cat.concat(c.playableChannels() || [])
+      if (typeof c.freeChannels === 'function') cat = cat.concat(c.freeChannels() || [])
+    }
+  } catch (e) { cat = [] }
+  const sig = free.length + '|' + cat.length + '|' + freeEpgState.at
+  if (freeEpgState.idxSig === sig && freeEpgState.byId) return freeEpgState
+  const byId = {}
+  const byName = {}
+  const add = (c) => {
+    if (!c || !c.id) return
+    byId[c.id] = c
+    const nk = freeEpgNormName(c.name)
+    if (nk && !byName[nk]) byName[nk] = c
+  }
+  for (let i = 0; i < cat.length; i++) add(cat[i])
+  for (let i = 0; i < free.length; i++) add(free[i])
+  freeEpgState.byId = byId
+  freeEpgState.byName = byName
+  freeEpgState.idxSig = sig
+  return freeEpgState
+}
+function freeEpgEnsureStyle() {
+  if (freeEpgState.styleDone) return
+  freeEpgState.styleDone = true
+  try {
+    if (document.getElementById('vs-free-epg-style')) return
+    const st = document.createElement('style')
+    st.id = 'vs-free-epg-style'
+    st.textContent = [
+      '.card .foot .t .epg-now{font-size:11px;line-height:1.25;color:rgba(255,255,255,.82);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-weight:600}',
+      '.screen.light .card .foot .t .epg-now{color:rgba(15,18,26,.72)}',
+      '.row .info .pr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    ].join('')
+    document.head.appendChild(st)
+  } catch (e) { /* ignore */ }
+}
+function freeEpgDecorateCards() {
+  if (!freeEpgState.data || !document.body) return
+  freeEpgEnsureStyle()
+  const idx = freeEpgChannelIndex()
+  const nowMs = Date.now()
+  const nowFor = (ch) => {
+    const key = ch ? freeEpgKey(ch) : ''
+    if (!key) return null
+    const list = freeEpgProgrammes(key)
+    for (let i = 0; i < list.length; i++) if (nowMs >= list[i].start && nowMs < list[i].end) return list[i]
+    return null
+  }
+  const cards = document.querySelectorAll('.screen .card[data-id]')
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i]
+    const ch = idx.byId[card.getAttribute('data-id')]
+    const now = nowFor(ch)
+    const host = card.querySelector('.foot .t') || card.querySelector('.t')
+    if (!host) continue
+    let el = host.querySelector('.epg-now')
+    if (!now) { if (el) el.remove(); continue }
+    if (!el) { el = document.createElement('div'); el.className = 'epg-now'; host.appendChild(el) }
+    const text = 'Now: ' + now.title
+    if (el.textContent !== text) el.textContent = text
+    const tip = now.title + ' (' + epgFmtTime(now.start) + ' - ' + epgFmtTime(now.end) + ')'
+    if (el.title !== tip) el.title = tip
+  }
+  const rows = document.querySelectorAll('.screen .row')
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    if (row.classList.contains('cat')) continue
+    const nmEl = row.querySelector('.info .nm')
+    const prEl = row.querySelector('.info .pr')
+    if (!nmEl || !prEl) continue
+    const ch = idx.byName[freeEpgNormName(nmEl.textContent)]
+    const now = nowFor(ch)
+    if (!prEl.__epgBase) prEl.__epgBase = prEl.textContent
+    const nextText = now ? (prEl.__epgBase + ' · Now: ' + now.title) : prEl.__epgBase
+    if (prEl.textContent !== nextText) prEl.textContent = nextText
+    if (now) prEl.title = now.title + ' (' + epgFmtTime(now.start) + ' - ' + epgFmtTime(now.end) + ')'
+    else prEl.removeAttribute('title')
+  }
+}
+
+try { freeEpgRestore() } catch (e) { /* ignore */ }
+window.__luciferFreeEpg = {
+  keyFor: freeEpgKey,
+  load: freeEpgLoad,
+  programmes: freeEpgProgrammes,
+  now: freeEpgNow,
+  next: freeEpgNext,
+  ready: freeEpgEnsure,
+  refresh: freeEpgFetch,
+  data: function () { return freeEpgState.data },
+}
+if (!freeEpgState.data || Date.now() - freeEpgState.at > FREE_EPG_TTL) {
+  try { setTimeout(freeEpgEnsure, 50) } catch (e) { /* ignore */ }
+}
+setTimeout(function () { try { freeEpgDecorateCards() } catch (e) { /* ignore */ } }, 900)
+setInterval(function () { try { freeEpgDecorateCards() } catch (e) { /* ignore */ } }, 1500)
+if (!freeEpgState.data) setTimeout(function () { try { freeEpgEnsure() } catch (e) { /* ignore */ } }, 1200)
 
 window.__luciferEpg = {
   channels: epgChannels,

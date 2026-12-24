@@ -17,6 +17,7 @@ import com.bumptech.glide.Glide;
 import com.google.android.material.card.MaterialCardView;
 import com.luciferopensource.iptv.R;
 import com.luciferopensource.iptv.data.Channel;
+import com.luciferopensource.iptv.data.EpgRepository;
 import com.luciferopensource.iptv.data.Prefs;
 
 /** Reusable channel card, preserving the original logo and the TV card language. */
@@ -31,6 +32,7 @@ public final class ChannelCardView extends MaterialCardView {
     private final TextView live;
     private final TextView name;
     private final TextView meta;
+    private final TextView programme;
     private final ImageView star;
     private final ProgressBar vodBar;
     private Channel channel;
@@ -112,6 +114,16 @@ public final class ChannelCardView extends MaterialCardView {
         meta.setPadding(0, Ui.dp(c, 3), 0, 0);
         body.addView(meta);
 
+        programme = new TextView(c);
+        programme.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        programme.setTextColor(0xFF9FE7FF);
+        programme.setTypeface(programme.getTypeface(), android.graphics.Typeface.BOLD);
+        programme.setMaxLines(1);
+        programme.setEllipsize(TextUtils.TruncateAt.END);
+        programme.setPadding(0, Ui.dp(c, 2), 0, 0);
+        programme.setVisibility(View.GONE);
+        body.addView(programme);
+
         body.setBackground(Ui.cardGradient(c, "channel"));
         addView(body, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setClickable(true);
@@ -147,7 +159,25 @@ public final class ChannelCardView extends MaterialCardView {
             return true;
         });
         setContentDescription(c.name + ", " + c.meta());
+        refreshProgramme();
+        EpgRepository.ensureFree(getContext().getApplicationContext(), () -> post(() -> { if (channel == c) refreshProgramme(); }));
         Ui.applyTypography(this);
+    }
+
+    private void refreshProgramme() {
+        if (channel == null || channel.vod || channel.isVodLike()) {
+            programme.setVisibility(View.GONE);
+            return;
+        }
+        EpgRepository.Program p = EpgRepository.freeNow(channel);
+        if (p == null || p.title == null || p.title.isEmpty()) {
+            programme.setVisibility(View.GONE);
+            return;
+        }
+        String text = "Now: " + p.title;
+        if (!text.contentEquals(programme.getText())) programme.setText(text);
+        programme.setVisibility(View.VISIBLE);
+        setContentDescription(channel.name + ", Now: " + p.title + ", " + channel.meta());
     }
 
     public Channel channel() { return channel; }

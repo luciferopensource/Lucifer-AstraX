@@ -1,11 +1,17 @@
 package com.luciferopensource.iptv.data;
 
+import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -13,11 +19,13 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -83,17 +91,199 @@ public final class EpgRepository {
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(7, TimeUnit.SECONDS)
             .build();
+    private static final OkHttpClient EPG_HTTP = new OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build();
+    private static final String FREE_EPG_URL =
+            "https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/epg/epg-india.json";
+    private static final String FREE_EPG_CACHE = "epg-india-v1.json";
+    private static final long FREE_EPG_TTL = 6 * 3600 * 1000L;
+    private static final Object FREE_LOCK = new Object();
+    private static volatile Context appCtx;
+    private static volatile boolean freeLoaded = false;
+    private static volatile boolean freeLoading = false;
+    private static volatile Map<String, Integer> freeKeys = Collections.emptyMap();
+    private static volatile List<List<Program>> freeChannels = Collections.emptyList();
+    private static final List<Runnable> FREE_LISTENERS = new CopyOnWriteArrayList<>();
 
     private EpgRepository() { }
 
+    /** Called from Application.onCreate; lazily loads the compact all-platform EPG index. */
+    public static void init(Context context) {
+        if (context != null && appCtx == null) appCtx = context.getApplicationContext();
+        startFreeLoad();
+    }
+
+    public static boolean isFreeEpgLoaded() { return freeLoaded; }
+
+    public static void ensureFree(Context context, Runnable onReady) {
+        if (context != null && appCtx == null) appCtx = context.getApplicationContext();
+        if (freeLoaded) {
+            if (onReady != null) MAIN.post(onReady);
+            return;
+        }
+        if (onReady != null) FREE_LISTENERS.add(onReady);
+        startFreeLoad();
+    }
+
+    private static void startFreeLoad() {
+        if (freeLoaded || freeLoading || appCtx == null) return;
+        synchronized (FREE_LOCK) {
+            if (freeLoaded || freeLoading) return;
+            freeLoading = true;
+        }
+        POOL.execute(() -> {
+            boolean ok = false;
+            try {
+                File cache = new File(appCtx.getFilesDir(), FREE_EPG_CACHE);
+                boolean fresh = cache.isFile() && System.currentTimeMillis() - cache.lastModified() < FREE_EPG_TTL;
+                String json = null;
+                if (fresh) json = readText(cache);
+                if (json != null && parseFreeJson(json)) {
+                    ok = true;
+                } else {
+                    json = fetchFreeJson();
+                    if (json != null && parseFreeJson(json)) {
+                        ok = true;
+                        try (FileOutputStream out = new FileOutputStream(cache)) {
+                            out.write(json.getBytes(StandardCharsets.UTF_8));
+                        } catch (Exception ignored) { }
+                    } else if (cache.isFile()) {
+                        String cached = readText(cache);
+                        ok = cached != null && parseFreeJson(cached);
+                    }
+                }
+            } catch (Exception ignored) { }
+            final boolean loaded = ok;
+            freeLoading = false;
+            if (loaded) freeLoaded = true;
+            List<Runnable> listeners = new ArrayList<>(FREE_LISTENERS);
+            FREE_LISTENERS.clear();
+            if (loaded && !listeners.isEmpty()) {
+                MAIN.post(() -> { for (Runnable r : listeners) { try { r.run(); } catch (Exception ignored) { } } });
+            }
+        });
+    }
+
+    private static String fetchFreeJson() {
+        try {
+            String url = FREE_EPG_URL + "?v=" + (System.currentTimeMillis() / FREE_EPG_TTL);
+            Request req = new Request.Builder().url(url)
+                    .header("User-Agent", "LuciferAstraX-EPG/1.0")
+                    .header("Accept", "application/json")
+                    .get().build();
+            try (Response r = EPG_HTTP.newCall(req).execute()) {
+                if (!r.isSuccessful() || r.body() == null) return null;
+                return new String(r.body().bytes(), StandardCharsets.UTF_8);
+            }
+        } catch (Exception e) { return null; }
+    }
+
+    private static String readText(File file) {
+        try (FileInputStream in = new FileInputStream(file)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) { return null; }
+    }
+
+    private static boolean parseFreeJson(String json) {
+        try {
+            JSONObject root = new JSONObject(json);
+            JSONObject keysObj = root.optJSONObject("keys");
+            JSONArray chArr = root.optJSONArray("channels");
+            if (keysObj == null || chArr == null) return false;
+            List<List<Program>> lists = new ArrayList<>();
+            for (int i = 0; i < chArr.length(); i++) {
+                JSONObject c = chArr.optJSONObject(i);
+                JSONArray pArr = c == null ? null : c.optJSONArray("p");
+                List<Program> list = new ArrayList<>();
+                if (pArr != null) {
+                    for (int j = 0; j < pArr.length(); j++) {
+                        JSONArray p = pArr.optJSONArray(j);
+                        if (p == null) continue;
+                        long st = p.optLong(0, 0L) * 1000L;
+                        long en = p.optLong(1, 0L) * 1000L;
+                        String title = p.optString(2, "");
+                        if (st <= 0 || en <= st || title.isEmpty()) continue;
+                        list.add(new Program(title, "", String.valueOf(j + 1), "", "", "", st, en, false));
+                    }
+                }
+                list.sort((a, b) -> Long.compare(a.start, b.start));
+                lists.add(list);
+            }
+            Map<String, Integer> keyMap = new HashMap<>();
+            Iterator<String> it = keysObj.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                int idx = keysObj.optInt(k, -1);
+                if (idx >= 0 && idx < lists.size()) keyMap.put(k, idx);
+            }
+            if (keyMap.isEmpty()) return false;
+            freeChannels = Collections.unmodifiableList(lists);
+            freeKeys = Collections.unmodifiableMap(keyMap);
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    private static String normFreeId(String v) {
+        if (v == null) return "";
+        return v.trim().toLowerCase(Locale.ROOT).replaceFirst("@.*$", "").replaceAll("[^a-z0-9]+", "");
+    }
+
+    private static String normFreeName(String v) {
+        if (v == null) return "";
+        return v.toLowerCase(Locale.ROOT)
+                .replaceFirst("^in\\s*-\\s*", "")
+                .replaceFirst("\\.in$", "")
+                .replaceAll("\\([^)]*\\)", " ")
+                .replaceAll("\\b(uhd|fhd|hd|sd|4k|1080p|720p|576p|480p|360p)\\b", " ")
+                .replaceAll("[^a-z0-9]+", "");
+    }
+
+    /** Free/JioTV EPG key for cards and guide (works for numeric JioTG ids too). */
+    public static String freeKey(Channel c) {
+        if (c == null) return "";
+        Map<String, Integer> map = freeKeys;
+        if (map.isEmpty()) return "";
+        if (c.tvgId != null && !c.tvgId.trim().isEmpty()) {
+            String k = "id:" + normFreeId(c.tvgId);
+            if (map.containsKey(k)) return "fx:" + k;
+        }
+        String nk = "name:" + normFreeName(c.name);
+        if (!nk.equals("name:") && map.containsKey(nk)) return "fx:" + nk;
+        return "";
+    }
+
+    private static List<Program> freeList(String eid) {
+        if (eid == null || !eid.startsWith("fx:")) return Collections.emptyList();
+        Map<String, Integer> map = freeKeys;
+        List<List<Program>> lists = freeChannels;
+        Integer idx = map.get(eid.substring(3));
+        if (idx == null || idx < 0 || idx >= lists.size()) return Collections.emptyList();
+        return lists.get(idx);
+    }
+
+    /** Current programme from the compact free/JioTV index (never triggers a per-card network call). */
+    public static Program freeNow(Channel c) {
+        String key = freeKey(c);
+        if (key.isEmpty()) return null;
+        return now(freeList(key));
+    }
+
     public static boolean epgIdValid(String eid) {
-        return eid != null && eid.matches("^\\d{1,4}$");
+        return eid != null && (eid.matches("^\\d{1,4}$") || (eid.startsWith("fx:") && eid.length() > 4));
     }
 
     public static String epgId(Channel c) {
         if (c == null) return "";
         if (epgIdValid(c.tvgId)) return c.tvgId;
         if (epgIdValid(c.id)) return c.id;
+        String fk = freeKey(c);
+        if (!fk.isEmpty()) return fk;
         return "";
     }
 
@@ -131,6 +321,7 @@ public final class EpgRepository {
     }
 
     public static List<Program> fetchSync(String eid, int localDayOffset) {
+        if (eid != null && eid.startsWith("fx:")) return freeList(eid);
         if (!epgIdValid(eid)) return Collections.emptyList();
         List<Program> hit = cached(eid, localDayOffset);
         if (hit != null) return hit;
@@ -166,6 +357,10 @@ public final class EpgRepository {
             }
         } catch (Exception ignored) { }
         out.sort((a, b) -> Long.compare(a.start, b.start));
+        if (out.isEmpty()) {
+            List<Program> fb = freeList("fx:id:" + eid);
+            if (!fb.isEmpty()) { CACHE.put(eid + ":" + localDayOffset, new CacheEntry(System.currentTimeMillis(), fb)); return fb; }
+        }
         if (!out.isEmpty()) {
             CACHE.put(eid + ":" + localDayOffset, new CacheEntry(System.currentTimeMillis(), out));
         }
@@ -173,6 +368,11 @@ public final class EpgRepository {
     }
 
     public static void fetchAsync(String eid, int dayOffset, Callback cb) {
+        if (eid != null && eid.startsWith("fx:")) {
+            final List<Program> list = freeList(eid);
+            MAIN.post(() -> cb.done(list));
+            return;
+        }
         if (!epgIdValid(eid)) { MAIN.post(() -> cb.done(Collections.emptyList())); return; }
         List<Program> hit = cached(eid, dayOffset);
         if (hit != null) { cb.done(hit); return; }
