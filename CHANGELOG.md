@@ -11,6 +11,24 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.8] — 2026-12-24
+
+**Platform versions:** Android phone 2.1.8 (code 25) · Windows desktop 2.1.8 · Android TV 0.13.8 (code 22) · LG webOS 0.13.8 · Samsung Tizen 0.13.8.
+
+Release: `updates-20261224-211233` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-211233).
+
+### Fixed
+
+- **HD tab empty:** HD channels are now detected from channel names (`HD`, `HD+`, `FHD`, `UHD`, `4K`, `1080p`, `720p`) when StreamBox/M3U feeds omit resolution metadata; flags are applied during feed merge and in HD tab/player list filters. Verified on a 54-channel Zee feed: HD count 0 → 14 HD channels listed in HD tab.
+
+### Included
+
+- Includes 2.1.7 StreamBox source recovery migration, new-link source import, Settings refresh scroll/focus fix and metadata-cache performance fixes; 2.1.6 download folder, Home freeze/loading and EPIPE fixes; 2.1.5 uploaded/seekable downloads and HLS sniffing; 2.1.4/2.1.3/2.1.2/2.1.1 fixes.
+
+### Notes
+
+- Shared web UI/overlay fix applies to Windows and TV web apps; phone APK was rebuilt with the version bump/previous features. Package IDs and signing keys are unchanged; Tizen WGT remains unsigned.
+
 ## [2.1.7] — 2026-12-24
 
 **Platform versions:** Android phone 2.1.7 (code 24) · Windows desktop 2.1.7 · Android TV 0.13.7 (code 21) · LG webOS 0.13.7 · Samsung Tizen 0.13.7.
