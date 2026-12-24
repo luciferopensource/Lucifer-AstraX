@@ -82,6 +82,7 @@ Versions: phone **2.1.0 (code 17)** · Windows **2.1.0** · Android TV / LG webO
 - GitHub release: `updates-20261224-091554` — https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-091554 (assets: `latest.json`, `Lucifer-AstraX-Phone.apk`, `Lucifer-AstraX-Desktop-x64.exe`, `Lucifer-AstraX-AndroidTV.apk`, `Lucifer-AstraX-webOS-0.13.0.ipk`, `Lucifer-AstraX-Tizen-0.13.0.wgt`). The previous `updates-20261224-040412` release was pruned by the publish script.
 - Raw manifest mirrors (verified HTTP 200): `https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/latest.json` (9,358 chars) and `https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/beta.json`; release manifest `https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/latest.json` (9,358 chars).
 - Source: GitHub `luciferopensource/Lucifer-AstraX` and GitLab `luciferopensource/Lucifer-AstraX` `main`, release commit `0b342f1` ("Release 2.1.0: DVR & VOD downloads, playback diagnostics, data saver & accessibility"); manifest mirror commit `307b2bf`.
+- Telegram delivery: release note + phone/TV APKs, webOS IPK and Tizen WGT documents + 7 screenshots sent to the update channel (message IDs 1527–1538); the 122 MB desktop EXE is linked from the release page because it exceeds the bot upload limit.
 - Local delivery mirrors: workspace root, `updates/dist`, `C:\Users\shank\OneDrive\Desktop` and `C:\Users\shank\Downloads` hold the same artifacts.
 
 ## Limitations / notes
