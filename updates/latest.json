@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T21:12:32.743Z",
+  "updatedAt": "2026-12-24T22:00:10.161Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX 2.1.8 / TV 0.13.8 / phone 2.1.8 - HD section fix.\n\nFIXED HD TAB: many StreamBox and M3U feeds do not include resolution tags, so HD-named channels were saved with hd=false and the HD tab showed 0 channels. HD detection now falls back to channel names (HD, HD+, FHD, UHD, 4K, 1080p, 720p) when feeds omit resolution metadata, both when channels are merged and in the HD tab/player list filters. Example: a 54-channel Zee feed now marks 14 HD channels and the HD tab lists them (previously 0). HD+ names are also supported.\n\nIncludes 2.1.7: StreamBox default sources recovery migration, new StreamBox link added as a visible source, Settings Refresh scroll/focus fix, cached channel metadata for much lower idle CPU and instant Home scroll; 2.1.6: changeable Windows download folder, Home freeze and fast loading fixes, EPIPE guard; 2.1.5: uploaded/seekable StreamBox downloads and HLS sniffing; 2.1.4 logo/viewport, 2.1.3 theme, 2.1.2 EPG and 2.1.1 fixes. Phone downloads remain in Settings > Recordings & Downloads; TV apps do not store downloads. DRM/ClearKey/DASH/encrypted HLS remain blocked. Package IDs and signing keys unchanged; Tizen WGT remains unsigned.",
+  "releaseNotes": "Lucifer AstraX 2.1.9 / TV 0.13.9 / phone 2.1.9 - Quick Guide overlay.\n\nNEW QUICK GUIDE (Windows, Android TV, LG webOS, Samsung Tizen): the Guide buttons/tabs now open a bottom-sheet TV guide over the live video instead of the old side-panel guide. It has Languages / Categories / Day selectors, quick filter chips (Clear All, Most Popular, For You, favourite channels, top languages and categories), a 2-hour timeline with 30-minute ticks and a live NOW marker, channel logo rows (logo, number badge, favourite heart) and rounded programme blocks with the focused block highlighted in blue with its time range. Up/Down/Left/Right move through channels and programmes, OK plays a live programme or opens Remind me / Catch-up for a future or past programme, Back closes the guide and returns to where you were (live playback keeps running when opened over the player). Colour buttons on the player and in the guide: Yellow Set Favourite, Green For You (favourites + recently watched), Red TV Guide (jump to now), Blue Search. Blue keys open the existing programme search modal above the guide.\n\nPHONE: TV Guide has the same quick-guide controls - Languages / Categories selectors, quick chips (Clear All, Most Popular, For You, favourite channel chips, languages and categories), channel logo tiles with favourite hearts, rounded programme blocks with a blue selected/live block and time range, and a white triangle + NOW line. Reminders, programme search, catch-up and day chips are unchanged.\n\nFIXES: desktop TV shortcuts no longer steal arrow keys while the guide is open over the player; the Home recent-channels strip and mini player no longer overlap the overlay; EPG program dialog punctuation fixed. Includes 2.1.8 HD tab name-based HD/HD+/FHD/UHD/4K/1080p/720p fix (empty HD tab), 2.1.7 source recovery/new-link import, Settings scroll/focus and metadata cache, 2.1.6 download folder/Home freeze/loading/EPIPE and 2.1.5 uploads/HLS detection. DRM/ClearKey/DASH/encrypted HLS remain blocked. Package IDs and signing keys unchanged; Tizen WGT remains unsigned. TV language filters depend on feed language tags; Most Popular orders favourites and recents first (no view tracking).",
   "platforms": {
     "android": {
-      "versionName": "2.1.8",
-      "versionCode": 25,
+      "versionName": "2.1.9",
+      "versionCode": 26,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "ddc2a0b124522d88de827f1a6d94358f3613c429b56facc7d74544b306cd01b2",
-      "size": 4453648,
-      "notes": "Lucifer AstraX 2.1.8 for Android phones (com.luciferopensource.iptv, versionCode 25, same signing key):\n- Keeps 2.1.5/2.1.6 uploaded/seekable StreamBox video downloads and Content-Type/#EXTM3U HLS detection.\n- Downloads stay in Settings > Recordings & Downloads (app storage Movies/Lucifer AstraX/Downloads); DRM/ClearKey/license/DASH/encrypted HLS remain blocked.\n- Includes 2.1.4 logo refresh, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
+      "sha256": "640e4491032c997f79f162eaae1b9ef9d8fd0712374cba0b14de1e42070adea9",
+      "size": 4456880,
+      "notes": "Lucifer AstraX 2.1.9 for Android phones (com.luciferopensource.iptv, versionCode 26, same signing key):\n- NEW TV Guide design: Languages / Categories pills with single-choice dialogs, quick filter chips (Clear All, Most Popular, For You, favourite channel chips, languages and categories), channel logo tiles with favourite hearts and channel names, rounded programme blocks, blue selected/live block with time range, and a white NOW triangle + line.\n- For You shows favourites and recently watched channels; Most Popular moves favourites and recents first. Reminders, programme search, catch-up, day chips and NOW button are kept.\n- Includes 2.1.8 name-based HD detection (empty HD tab fix) and all 2.1.7/2.1.6/2.1.5 features. Downloads stay in Settings > Recordings & Downloads; DRM/ClearKey/DASH/encrypted HLS remain blocked."
     },
     "windows": {
-      "version": "2.1.8",
-      "versionName": "2.1.8",
+      "version": "2.1.9",
+      "versionName": "2.1.9",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "85887f251ccc5023e3cd170c2047a561e6841943e9ea32f104088fecbb16313a",
-      "size": 122104785,
-      "notes": "Lucifer AstraX 2.1.8 for Windows:\n- FIXED: HD tab now lists HD channels even when StreamBox/M3U feeds omit resolution tags (HD, HD+, FHD, UHD, 4K, 1080p, 720p names detected automatically; verified 14 HD channels on a Zee feed that previously showed 0).\n- Includes 2.1.7: restored missing default StreamBox sources, new StreamBox links become visible sources, Settings Refresh keeps scroll/focus, cached channel metadata for much lower idle CPU and faster Home scroll.\n- Includes 2.1.6: changeable Download folder row in TV & Desktop Controls, Home freeze fix, fast Home loading with 12s source timeout and EPIPE guard; plus 2.1.5 uploaded/seekable downloads and 2.1.4/2.1.3/2.1.2/2.1.1 fixes."
+      "sha256": "720809a807c2e40cc9eaa57d08a228a96697e83c2d57aac8c2a94631cbf5f14c",
+      "size": 122116034,
+      "notes": "Lucifer AstraX 2.1.9 for Windows:\n- NEW Quick Guide overlay: a bottom-sheet TV guide opens over live video from the Home/Guide buttons, player Guide button or Red colour key. Includes Languages / Categories / Day selectors, quick filter chips (Clear All, Most Popular, For You, favourites, languages, categories), 2-hour timeline with 30-minute ticks and NOW marker, channel logo rows with number badge and favourite heart, and rounded programme blocks (focused block in blue with its time range).\n- Yellow = Set Favourite, Green = For You (favourites + recents), Red = jump to Now, Blue = programme Search; OK on a live programme switches to that channel, OK on another programme opens Remind me / Catch-up.\n- Fixes: desktop shortcuts no longer intercept arrow keys while the guide is open over the player, Home recent strip/mini player no longer show above the overlay, EPG dialog punctuation fixed. Includes 2.1.8 HD tab name-based fix and earlier 2.1.7-2.1.5 fixes."
     },
     "androidtv": {
-      "version": "0.13.8",
-      "versionName": "0.13.8",
-      "versionCode": 22,
+      "version": "0.13.9",
+      "versionName": "0.13.9",
+      "versionCode": 23,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "7127c74eeeea6faac7b30edf42ee2dbae44ea1ffe0f65dcf7c13ea3b31c4f44b",
-      "size": 7104780,
-      "notes": "Lucifer AstraX 0.13.8 for Android TV (com.vistaar.tv, versionCode 22, same key/data):\n- Updated shared web UI from 2.1.8: HD tab name-based HD/HD+/FHD/UHD/4K/1080p/720p fallback fix, 2.1.7 source recovery/new-link source import, Settings refresh scroll/focus and metadata-cache performance fixes, 2.1.6 Home freeze/loading fixes, 2.1.5 seekable-video detection and 2.1.4 logo/viewport/theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, Accessibility, voice search, Watch Next, quick zapping, EPG/reminders, profiles, 6-language UI and remote/sync; Chrome 52-compatible bundle."
+      "sha256": "4599df17f89837e0235c2ce9addbd1343ca1b7953541aa3af712e370658811df",
+      "size": 7119204,
+      "notes": "Lucifer AstraX 0.13.9 for Android TV (com.vistaar.tv, versionCode 23, same key/data):\n- NEW shared Quick Guide overlay over live video: Languages / Categories / Day selectors, quick chips (Clear All, Most Popular, For You, favourites, languages, categories), 2-hour timeline with 30-minute ticks and NOW marker, channel logo rows with number badge and favourite heart, rounded programme blocks with blue focused block and time range.\n- D-pad navigation, OK to play or open Remind me / Catch-up, Back to close; colour keys Yellow Favourite, Green For You, Red jump to Now, Blue Search (remotes without colour keys can use the Guide button and on-screen chips).\n- Includes 2.1.8 HD tab name fix, 2.1.7 source recovery/new-link import, Settings scroll/focus, metadata cache and earlier fixes. Chrome 52-compatible bundle; no download folder or TV downloads."
     },
     "webos": {
-      "version": "0.13.8",
-      "versionName": "0.13.8",
-      "file": "Lucifer-AstraX-webOS-0.13.8.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.8.ipk",
-      "sha256": "8091aaf9d482f568bb9b8ca6f12b21923a04f984a6026eba613e1c25feeea7bc",
-      "size": 639376,
-      "notes": "Lucifer AstraX 0.13.8 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.8):\n- Updated shared web UI from 2.1.8: HD tab name-based HD/HD+/FHD/UHD/4K/1080p/720p fallback fix, 2.1.7 source recovery/new-link source import, Settings refresh scroll/focus and metadata-cache performance fixes, 2.1.6 Home freeze/loading fixes, 2.1.5 seekable-video detection and 2.1.4 logo/viewport/theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, Accessibility, quick zapping, mini player, recents, EPG, failover, profiles/parental lock, 6-language UI and Phone Remote/Sync. Same package ID keeps data."
+      "version": "0.13.9",
+      "versionName": "0.13.9",
+      "file": "Lucifer-AstraX-webOS-0.13.9.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.9.ipk",
+      "sha256": "c6a4c4fbf2e8dbdbed008d9fc42041cc45927cb3d4da1cb6d5ccb4644e0b82b1",
+      "size": 651364,
+      "notes": "Lucifer AstraX 0.13.9 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.9):\n- NEW shared Quick Guide overlay over live video: Languages / Categories / Day selectors, quick chips (Clear All, Most Popular, For You, favourites, languages, categories), 2-hour timeline with 30-minute ticks and NOW marker, channel logo rows with number badge and favourite heart, rounded programme blocks with blue focused block and time range.\n- Magic Remote pointer/OK and D-pad navigation, Back to close; colour keys Yellow Favourite, Green For You, Red jump to Now, Blue Search.\n- Includes 2.1.8 HD tab name fix, 2.1.7 source recovery/new-link import, Settings scroll/focus, metadata cache and earlier fixes. Same package ID keeps data; TV apps do not store downloads."
     },
     "tizen": {
-      "version": "0.13.8",
-      "versionName": "0.13.8",
-      "file": "Lucifer-AstraX-Tizen-0.13.8.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.8.wgt",
-      "sha256": "dc1f7ae29edb8f61969bebf91b704be88c1120dbc46ae7afcd6484958569daa5",
-      "size": 776950,
-      "notes": "Lucifer AstraX 0.13.8 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- Updated shared web UI from 2.1.8: HD tab name-based HD/HD+/FHD/UHD/4K/1080p/720p fallback fix, 2.1.7 source recovery/new-link source import, Settings refresh scroll/focus and metadata-cache performance fixes, 2.1.6 Home freeze/loading fixes, 2.1.5 seekable-video detection and 2.1.4 logo/viewport/theme/EPG fixes.\n- Download folder selection is Windows desktop only; TV apps do not store downloads.\n- Keeps Diagnostics, Update channel, High contrast, Larger text, Captions, quick zapping, mini player, EPG/reminders, failover, profiles/parental lock and Backup QR. Tizen cannot host the LAN remote server."
+      "version": "0.13.9",
+      "versionName": "0.13.9",
+      "file": "Lucifer-AstraX-Tizen-0.13.9.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.9.wgt",
+      "sha256": "d02552b9da824f61bb19367e9dae2331a5484e774df2c328a8bbd723e933cab2",
+      "size": 791615,
+      "notes": "Lucifer AstraX 0.13.9 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- NEW shared Quick Guide overlay over live video: Languages / Categories / Day selectors, quick chips (Clear All, Most Popular, For You, favourites, languages, categories), 2-hour timeline with 30-minute ticks and NOW marker, channel logo rows with number badge and favourite heart, rounded programme blocks with blue focused block and time range.\n- Remote D-pad, OK and Back navigation; colour keys Yellow Favourite, Green For You, Red jump to Now, Blue Search.\n- Includes 2.1.8 HD tab name fix, 2.1.7 source recovery/new-link import, Settings scroll/focus, metadata cache and earlier fixes. Same package ID keeps data; Tizen cannot host the LAN remote server and TV apps do not store downloads."
     }
   }
 }
