@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T11:51:54.497Z",
+  "updatedAt": "2026-12-24T12:10:22.948Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX 2.1.2 / TV 0.13.2 / phone 2.1.2 - Automatic live TV guide on every channel.\n\nNEW Live TV guide automatically fetched for channel cards, channel lists, guide and player NOW/NEXT: current programme titles now appear under channels on Windows, Android phones, Android TV, LG webOS and Samsung Tizen. Free TV (iptv-org India) and StreamBox/JioTV channels are matched automatically from a compact EPG index (Open-EPG, OTT EPG/JioTV, BDIX and IPTV-EPG sources) refreshed daily by GitHub Actions; the app refreshes it in the background and caches it for 6 hours.\n\nIncludes 2.1.1 fixes: closable Recent channels bar with Back/Escape support, fixed See all focus/Back navigation, Recent channels strip toggle in Windows/TV controls, complete Lucifer AstraX branding, reminder policy/notification fixes, updater hardening and desktop download/proxy safety.\n\nPackage IDs and signing keys unchanged so installs update in place and keep data; Tizen WGT remains unsigned.",
+  "releaseNotes": "Lucifer AstraX 2.1.3 / TV 0.13.3 / phone 2.1.3 - Favourites, Diagnostics and custom overlay screens now follow Light/Dark theme with readable text and no white side bars.\n\nFIXED: Favourites & Collections, Playback Diagnostics, TV & Desktop Controls, Profiles/Language and Search screens no longer use a hardcoded dark background in Light theme. Titles, descriptions, cards, badges, Diagnostics logs and selected rows now use the active theme colours and update immediately when switching Light/Dark. The hardcoded dark background that caused unreadable dark-on-dark text and a white strip on the right side of the screen has been removed.\n\nIncludes 2.1.2 automatic live TV guide (current programme titles under channel cards/rows, guide and player NOW/NEXT for Free TV and StreamBox/JioTV channels) and all 2.1.1/audit fixes.\n\nPackage IDs and signing keys unchanged; Tizen WGT remains unsigned.",
   "platforms": {
     "android": {
-      "versionName": "2.1.2",
-      "versionCode": 19,
+      "versionName": "2.1.3",
+      "versionCode": 20,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "c34abba7c8620089c516ccedaa90d2c77712f1902768c939abb3ef9ac5cf8d87",
+      "sha256": "3cbd4976480477211bf4fcc0b6a14064fd265a8268f0652568fa9d69969880a7",
       "size": 4558716,
-      "notes": "Lucifer AstraX 2.1.2 for Android phones (com.luciferopensource.iptv, versionCode 19, same signing key):\n- NEW Automatic live TV guide: current programme titles appear under channel cards on Home, Browse, Search, Favourites and View All; the guide screen and player NOW/NEXT now work for Free TV channels too. The compact EPG index is fetched in the background (cached 6 hours) and covers Free TV plus StreamBox/JioTV channels.\n- Includes 2.1.1 reminder policy/notification fixes, player singleTop channel switching and DVR/VOD toast fixes.\n- Keeps 2.1.0 features: DVR & downloads, Diagnostics, Update channel, Data saver/Wi-Fi only/mobile quality cap, Accessibility & captions, Profiles/Parental Lock, 6-language UI, EPG, reminders, failover, source health, Backup QR and Phone Remote/Sync."
+      "notes": "Lucifer AstraX 2.1.3 for Android phones (com.luciferopensource.iptv, versionCode 20, same signing key):\n- Theme polish for this update cycle plus all 2.1.2 features: automatic live TV guide with current programme titles under channel cards (Home, Browse, Search, Favourites, View All), guide screen and player NOW/NEXT for Free TV and StreamBox/JioTV channels; compact EPG index refreshed daily and cached 6 hours.\n- Includes 2.1.1 reminder policy/notification, player channel-switching and DVR/VOD toast fixes.\n- Keeps 2.1.0 features: DVR & downloads, Diagnostics, Update channel, Data saver/Wi-Fi only/mobile quality cap, Accessibility & captions, Profiles/Parental Lock, 6-language UI, EPG, reminders, failover, source health, Backup QR and Phone Remote/Sync."
     },
     "windows": {
-      "version": "2.1.2",
-      "versionName": "2.1.2",
+      "version": "2.1.3",
+      "versionName": "2.1.3",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "480669029282ebedb4650bb8cd8049a5710ece4388b2a3400b7d1a963a178241",
-      "size": 122170853,
-      "notes": "Lucifer AstraX 2.1.2 for Windows:\n- NEW Automatic live TV guide: current programme titles now appear under Home channel cards and in Browse channel rows, plus in the guide and player NOW/NEXT for Free TV and StreamBox/JioTV channels. The compact EPG index refreshes automatically (6-hour cache).\n- Includes 2.1.1 fixes: Recent channels bar close/Back navigation, See all focus restore, Recent channels strip toggle, complete Lucifer AstraX branding, bounded downloads/proxy and updater cleanup.\n- Keeps 2.1.0 features: VOD/HLS downloads, DVR timer, Diagnostics, Update channel, Accessibility & captions, mini player, PiP, multi-window, tray recording, EPG, profiles, 6-language UI and Phone Remote/Sync."
+      "sha256": "8a4cebf2966b62be7079995171e0ce6240368c40ee8449f573094c71402903c5",
+      "size": 122170994,
+      "notes": "Lucifer AstraX 2.1.3 for Windows:\n- FIXED theme colours on Favourites & Collections, Playback Diagnostics, TV & Desktop Controls, Profiles/Language and Search screens: backgrounds, titles, cards, badges, logs and selected rows now follow Light/Dark theme and update immediately on theme change; unreadable dark-on-dark text and the white side strip are fixed by matching screen backgrounds to the active theme.\n- Includes 2.1.2 automatic live TV guide (Now titles on Home cards and Browse rows; guide/player NOW/NEXT for Free TV and StreamBox/JioTV channels) and 2.1.1 recents/bar/branding/security fixes.\n- Keeps 2.1.0 features: VOD/HLS downloads, DVR timer, Diagnostics, Update channel, Accessibility & captions, mini player, PiP, multi-window, tray recording, EPG, profiles, 6-language UI and Phone Remote/Sync."
     },
     "androidtv": {
-      "version": "0.13.2",
-      "versionName": "0.13.2",
-      "versionCode": 16,
+      "version": "0.13.3",
+      "versionName": "0.13.3",
+      "versionCode": 17,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "35c15f9e3083b8b145ca7d03f2223499b30443225d844fbcffe01f28dbdd1dc8",
-      "size": 7147466,
-      "notes": "Lucifer AstraX 0.13.2 for Android TV (com.vistaar.tv, versionCode 16, same key/data):\n- NEW Automatic live TV guide: current programme titles appear under Home channel cards and in channel list rows; guide and player NOW/NEXT work for Free TV and StreamBox/JioTV channels via the compact EPG index refreshed daily.\n- Includes 0.13.1 fixes: closable Recent channels bar, Back/Escape support, See all focus restore, complete Lucifer AstraX branding and updater hardening.\n- Keeps 0.13.0 features: Diagnostics, Update channel, Accessibility, voice search, Watch Next, quick zapping, EPG/reminders, profiles, 6-language UI and remote/sync; Chrome 52-compatible bundle."
+      "sha256": "d30733ffef5a13e8a42d261280340b282a1a41e78c52352c5a5d7065e3615018",
+      "size": 7147588,
+      "notes": "Lucifer AstraX 0.13.3 for Android TV (com.vistaar.tv, versionCode 17, same key/data):\n- FIXED theme colours on Favourites & Collections, Diagnostics, TV & Desktop Controls, Profiles/Language and Search screens (theme-aware background, text, cards, badges and logs; no white side strip).\n- Includes 0.13.2 automatic live TV guide (Now titles on cards/rows; guide/player NOW/NEXT for Free TV and StreamBox/JioTV channels) and 0.13.1 recents/branding/updater fixes.\n- Keeps 0.13.0 features: Diagnostics, Update channel, Accessibility, voice search, Watch Next, quick zapping, EPG/reminders, profiles, 6-language UI and remote/sync; Chrome 52-compatible bundle."
     },
     "webos": {
-      "version": "0.13.2",
-      "versionName": "0.13.2",
-      "file": "Lucifer-AstraX-webOS-0.13.2.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.2.ipk",
-      "sha256": "56ec18ba1b50b2d844cf33bbff8fd92c962b02eb1a2f6372c4e26d2dc4eb18f7",
-      "size": 672046,
-      "notes": "Lucifer AstraX 0.13.2 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.2):\n- NEW Automatic live TV guide: current programme titles appear under Home channel cards and in channel list rows; guide and player NOW/NEXT work for Free TV and StreamBox/JioTV channels via the compact EPG index refreshed daily.\n- Includes 0.13.1 fixes: closable Recent channels bar, Back/Escape support, See all focus restore and complete Lucifer AstraX branding.\n- Keeps 0.13.0 features: Diagnostics, Update channel, Accessibility, quick zapping, mini player, recents, EPG, failover, profiles/parental lock, 6-language UI and Phone Remote/Sync. Same package ID keeps data."
+      "version": "0.13.3",
+      "versionName": "0.13.3",
+      "file": "Lucifer-AstraX-webOS-0.13.3.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.3.ipk",
+      "sha256": "1d25cc51ff8697275231edcbd51de4df3e723ead46d670f37785c0e656324468",
+      "size": 672108,
+      "notes": "Lucifer AstraX 0.13.3 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.3):\n- FIXED theme colours on Favourites & Collections, Diagnostics, TV & Desktop Controls, Profiles/Language and Search screens (theme-aware background, text, cards, badges and logs; no white side strip).\n- Includes 0.13.2 automatic live TV guide (Now titles on cards/rows; guide/player NOW/NEXT for Free TV and StreamBox/JioTV channels) and 0.13.1 recents/branding fixes.\n- Keeps 0.13.0 features: Diagnostics, Update channel, Accessibility, quick zapping, mini player, recents, EPG, failover, profiles/parental lock, 6-language UI and Phone Remote/Sync. Same package ID keeps data."
     },
     "tizen": {
-      "version": "0.13.2",
-      "versionName": "0.13.2",
-      "file": "Lucifer-AstraX-Tizen-0.13.2.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.2.wgt",
-      "sha256": "e279bf932401f83bd3f665732cd34fae9130dcb6428f3199af5970621a38835a",
-      "size": 871174,
-      "notes": "Lucifer AstraX 0.13.2 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- NEW Automatic live TV guide: current programme titles appear under Home channel cards and in channel list rows; guide and player NOW/NEXT work for Free TV and StreamBox/JioTV channels via the compact EPG index refreshed daily.\n- Includes 0.13.1 fixes: closable Recent channels bar, Back/Escape support, See all focus restore and complete Lucifer AstraX branding.\n- Keeps 0.13.0 features: Diagnostics, Update channel, High contrast, Larger text, Captions, quick zapping, mini player, EPG/reminders, failover, profiles/parental lock and Backup QR. Tizen cannot host the LAN remote server."
+      "version": "0.13.3",
+      "versionName": "0.13.3",
+      "file": "Lucifer-AstraX-Tizen-0.13.3.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.3.wgt",
+      "sha256": "ba673e927805d0b1c3cd0dc3cd574ee75475d0c4ac84850a689de8c39a5157e6",
+      "size": 871270,
+      "notes": "Lucifer AstraX 0.13.3 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- FIXED theme colours on Favourites & Collections, Diagnostics, TV & Desktop Controls, Profiles/Language and Search screens (theme-aware background, text, cards, badges and logs; no white side strip).\n- Includes 0.13.2 automatic live TV guide (Now titles on cards/rows; guide/player NOW/NEXT for Free TV and StreamBox/JioTV channels) and 0.13.1 recents/branding fixes.\n- Keeps 0.13.0 features: Diagnostics, Update channel, High contrast, Larger text, Captions, quick zapping, mini player, EPG/reminders, failover, profiles/parental lock and Backup QR. Tizen cannot host the LAN remote server."
     }
   }
 }
