@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="updates/branding/astraX-banner-1280.png" alt="Lucifer AstraX — Open Source IPTV" width="100%">
+  <img src="updates/branding/astraX-promo-1.jpg" alt="Lucifer AstraX — Open Source IPTV" width="100%">
+</p>
+
+<p align="center">
+  <img src="updates/branding/astraX-promo-2.jpg" alt="Lucifer AstraX — Built with Passion for the Community" width="100%">
 </p>
 
 <h1 align="center">Lucifer AstraX</h1>

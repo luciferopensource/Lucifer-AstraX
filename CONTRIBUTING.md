@@ -161,7 +161,7 @@ npm run stage
 
 ### Branding assets
 
-Run `node updates\branding\build-brand-assets.cjs` after changing the master logo `updates/branding/astraX-logo-source.png` to regenerate every launcher icon, splash, banner, adaptive foreground, legacy webOS/Tizen icon and the shared overlay header/splash mark. Old SVG logo files and old generated icons are removed by the script.
+Run `node updates\branding\build-brand-assets.cjs` after changing the master logo `updates/branding/astraX-logo-source.png` to regenerate every launcher icon, splash, adaptive foreground, legacy webOS/Tizen icon and the shared overlay header/splash mark. Old SVG logo files and old generated icons are removed by the script.
 
 ## Generated and Tracked Files
 

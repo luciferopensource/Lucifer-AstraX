@@ -35,46 +35,6 @@ async function writeAdaptiveForeground(rounded1024, out) {
   return out
 }
 
-async function writeBanner(rounded1024, out) {
-  const bgSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#070A1C"/>
-      <stop offset="0.45" stop-color="#101A45"/>
-      <stop offset="1" stop-color="#060818"/>
-    </linearGradient>
-    <radialGradient id="glow1" cx="22%" cy="30%" r="55%">
-      <stop offset="0" stop-color="#7B4DFF" stop-opacity="0.42"/>
-      <stop offset="1" stop-color="#7B4DFF" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glow2" cx="78%" cy="72%" r="55%">
-      <stop offset="0" stop-color="#27B6FF" stop-opacity="0.30"/>
-      <stop offset="1" stop-color="#27B6FF" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#F7D98B"/>
-      <stop offset="0.45" stop-color="#8A6BFF"/>
-      <stop offset="1" stop-color="#38E8FF"/>
-    </linearGradient>
-    <filter id="blur"><feGaussianBlur stdDeviation="22"/></filter>
-  </defs>
-  <rect width="1280" height="560" fill="url(#bg)"/>
-  <rect width="1280" height="560" fill="url(#glow1)"/>
-  <rect width="1280" height="560" fill="url(#glow2)"/>
-  <ellipse cx="252" cy="286" rx="188" ry="188" fill="#5B5BFF" opacity="0.34" filter="url(#blur)"/>
-  <text x="500" y="228" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="56" font-weight="800" fill="#F5F7FF" letter-spacing="3">OPEN SOURCE IPTV</text>
-  <rect x="500" y="258" width="470" height="4" rx="2" fill="url(#line)"/>
-  <text x="500" y="318" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="29" font-weight="600" fill="#C8D1F5" letter-spacing="4.5">YOUR CHANNELS. YOUR UNIVERSE.</text>
-  <text x="500" y="382" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="22" font-weight="500" fill="#8F9BC9" letter-spacing="1.2">Windows &#183; Android &#183; Android TV &#183; LG webOS &#183; Samsung Tizen</text>
-  </svg>`
-  const logo = await sharp(rounded1024).resize(360, 360).png().toBuffer()
-  await sharp(Buffer.from(bgSvg))
-    .composite([{ input: logo, left: 68, top: 100 }])
-    .png({ compressionLevel: 9 })
-    .toFile(out)
-  return out
-}
-
 function updateOverlay() {
   const overlayPath = path.join(ROOT, 'lucifer-astrax', 'desktop', 'overlay', 'desktop-overlay.js')
   if (!fs.existsSync(overlayPath)) return
@@ -114,8 +74,6 @@ async function writeAll() {
   await roundedPng(srcBuf, 1024, RADIUS_RATIO, path.join(OUT, 'astraX-mark-1024.png'))
   await roundedPng(srcBuf, 320, RADIUS_RATIO, path.join(OUT, 'astraX-mark-320.png'), { palette: true })
   await writeAdaptiveForeground(path.join(OUT, 'astraX-icon-rounded-1024.png'), path.join(OUT, 'astraX-adaptive-foreground-432.png'))
-  await writeBanner(path.join(OUT, 'astraX-icon-rounded-1024.png'), path.join(OUT, 'astraX-banner-1280.png'))
-  fs.copyFileSync(path.join(OUT, 'astraX-banner-1280.png'), path.join(ROOT, 'Lucifer-AstraX-banner.png'))
 
   // Windows / shared TV web-desktop icon source; delete old vector icons.
   const deskAssets = path.join(ROOT, 'lucifer-astrax', 'desktop', 'assets')

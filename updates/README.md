@@ -1,3 +1,11 @@
+<p align="center">
+  <img src="branding/astraX-promo-1.jpg" alt="Lucifer AstraX — Open Source IPTV" width="100%">
+</p>
+
+<p align="center">
+  <img src="branding/astraX-promo-2.jpg" alt="Lucifer AstraX — Built with Passion for the Community" width="100%">
+</p>
+
 # Lucifer AstraX — Open Source IPTV
 
 Premium open-source IPTV for **Windows desktop**, **Android phones**, **Android TV**,
@@ -35,7 +43,7 @@ mirrors the manifest to the repository `main` branch on every publish.
   (`updates/branding/astraX-logo-source.png`, generated PNG variants in
   `updates/branding/`).
 - Build: `node updates/branding/build-brand-assets.cjs` regenerates every icon
-  and brand mark (Windows/TV/phone/webOS/Tizen launchers, splash, banners,
+  and brand mark (Windows/TV/phone/webOS/Tizen launchers, splash,
   Android adaptive foreground and the shared overlay header/splash mark).
 - Package IDs and signing keys are intentionally unchanged
   (`com.luciferopensource.iptv`, `com.vistaar.tv`,
