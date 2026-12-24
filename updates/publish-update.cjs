@@ -65,9 +65,9 @@ function add(id, src, assetName, meta, extra) {
 
 // Android phone APK
 try {
-  const gv = parseGradle(path.join(ROOT, 'LUCIFER-OPEN-SOURCE-IPTV/android/app/build.gradle'));
+  const gv = parseGradle(path.join(ROOT, 'lucifer-astrax-phone/android/app/build.gradle'));
   add('android',
-    path.join(ROOT, 'LUCIFER-OPEN-SOURCE-IPTV/android/app/build/outputs/apk/release/app-release.apk'),
+    path.join(ROOT, 'lucifer-astrax-phone/android/app/build/outputs/apk/release/app-release.apk'),
     'Lucifer-AstraX-Phone.apk',
     { versionName: gv.versionName, versionCode: gv.versionCode },
     { notes: NOTES.android || '' });

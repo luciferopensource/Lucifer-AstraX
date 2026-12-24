@@ -222,7 +222,7 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 ## Source layout
 
-- `LUCIFER-OPEN-SOURCE-IPTV/android/` — Android phone app (Java, Media3,
+- `lucifer-astrax-phone/android/` — Android phone app (Java, Media3,
   catalog, EPG, reminders, phone remote, updater).
 - `lucifer-astrax/app/` — Android TV native app (Kotlin, WebView UI, Media3
   native player, EPG pill + reminder bridge, native LAN remote server, updater).
@@ -253,7 +253,7 @@ npm run dist:win
 # -> dist\Lucifer-AstraX-Desktop-x64.exe
 
 # Android phone release APK (needs JDK 17 + Android SDK + keystore props)
-cd LUCIFER-OPEN-SOURCE-IPTV\android
+cd lucifer-astrax-phone\android
 gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 

@@ -118,7 +118,7 @@ No repository evidence indicates an active unreleased feature branch.
 
 | Release | Date | Platform versions | Headline capability |
 |---|---|---|---|
-| `0.5.0` | 2026-12-23 | phone 1.4.2; Android TV / webOS / Tizen 0.5.0 | LUCIFER Open Source IPTV redesign, native Android TV player, Chrome 52 downlevelled WebView |
+| `0.5.0` | 2026-12-23 | phone 1.4.2; Android TV / webOS / Tizen 0.5.0 | LUCIFER redesign (pre-AstraX), native Android TV player, Chrome 52 downlevelled WebView |
 | `0.6.0` | 2026-12-23 | phone 1.5.0; Windows 0.8.9; TV 0.6.0 | Phone Remote & Sync, pairing QR/code, backup export |
 | `0.7.0` | 2026-12-23 | phone 1.6.0; Windows 0.9.0; TV 0.7.0 | EPG Mini Guide, reminders, catch-up |
 | `1.0.0` | 2026-12-23 | phone 1.7.0; Windows 1.0.0; TV 0.8.0 | Lucifer AstraX rebrand, new emblem, repository/update-feed migration |

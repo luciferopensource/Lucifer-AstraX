@@ -207,7 +207,7 @@ node updates/branding/build-brand-assets.cjs
 
 | Path | Contents |
 |---|---|
-| `LUCIFER-OPEN-SOURCE-IPTV/android/` | Android phone app (Java, Media3, catalog, EPG, reminders, phone remote, updater) |
+| `lucifer-astrax-phone/android/` | Android phone app (Java, Media3, catalog, EPG, reminders, phone remote, updater) |
 | `lucifer-astrax/app/` | Android TV native app (Kotlin, WebView UI, Media3 player, EPG pill + reminder bridge, LAN remote server, updater) |
 | `lucifer-astrax/desktop/` | Windows Electron wrapper, shared TV frontend staging (`tv-base`, `overlay`, `scripts`) |
 | `updates/` | Build/publish scripts, TV helper service, Android TV bridge, phone overlays, manifests, reports, branding |
@@ -227,7 +227,7 @@ cd lucifer-astrax\desktop
 npm run dist:win
 
 # Android phone release (JDK 17 + Android SDK + keystore properties)
-cd LUCIFER-OPEN-SOURCE-IPTV\android
+cd lucifer-astrax-phone\android
 gradle :app:assembleRelease
 
 # Android TV (same debug signing key as previous builds)

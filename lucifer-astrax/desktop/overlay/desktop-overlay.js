@@ -3258,13 +3258,13 @@
     updateMask.setAttribute('role', 'dialog')
     updateMask.setAttribute('aria-modal', 'true')
     const card = document.createElement('div'); card.className = 'vs-update-card'
-    const kicker = document.createElement('div'); kicker.className = 'vs-update-kicker'; kicker.textContent = 'LUCIFER OPEN SOURCE IPTV'
+    const kicker = document.createElement('div'); kicker.className = 'vs-update-kicker'; kicker.textContent = 'LUCIFER ASTRAX'
     const title = document.createElement('h2'); title.textContent = 'Update available'
     const meta = document.createElement('div'); meta.className = 'vs-update-meta'
     const size = Number(info.size) > 0 ? (Number(info.size) >= 1048576 ? (Number(info.size) / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(Number(info.size) / 1024)) + ' KB') + '  ·  ' : ''
     meta.textContent = 'Version ' + (info.version || '') + '  ·  ' + size + 'you have ' + (info.current || desktopVersion || '')
     const notes = document.createElement('div'); notes.className = 'vs-update-notes'
-    notes.textContent = String(info.notes || 'A newer version of LUCIFER OPEN SOURCE IPTV is ready.').replace(/\s+\n/g, '\n').trim().slice(0, 900)
+    notes.textContent = String(info.notes || 'A newer version of Lucifer AstraX is ready.').replace(/\s+\n/g, '\n').trim().slice(0, 900)
     const status = document.createElement('div'); status.className = 'vs-update-status'
     const track = document.createElement('div'); track.className = 'vs-update-track'
     const bar = document.createElement('div'); bar.className = 'vs-update-bar'

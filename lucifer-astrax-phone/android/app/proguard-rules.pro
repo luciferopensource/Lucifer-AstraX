@@ -1,4 +1,4 @@
-# LUCIFER OPEN SOURCE IPTV - release keep rules.
+# Lucifer AstraX - release keep rules.
 -keep class androidx.media3.** { *; }
 -keep class com.squareup.okhttp3.** { *; }
 -keep class com.bumptech.glide.** { *; }

@@ -106,7 +106,7 @@ async function writeAll() {
   fs.writeFileSync(path.join(deskAssets, 'icon-astraX.svg'), iconSvgText)
 
   // Android phone icons
-  const phoneRes = path.join(ROOT, 'LUCIFER-OPEN-SOURCE-IPTV', 'android', 'app', 'src', 'main', 'res')
+  const phoneRes = path.join(ROOT, 'lucifer-astrax-phone', 'android', 'app', 'src', 'main', 'res')
   const roundedSrc = await sharp(Buffer.from(iconSvgText)).resize(512, 512).png().toBuffer()
   const dens = { mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192 }
   for (const [dpi, size] of Object.entries(dens)) {
