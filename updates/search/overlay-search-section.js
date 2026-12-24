@@ -126,9 +126,32 @@ function scSourcesOf(ch) {
 }
 let scMetaCacheAt = 0
 let scMetaCache = null
+let scMetaCacheSig = ''
+function scMetaSignature() {
+  const v = window.__v
+  if (!v) return ''
+  let sig = ''
+  try { const c = v.Catalog; sig += (c.all ? c.all.length : 0) + ':' + (c.playable ? c.playable.size : 0) + ':' + (c.scanned || 0) } catch (e) { /* ignore */ }
+  try {
+    const f = v.Free
+    const ch = f.channels || []
+    const first = ch[0], last = ch[ch.length - 1]
+    sig += '|' + ch.length + '|' + String(f.srcSel || '') + '|' + Object.keys(f.sources || {}).join(',') +
+      '|' + (first ? String(first.id) + String(first.url || '') : '') +
+      '|' + (last ? String(last.id) + String(last.url || '') : '')
+  } catch (e) { /* ignore */ }
+  try {
+    const keys = ['favs', 'langs', 'genres', 'msSource', 'vistaar.desktop.sources.v1', 'vistaar.desktop.library.v1', 'vistaar.desktop.profiles.v1']
+    for (const k of keys) { const x = localStorage.getItem(k); sig += '|' + (x ? x.length + ':' + x.slice(0, 180) + ':' + x.slice(-90) : '') }
+  } catch (e) { /* ignore */ }
+  return sig
+}
 function scBuildMetas() {
   const v = window.__v
-  if (!v) return []
+  if (!v) return { metas: [], byId: {}, list: [] }
+  const nowMs = Date.now()
+  const sig = scMetaSignature()
+  if (scMetaCache && sig === scMetaCacheSig && nowMs - scMetaCacheAt < 6000) return scMetaCache
   const byId = {}
   const list = []
   const catHint = {}
@@ -192,8 +215,13 @@ function scBuildMetas() {
       hay: (name + ' ' + cat + ' ' + lang + ' ' + country + ' ' + sources.map((x) => srcNames[x] || x).join(' ') + ' ' + (vod ? 'vod movie video' : 'live tv channel')).toLowerCase(),
     }
   })
-  return { metas, byId, list }
+  const result = { metas, byId, list }
+  scMetaCache = result
+  scMetaCacheSig = sig
+  scMetaCacheAt = nowMs
+  return result
 }
+window.__luciferInvalidateMetas = function () { scMetaCache = null; scMetaCacheSig = ''; scMetaCacheAt = 0 }
 function scAllChannelObjects() {
   const d = scBuildMetas()
   return d.metas.map((m) => m.ch)

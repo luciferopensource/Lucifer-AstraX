@@ -1,6 +1,6 @@
 {
   "name": "lucifer-astrax-desktop",
-  "version": "2.1.6",
+  "version": "2.1.7",
   "private": true,
   "description": "Lucifer AstraX - premium open-source IPTV for Windows with Liquid Glass",
   "main": "main.cjs",

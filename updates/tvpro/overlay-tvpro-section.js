@@ -51,10 +51,18 @@ function tpAddRecent(id) {
   tpRecents = next
   tpSaveRecents()
 }
+var tpMetaMapArr = null
+var tpMetaMapOut = null
 function tpMetaMap() {
-  var out = {}
-  try { scBuildMetas().metas.forEach(function (m) { out[m.id] = m }) } catch (e) { /* ignore */ }
-  return out
+  try {
+    var d = scBuildMetas()
+    var arr = d.metas
+    if (arr === tpMetaMapArr && tpMetaMapOut) return tpMetaMapOut
+    var out = {}
+    for (var i = 0; i < arr.length; i++) out[arr[i].id] = arr[i]
+    tpMetaMapArr = arr; tpMetaMapOut = out
+    return out
+  } catch (e) { return {} }
 }
 function tpCurrentMeta() {
   try {
@@ -505,6 +513,10 @@ function tpEnsureRecentsStrip() {
   var hscroll = $('.hscroll')
   if (!hscroll) return
   if (document.querySelector('.dlg-bg')) return
+  if (!tpRecents.length && !(tpMini && tpMini.id)) {
+    if (tpRecentsWrap && tpRecentsWrap.parentNode) tpRecentsWrap.parentNode.removeChild(tpRecentsWrap)
+    tpRecentsWrap = null; return
+  }
   var list = tpRecentsMetas()
   var mini = tpMini ? tpMini.id : ''
   if (!list.length) {

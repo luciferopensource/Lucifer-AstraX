@@ -16,11 +16,11 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.6 (code 23) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.6 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.6 (code 20) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS TV | 0.13.6 | `Lucifer-AstraX-webOS-0.13.6.ipk` |
-| Samsung Tizen TV (unsigned WGT) | 0.13.6 | `Lucifer-AstraX-Tizen-0.13.6.wgt` |
+| Android phone | 2.1.7 (code 24) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.7 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.7 (code 21) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.13.7 | `Lucifer-AstraX-webOS-0.13.7.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.13.7 | `Lucifer-AstraX-Tizen-0.13.7.wgt` |
 
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
@@ -34,7 +34,15 @@ All builds are published with SHA-256 hashes in
 > certificate profile before installing. Tizen web widgets cannot host the
 > inbound LAN phone-remote server (the app explains this).
 
-## Latest update — 2.1.6 / TV 0.13.6 / phone 2.1.6
+## Latest update — 2.1.7 / TV 0.13.7 / phone 2.1.7
+
+- **StreamBox sources restored:** a one-time migration rebuilds missing built-in default sources when a profile was stuck with only Main StreamBox, without duplicating existing links.
+- **Adding a link now adds a source:** pasting a StreamBox link/token in **Free TV & StreamBox** creates a new StreamBox source (e.g. StreamBox 2), visible immediately in **StreamBox sources** and saved across restarts.
+- **Settings refresh fixed:** **Refresh StreamBox feed** keeps the Settings scroll position and focused row instead of jumping upward.
+- **Performance & Home scroll:** channel metadata is cached until sources/filters/favourites change, removing repeated catalog rebuilds from UI timers; Home responds faster and scroll works as soon as channels load.
+- **Includes 2.1.6** changeable Windows download folder, Home freeze/loading fixes and EPIPE guard; **2.1.5** uploaded/seekable StreamBox downloads; **2.1.4** logo/viewport, **2.1.3** theme, **2.1.2** EPG and **2.1.1** fixes. Package IDs and signing keys unchanged; Samsung Tizen WGT remains unsigned.
+
+## Previous update — 2.1.6 / TV 0.13.6 / phone 2.1.6
 
 - **Change download folder (Windows):** **TV & Desktop Controls → Download folder** opens the native folder picker; downloads and Open downloads folder use the chosen folder immediately. **Reset download folder** returns to `Downloads\Lucifer AstraX`. The choice persists across restarts.
 - **Home freeze fix:** closing a recently watched/recent channel no longer narrows focus to the Continue watching row; keyboard, mouse and D-pad navigation keep working across Home when Continue watching / Recently watched rows are present.
@@ -246,19 +254,20 @@ cd lucifer-astrax-phone\android
 gradle :app:assembleRelease
 
 # Android TV (same debug signing key as previous builds)
-node updates\build-androidtv.cjs 0.13.6 --build
+node updates\build-androidtv.cjs 0.13.7 --build
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.6
+node updates\build-tv-ipk.cjs 0.13.7
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.6
+node updates\build-tv-wgt.cjs 0.13.7
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
 node updates\publish-update.cjs --github
 ```
 
 See [`updates/README.md`](updates/README.md),
+[`updates/ASTRAX-2.1.7-REPORT.md`](updates/ASTRAX-2.1.7-REPORT.md),
 [`updates/ASTRAX-2.1.6-REPORT.md`](updates/ASTRAX-2.1.6-REPORT.md),
 [`updates/ASTRAX-2.1.5-REPORT.md`](updates/ASTRAX-2.1.5-REPORT.md),
 [`updates/ASTRAX-2.1.4-REPORT.md`](updates/ASTRAX-2.1.4-REPORT.md),
