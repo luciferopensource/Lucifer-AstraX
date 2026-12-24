@@ -1127,4 +1127,54 @@ public final class Dialogs {
         });
         dlg.show();
     }
+
+    /** Asks for the 4-digit parent PIN (Kids Mode exit, restricted channels, locked settings). */
+    public static void requireParentPin(final Context ctx, final Prefs prefs, final String title,
+                                        final String message, final Runnable onOk) {
+        if (!prefs.hasParentPin()) { onOk.run(); return; }
+        Ui.Palette p = Ui.palette(ctx);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(ctx, 22), Ui.dp(ctx, 8), Ui.dp(ctx, 22), Ui.dp(ctx, 4));
+        TextView msg = Ui.text(ctx, message == null || message.isEmpty() ? "Enter parent PIN" : message, 13, p.text2);
+        msg.setPadding(0, 0, 0, Ui.dp(ctx, 10));
+        box.addView(msg);
+        final EditText input = new EditText(ctx);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(4) });
+        input.setHint("4-digit PIN");
+        input.setHintTextColor(p.muted);
+        input.setTextColor(p.text);
+        input.setGravity(Gravity.CENTER);
+        input.setTextSize(24);
+        box.addView(input, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 54)));
+        final TextView err = Ui.text(ctx, "", 12, 0xFFFF6B81);
+        err.setPadding(0, Ui.dp(ctx, 6), 0, 0);
+        box.addView(err);
+        AlertDialog dlg = new MaterialAlertDialogBuilder(ctx)
+                .setTitle(title == null || title.isEmpty() ? "Parent PIN required" : title)
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("OK", null)
+                .create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String pin = input.getText().toString().trim();
+                if (!prefs.verifyParentPin(pin)) {
+                    err.setText(com.luciferopensource.iptv.data.I18n.t(ctx, "Incorrect PIN"));
+                    input.setText("");
+                    input.requestFocus();
+                    return;
+                }
+                dlg.dismiss();
+                if (onOk != null) onOk.run();
+            });
+        });
+        dlg.show();
+    }
+
 }

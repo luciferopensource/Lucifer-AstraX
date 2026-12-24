@@ -12,6 +12,9 @@ const EPG_SECTION = path.join(ROOT, 'updates', 'epg', 'overlay-epg-section.js')
 const HEALTH_SECTION = path.join(ROOT, 'updates', 'failover', 'overlay-failover-section.js')
 const PLAYBACK_SECTION = path.join(ROOT, 'updates', 'playback', 'overlay-playback-section.js')
 const SEARCH_SECTION = path.join(ROOT, 'updates', 'search', 'overlay-search-section.js')
+const FAMILY_SECTION = path.join(ROOT, 'updates', 'family', 'overlay-family-section.js')
+const I18N_TABLE = path.join(ROOT, 'updates', 'family', 'i18n-table.js')
+const TVPRO_SECTION = path.join(ROOT, 'updates', 'tvpro', 'overlay-tvpro-section.js')
 const QR = path.join(ROOT, 'updates', 'remote', 'qrcode-generator.min.js')
 
 function replaceBlock(text, begin, end, body, label) {
@@ -35,6 +38,13 @@ overlay = replaceBlock(overlay, '/* LUCIFER_EPG_BEGIN */', '/* LUCIFER_EPG_END *
 if (health) overlay = replaceBlock(overlay, '/* LUCIFER_HEALTH_BEGIN */', '/* LUCIFER_HEALTH_END */', health, 'health')
 if (playback) overlay = replaceBlock(overlay, '/* LUCIFER_PLAYBACK_BEGIN */', '/* LUCIFER_PLAYBACK_END */', playback, 'playback')
 if (search) overlay = replaceBlock(overlay, '/* LUCIFER_SEARCH_BEGIN */', '/* LUCIFER_SEARCH_END */', search, 'search')
+const family = fs.existsSync(FAMILY_SECTION) ? fs.readFileSync(FAMILY_SECTION, 'utf8') : ''
+if (family) {
+  const table = fs.readFileSync(I18N_TABLE, 'utf8')
+  overlay = replaceBlock(overlay, '/* LUCIFER_FAMILY_BEGIN */', '/* LUCIFER_FAMILY_END */', table + '\n' + family, 'family')
+}
+const tvpro = fs.existsSync(TVPRO_SECTION) ? fs.readFileSync(TVPRO_SECTION, 'utf8') : ''
+if (tvpro) overlay = replaceBlock(overlay, '/* LUCIFER_TVPRO_BEGIN */', '/* LUCIFER_TVPRO_END */', tvpro, 'tvpro')
 fs.writeFileSync(OVERLAY, overlay)
 try {
   const esbuild = require(path.join(ROOT, 'vistaar-desktop', 'web', 'node_modules', 'esbuild'))

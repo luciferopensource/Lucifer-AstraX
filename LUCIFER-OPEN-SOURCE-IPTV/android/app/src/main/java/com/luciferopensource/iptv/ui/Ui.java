@@ -36,6 +36,7 @@ import com.luciferopensource.iptv.LuciferApp;
 import com.luciferopensource.iptv.R;
 import com.luciferopensource.iptv.SettingsActivity;
 import com.luciferopensource.iptv.data.Channel;
+import com.luciferopensource.iptv.data.I18n;
 import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.data.SourceConfig;
 import com.luciferopensource.iptv.data.Sources;
@@ -113,6 +114,7 @@ public final class Ui {
         float scale = prefs.fontSize() / 100f;
         Typeface tf = typeface(c);
         walk(root, tf, scale);
+        try { I18n.localize(root); } catch (Exception ignored) { }
     }
 
     private static void walk(View v, Typeface tf, float scale) {
@@ -137,7 +139,7 @@ public final class Ui {
 
     public static TextView text(Context c, String value, float sp, int color) {
         TextView t = new TextView(c);
-        t.setText(value);
+        t.setText(value == null ? null : I18n.t(c, value));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
         t.setIncludeFontPadding(false);

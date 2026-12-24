@@ -171,16 +171,25 @@ function scBuildMetas() {
     if (!cat) cat = 'General'
     const sources = scSourcesOf(ch)
     const isFav = !!(v.Catalog && v.Catalog.isFav && v.Catalog.isFav(id))
+    const country = scCountryOf(ch, lang)
+    const quality = scQualityOf(ch)
+    const vod = scIsVod(ch)
+    let blocked = false
+    try {
+      if (window.__luciferFamily && typeof window.__luciferFamily.isBlockedParts === 'function') {
+        blocked = window.__luciferFamily.isBlockedParts({ name: name, category: cat, language: lang, sources: sources })
+      }
+    } catch { /* ignore */ }
     return {
       ch, id, name, language: lang, category: cat,
-      country: scCountryOf(ch, lang),
-      quality: scQualityOf(ch),
-      vod: scIsVod(ch),
-      sources,
+      country: country,
+      quality: quality,
+      vod: vod,
+      sources, blocked: blocked,
       sourceNames: sources.map((x) => srcNames[x] || x),
       fav: isFav,
-      hidden: slHidden(id),
-      hay: (name + ' ' + cat + ' ' + lang + ' ' + scCountryOf(ch, lang) + ' ' + sources.map((x) => srcNames[x] || x).join(' ') + ' ' + (scIsVod(ch) ? 'vod movie video' : 'live tv channel')).toLowerCase(),
+      hidden: slHidden(id) || blocked,
+      hay: (name + ' ' + cat + ' ' + lang + ' ' + country + ' ' + sources.map((x) => srcNames[x] || x).join(' ') + ' ' + (vod ? 'vod movie video' : 'live tv channel')).toLowerCase(),
     }
   })
   return { metas, byId, list }
@@ -620,21 +629,28 @@ function scRenderResults(light) {
 }
 function scPlayChannel(id) {
   const meta = scCurrent.metas.find((m) => m.id === id)
-  if (!meta || !window.__v || !window.__v.App) return
-  const chs = scCurrent.metas.filter((m) => !m.hidden).map((m) => m.ch)
+  if (!meta || meta.blocked || !window.__v || !window.__v.App) return
+  const chs = scCurrent.metas.filter((m) => !m.hidden && !m.blocked).map((m) => m.ch)
   if (chs.indexOf(meta.ch) < 0) chs.unshift(meta.ch)
   window.__v.App.go('player', { id, chs, list: 'jio', from: { name: 'search', params: {} } })
 }
-function searchScreen() {
+function searchScreen(params) {
   scEnsureStyle()
+  if (params && typeof params.q === 'string') {
+    scState.q = params.q.slice(0, 80)
+    scState.tab = 'all'
+    scState.epg = []; scState.epgDone = true; scState.epgBusy = false
+  }
   scRoot = document.createElement('div')
   scRoot.className = 'screen vs-search-screen'
+  const voiceBridge = !!(window.AndroidTV && typeof window.AndroidTV.startVoiceSearch === 'function')
   scRoot.innerHTML =
     '<div class="vs-sc-head">' +
       '<div class="vs-sc-back" data-f role="button" id="vsScBack">' + svgIcon('M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z', 22) + 'Home</div>' +
       '<div class="vs-sc-title">Powerful Search</div>' +
       '<div class="vs-sc-qwrap"><input id="vsScInput" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Search channels, programmes, VOD, sports, news…">' +
         '<div class="vs-sc-clearbtn" data-f role="button" id="vsScClear">Clear</div>' +
+        (voiceBridge ? '<div class="vs-sc-kbbtn" data-f role="button" id="vsScVoice" title="Voice search">Voice</div>' : '') +
         '<div class="vs-sc-kbbtn" data-f role="button" id="vsScKb">Keyboard</div>' +
         '<div class="vs-sc-go" data-f role="button" id="vsScGo">Search</div></div>' +
     '</div>' +
@@ -653,6 +669,10 @@ function searchScreen() {
   scRoot.querySelector('#vsScBack').addEventListener('click', () => { try { window.__v.App.go('home') } catch { /* ignore */ } })
   scRoot.querySelector('#vsScClear').addEventListener('click', () => { scState.q = ''; if (scInput) { scInput.value = ''; try { scInput.focus() } catch { /* ignore */ } } scSetQuery('', true) })
   scRoot.querySelector('#vsScGo').addEventListener('click', () => { clearTimeout(scDebounce); scRunSearch(true) })
+  const voiceBtn = scRoot.querySelector('#vsScVoice')
+  if (voiceBtn) voiceBtn.addEventListener('click', () => {
+    try { window.AndroidTV.startVoiceSearch() } catch { /* ignore */ }
+  })
   scRoot.querySelector('#vsScKb').addEventListener('click', () => {
     scOskOpen = !scOskOpen
     const osk = scRoot.querySelector('#vsScOsk')
@@ -717,6 +737,7 @@ function slMetaById(id) { const d = scBuildMetas(); return d.metas.find((m) => m
 function slCloseModal(restore) {
   const m = slModal
   if (!m) return
+  try { if (typeof m.__cleanup === 'function') m.__cleanup() } catch { /* ignore */ }
   slModal = null
   try { if (m.bg && m.bg.parentNode) m.bg.parentNode.removeChild(m.bg) } catch { /* ignore */ }
   try { if (document.removeEventListener) document.removeEventListener('keydown', slModalKey, true) } catch { /* ignore */ }
@@ -1079,12 +1100,26 @@ function slApplyDomHiddenOrder(force) {
   if (!isHome()) return
   try { window.__luciferSourceApi && window.__luciferSourceApi.scope && window.__luciferSourceApi.scope(document) } catch { /* ignore */ }
   const rank = slRank()
+  const blocked = {}
+  try {
+    if (window.__luciferFamily && typeof window.__luciferFamily.isBlockedParts === 'function') {
+      scBuildMetas().metas.forEach((m) => { if (m.blocked) blocked[m.id] = 1 })
+    }
+  } catch { /* ignore */ }
+  const gone = (id) => slHidden(id) || !!blocked[id]
   $$('.hscroll .sec').forEach((sec) => {
     if (sec.hasAttribute('data-vs-resume-row')) return
     const strip = sec.querySelector('.strip')
     if (!strip) return
     const cards = Array.from(strip.children).filter((c) => c.classList && c.classList.contains('card') && c.getAttribute('data-id'))
-    cards.forEach((c) => { const id = c.getAttribute('data-id'); c.style.display = slHidden(id) ? 'none' : '' })
+    cards.forEach((c) => { const id = c.getAttribute('data-id'); c.style.display = gone(id) ? 'none' : '' })
+    const visible = cards.filter((c) => c.style.display !== 'none').length
+    const hideSection = !!(cards.length && !visible)
+    sec.style.display = hideSection ? 'none' : ''
+    const wrap = sec.parentNode
+    if (wrap && wrap.nodeType === 1 && !wrap.classList.contains('hscroll') && !wrap.classList.contains('hcol') && wrap.querySelectorAll('.sec').length === 1) {
+      wrap.style.display = hideSection ? 'none' : ''
+    }
     if (!Object.keys(rank).length && slData.hidden.length === 0) return
     const sorted = cards.slice().sort((a, b) => {
       const ia = a.getAttribute('data-id'), ib = b.getAttribute('data-id')
@@ -1099,7 +1134,7 @@ function slApplyDomHiddenOrder(force) {
       if (changed) sorted.forEach((c) => strip.appendChild(c))
     }
   })
-  $$('.grid .card[data-id], .gridin .card[data-id]').forEach((c) => { const id = c.getAttribute('data-id'); if (id) c.style.display = slHidden(id) ? 'none' : '' })
+  $$('.grid .card[data-id], .gridin .card[data-id]').forEach((c) => { const id = c.getAttribute('data-id'); if (id) c.style.display = gone(id) ? 'none' : '' })
 }
 
 /* ---------- register replacement screens + periodic DOM apply ---------- */
@@ -1107,7 +1142,7 @@ try {
   whenApp(() => {
     const app = window.__v && window.__v.App
     if (!app || app.__vsSearchRegistered) return
-    app.register('search', () => searchScreen())
+    app.register('search', (p) => searchScreen(p))
     app.register('favs', () => libraryScreen())
     app.__vsSearchRegistered = true
   })
@@ -1116,6 +1151,8 @@ setInterval(() => { try { slApplyDomHiddenOrder(false) } catch { /* ignore */ } 
 
 window.__luciferLibrary = {
   store: () => JSON.parse(JSON.stringify(slData)),
+  reload: () => { slData = slRead(); slDomSig = ''; return slData },
+  replace: (data) => { try { localStorage.setItem(SL_KEY, JSON.stringify(data || {})) } catch { /* ignore */ } slData = slRead(); slDomSig = ''; return slData },
   folders: () => slData.folders,
   groups: () => slData.groups,
   hidden: () => slData.hidden,

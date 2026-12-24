@@ -50,4 +50,25 @@ contextBridge.exposeInMainWorld('vistaarDesktop', {
   remoteForgetAll: () => ipcRenderer.invoke('lucifer:remote-forget-all'),
   remoteSaveFile: (payload) => ipcRenderer.invoke('lucifer:remote-save-file', payload || {}),
   remoteOpenFile: () => ipcRenderer.invoke('lucifer:remote-open-file'),
+  // Desktop TV-pro features: multi-window, always-on-top mini player, tray recording.
+  newWindow: () => ipcRenderer.invoke('vistaar:new-window'),
+  miniPlayerEnter: () => ipcRenderer.invoke('vistaar:mini-enter'),
+  miniPlayerExit: () => ipcRenderer.invoke('vistaar:mini-exit'),
+  miniPlayerState: () => ipcRenderer.invoke('vistaar:mini-state'),
+  onMiniPlayerChange: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, value) => callback(value || {})
+    ipcRenderer.on('vistaar:mini-player-changed', handler)
+    return () => ipcRenderer.removeListener('vistaar:mini-player-changed', handler)
+  },
+  recordStart: (payload) => ipcRenderer.invoke('vistaar:record-start', payload || {}),
+  recordChunk: (bytes) => ipcRenderer.send('vistaar:record-chunk', bytes),
+  recordStop: () => ipcRenderer.invoke('vistaar:record-stop'),
+  openVideosFolder: () => ipcRenderer.invoke('vistaar:open-videos'),
+  onRecordCommand: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, cmd) => callback(String(cmd || ''))
+    ipcRenderer.on('vistaar:record-command', handler)
+    return () => ipcRenderer.removeListener('vistaar:record-command', handler)
+  },
 })

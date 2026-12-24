@@ -51,6 +51,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
     private int renderedVod = -1;
     private String renderedHidden = "";
     private int renderedOrder = -1;
+    private String renderedProfile = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -199,6 +200,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         renderedVod = prefs.vodVersion();
         renderedHidden = prefs.hiddenIds().toString();
         renderedOrder = prefs.channelOrder().hashCode();
+        renderedProfile = prefs.activeProfileId() + "|" + prefs.parentalVersion();
         Ui.applyTypography(content);
         if (restoreScroll >= 0) {
             final int y = restoreScroll;
@@ -422,7 +424,8 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
                     || prefs.sourcesVersion() != renderedSourcesVersion
                     || prefs.vodVersion() != renderedVod
                     || !prefs.hiddenIds().toString().equals(renderedHidden)
-                    || prefs.channelOrder().hashCode() != renderedOrder) {
+                    || prefs.channelOrder().hashCode() != renderedOrder
+                    || !(prefs.activeProfileId() + "|" + prefs.parentalVersion()).equals(renderedProfile)) {
                 render();
             }
         }

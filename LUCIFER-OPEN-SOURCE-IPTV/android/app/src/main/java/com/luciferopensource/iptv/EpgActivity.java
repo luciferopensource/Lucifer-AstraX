@@ -23,6 +23,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.luciferopensource.iptv.data.Channel;
 import com.luciferopensource.iptv.data.EpgRepository;
 import com.luciferopensource.iptv.data.RemindersStore;
+import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.EpgGridView;
 import com.luciferopensource.iptv.ui.ReminderNotifier;
 import com.luciferopensource.iptv.ui.ReminderUi;
@@ -391,16 +392,20 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
     }
 
     private void launchCatchup(final Channel channel, final EpgRepository.Program program, String url) {
-        try {
-            Intent i = new Intent(this, PlayerActivity.class);
-            i.putExtra(PlayerActivity.EXTRA_ID, channel.id);
-            i.putExtra(PlayerActivity.EXTRA_CATCHUP_URL, url);
-            i.putExtra(PlayerActivity.EXTRA_CATCHUP_TITLE,
-                    channel.name + " · " + (program.title.isEmpty() ? "Catch-up" : program.title));
-            startActivity(i);
-        } catch (Exception e) {
-            Ui.toast(this, "Could not start catch-up playback");
-        }
+        Runnable go = () -> {
+            try {
+                Intent i = new Intent(this, PlayerActivity.class);
+                i.putExtra(PlayerActivity.EXTRA_ID, channel.id);
+                i.putExtra(PlayerActivity.EXTRA_CATCHUP_URL, url);
+                i.putExtra(PlayerActivity.EXTRA_CATCHUP_TITLE,
+                        channel.name + " · " + (program.title.isEmpty() ? "Catch-up" : program.title));
+                startActivity(i);
+            } catch (Exception e) {
+                Ui.toast(this, "Could not start catch-up playback");
+            }
+        };
+        if (prefs.isChannelBlocked(channel)) Dialogs.requireParentPin(this, prefs, "Blocked by Parental Lock", "Enter parent PIN to watch this channel", go);
+        else go.run();
     }
 
     // ------------------------------------------------------------------

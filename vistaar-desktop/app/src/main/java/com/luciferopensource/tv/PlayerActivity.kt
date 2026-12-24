@@ -40,11 +40,14 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import okhttp3.OkHttpClient
@@ -167,6 +170,26 @@ class PlayerActivity : Activity() {
     private var mirrorIndex = 0
     private var readyReported = false
 
+    // TV quick-zap playlist + Android TV decoder/tunneled settings (from WebView overlay).
+    private data class ZapItem(
+        val id: String, val name: String, val url: String, val dash: Boolean,
+        val headers: Map<String, String>, val ua: String, val ref: String,
+        val clearKeys: Map<String, String>, val licenseUrl: String,
+        val sourceId: String, val sourceName: String, val tvgId: String = ""
+    )
+    private var deviceDecoder = "auto"
+    private var deviceTunneled = false
+    private var quickZapEnabled = true
+    private var zapItems: List<ZapItem> = emptyList()
+    private var zapOffset = 0
+    private var zapTotal = 0
+    private var zapIndex = -1
+    private var lastZapIndex = -1
+    private var zapOsd: TextView? = null
+    private var numberBuffer = ""
+    private val zapHide = Runnable { zapOsd?.visibility = View.GONE }
+    private val numberTimeout = Runnable { commitNumberBuffer() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -228,8 +251,25 @@ class PlayerActivity : Activity() {
         }
         root.addView(epgView)
 
+        zapOsd = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F212161E"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#5538E8FF"))
+            }
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(28); rightMargin = dp(40)
+            }
+        }
+        root.addView(zapOsd)
+
         hintView = TextView(this).apply {
-            text = "OK: Play / Pause   \u00b7   \u25c0 \u25b6: Seek 10s   \u00b7   Menu: Playback controls   \u00b7   Back: Channels"
+            text = "OK: Play / Pause   \u00b7   \u25c0 \u25b6: Seek 10s   \u00b7   Ch+/Ch\u2212: Zap   \u00b7   Digits: Channel   \u00b7   Menu: Controls   \u00b7   Back: Exit"
             setTextColor(Color.parseColor("#E6EAF2"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             gravity = Gravity.CENTER
@@ -426,7 +466,7 @@ class PlayerActivity : Activity() {
         val mins = Math.ceil((sleepAt - System.currentTimeMillis()) / 60000.0).toInt().coerceAtLeast(1)
         return if (mins >= 60) "${mins / 60}h${if (mins % 60 != 0) " ${mins % 60}m" else ""}" else "${mins}m"
     }
-    private fun normalHint(): String = "OK: Play / Pause   \u00b7   \u25c0 \u25b6: Seek 10s   \u00b7   Menu: Playback controls   \u00b7   Back: Channels"
+    private fun normalHint(): String = "OK: Play / Pause   \u00b7   \u25c0 \u25b6: Seek 10s   \u00b7   Ch+/Ch\u2212: Zap   \u00b7   Digits: Channel   \u00b7   Menu: Controls   \u00b7   Back: Exit"
     private fun controlsHint(): String = "\u25c0 \u25b6: Choose control   \u00b7   OK: Open / Toggle   \u00b7   Back: Close controls"
 
     private fun updateHintText() {
@@ -1168,6 +1208,70 @@ class PlayerActivity : Activity() {
         mirrors = list
         mirrorIndex = 0
         applyMirror(mirrors[0])
+        parseDeviceAndZap(o)
+    }
+
+    private fun parseZapKeys(srcKeys: JSONObject?): Map<String, String> {
+        val keys = LinkedHashMap<String, String>()
+        if (srcKeys != null) {
+            val it = srcKeys.keys()
+            while (it.hasNext()) {
+                val rawKey = it.next()
+                val kid = rawKey.replace("-", "").lowercase()
+                val key = srcKeys.optString(rawKey, "").lowercase()
+                if (Regex("^[0-9a-f]{32}$").matches(kid) && Regex("^[0-9a-f]{32}$").matches(key)) keys[kid] = key
+            }
+        }
+        return keys
+    }
+
+    private fun parseDeviceAndZap(o: JSONObject) {
+        try {
+            val dev = o.optJSONObject("device")
+            if (dev != null) {
+                val d = dev.optString("decoder", "auto")
+                deviceDecoder = if (d == "hw" || d == "sw" || d == "auto") d else "auto"
+                deviceTunneled = dev.optBoolean("tunneled", false)
+                quickZapEnabled = dev.optBoolean("quickZap", true)
+            }
+            zapOffset = o.optInt("zapOffset", 0)
+            zapTotal = o.optInt("zapTotal", 0)
+            val arr = o.optJSONArray("zap")
+            val list = ArrayList<ZapItem>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val z = arr.optJSONObject(i) ?: continue
+                    val id = z.optString("i", "")
+                    val url = z.optString("u", "")
+                    if (id.isEmpty() || url.isEmpty()) continue
+                    val hdr = LinkedHashMap<String, String>()
+                    z.optJSONObject("h")?.let { h ->
+                        val it = h.keys()
+                        while (it.hasNext()) {
+                            val k = it.next()
+                            putHeader(hdr, k, h.optString(k, ""))
+                        }
+                    }
+                    putHeader(hdr, "User-Agent", z.optString("ua", ""))
+                    putHeader(hdr, "Referer", z.optString("rf", ""))
+                    if (hdr.keys.none { it.equals("User-Agent", true) }) hdr["User-Agent"] = DEFAULT_UA
+                    list.add(ZapItem(
+                        id = id, name = z.optString("n", "Channel"), url = url,
+                        dash = z.optBoolean("d", false) || url.lowercase().contains(".mpd"),
+                        headers = hdr, ua = z.optString("ua", ""), ref = z.optString("rf", ""),
+                        clearKeys = parseZapKeys(z.optJSONObject("ck")), licenseUrl = z.optString("lu", ""),
+                        sourceId = z.optString("sid", ""), sourceName = z.optString("sn", ""),
+                        tvgId = z.optString("tg", "")
+                    ))
+                }
+            }
+            if (list.isNotEmpty()) {
+                zapItems = list
+                if (zapTotal <= 0) zapTotal = zapOffset + list.size
+                zapIndex = list.indexOfFirst { it.id == channelId }
+                if (zapIndex < 0) zapIndex = list.indexOfFirst { it.id == tvgId }
+            }
+        } catch (e: Exception) { Log.w(TAG, "parseDeviceAndZap: ${e.message}") }
     }
 
     private fun parseMirror(o: JSONObject): Mirror {
@@ -1312,6 +1416,17 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun deviceCodecSelector(): MediaCodecSelector {
+        if (deviceDecoder != "hw" && deviceDecoder != "sw") return MediaCodecSelector.DEFAULT
+        return MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunneledPlayback ->
+            val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunneledPlayback)
+            val filtered = all.filter { info ->
+                if (deviceDecoder == "sw") info.softwareOnly else info.hardwareAccelerated && !info.softwareOnly
+            }
+            if (filtered.isEmpty()) all else filtered
+        }
+    }
+
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun startExo(gen: Int, keys: Map<String, String>) {
         try {
@@ -1336,7 +1451,16 @@ class PlayerActivity : Activity() {
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                 .setUsage(C.USAGE_MEDIA)
                 .build()
+            val renderers = DefaultRenderersFactory(this)
+                .setEnableDecoderFallback(true)
+                .setMediaCodecSelector(deviceCodecSelector())
+            val trackSelector = DefaultTrackSelector(this)
+            try {
+                trackSelector.setParameters(trackSelector.buildUponParameters().setTunnelingEnabled(deviceTunneled))
+            } catch (e: Exception) { Log.w(TAG, "tunneled params: ${e.message}") }
             val exo = ExoPlayer.Builder(this)
+                .setRenderersFactory(renderers)
+                .setTrackSelector(trackSelector)
                 .setMediaSourceFactory(sources)
                 .setAudioAttributes(attrs, true)
                 .setHandleAudioBecomingNoisy(true)
@@ -1486,9 +1610,141 @@ class PlayerActivity : Activity() {
         showHudTemporarily()
     }
 
+    // ---- TV quick zapping: Ch+/Ch-, direct number, last-channel recall ----
+    private fun showZapOsd(big: String, line1: String, line2: String) {
+        val v = zapOsd ?: return
+        v.text = if (line2.isNotEmpty()) "$big  ·  $line1\n$line2" else "$big  ·  $line1"
+        v.visibility = View.VISIBLE
+        handler.removeCallbacks(zapHide)
+        handler.postDelayed(zapHide, 2800)
+    }
+
+    private fun applyZapItem(target: Int) {
+        if (target < 0 || target >= zapItems.size) return
+        val prev = zapIndex
+        if (prev >= 0 && prev != target) lastZapIndex = prev
+        zapIndex = target
+        val z = zapItems[target]
+        handler.removeCallbacks(numberTimeout)
+        numberBuffer = ""
+        try { saveResume(true) } catch (e: Exception) { }
+        try { player?.release() } catch (e: Exception) { }
+        player = null
+        title = z.name
+        channelId = z.id
+        tvgId = z.tvgId.trim()
+        if (!Regex("^\\d{1,4}$").matches(tvgId) && Regex("^\\d{1,4}$").matches(channelId)) tvgId = channelId
+        streamUrl = z.url
+        isDash = z.dash
+        requestHeaders = z.headers
+        clearKeys = z.clearKeys
+        licenseUrl = z.licenseUrl
+        mirrors = listOf(Mirror(z.sourceId, z.sourceName, z.url, z.dash, z.licenseUrl, z.headers, z.clearKeys))
+        mirrorIndex = 0
+        readyReported = false
+        tracksSig = ""
+        resumePrompted = false
+        lastVodSaveAt = 0L
+        lastError = null
+        epgText = ""
+        lastEpgFetch = 0L
+        epgGeneration.incrementAndGet()
+        try {
+            if (::titleView.isInitialized) titleView.text = if (title.isNotEmpty()) "LUCIFER ASTRAX  ·  $title" else "LUCIFER ASTRAX"
+            if (::epgView.isInitialized) epgView.visibility = View.GONE
+        } catch (e: Exception) { }
+        resetReconnect()
+        clearStatus()
+        updateHintText()
+        buildPlayer()
+        try { startEpgLoad() } catch (e: Exception) { }
+        val num = zapOffset + target + 1
+        val last = if (lastZapIndex >= 0 && lastZapIndex < zapItems.size) zapItems[lastZapIndex].name else ""
+        showZapOsd(num.toString(), z.name, if (last.isNotEmpty()) "Last: $last" else "OK: Playback controls  ·  Back: Channels")
+    }
+
+    private fun zapBy(delta: Int) {
+        if (!quickZapEnabled || zapItems.isEmpty()) return
+        val target = if (zapIndex < 0) { if (delta < 0) zapItems.size - 1 else 0 } else (zapIndex + delta + zapItems.size) % zapItems.size
+        if (target == zapIndex) { val z = zapItems[target]; showZapOsd((zapOffset + target + 1).toString(), z.name, ""); return }
+        applyZapItem(target)
+    }
+
+    private fun zapRecallLast() {
+        if (!quickZapEnabled) return
+        val prev = lastZapIndex
+        if (prev < 0 || prev >= zapItems.size || prev == zapIndex) {
+            showZapOsd("↩", "No previous channel", "")
+            return
+        }
+        applyZapItem(prev)
+    }
+
+    private fun zapNumber(n: Int) {
+        if (!quickZapEnabled) return
+        if (n <= 0) return
+        val local = (n - 1) - zapOffset
+        if (local < 0 || local >= zapItems.size) {
+            showZapOsd(n.toString(), "Channel not available in quick list", "Loaded $zapOffset–${zapOffset + zapItems.size}")
+            return
+        }
+        if (local == zapIndex) { showZapOsd(n.toString(), zapItems[local].name, "Already watching"); return }
+        applyZapItem(local)
+    }
+
+    private fun pressZapDigit(d: Int) {
+        if (!quickZapEnabled || zapItems.isEmpty()) return
+        if (numberBuffer.length >= 4) numberBuffer = ""
+        numberBuffer += d.toString()
+        handler.removeCallbacks(numberTimeout)
+        val n = numberBuffer.toIntOrNull() ?: 0
+        val local = (n - 1) - zapOffset
+        val line = if (local in zapItems.indices) zapItems[local].name + "  ·  OK to tune" else "No channel at this number"
+        showZapOsd(numberBuffer, line, "")
+        handler.postDelayed(numberTimeout, 1600)
+    }
+
+    private fun commitNumberBuffer() {
+        handler.removeCallbacks(numberTimeout)
+        val raw = numberBuffer
+        numberBuffer = ""
+        if (raw.isEmpty()) return
+        zapNumber(raw.toIntOrNull() ?: 0)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         val actionDown = event.action == KeyEvent.ACTION_DOWN
+        if (quickZapEnabled) {
+            if (code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_PAGE_UP) {
+                if (actionDown) zapBy(-1)
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_CHANNEL_DOWN || code == KeyEvent.KEYCODE_PAGE_DOWN) {
+                if (actionDown) zapBy(1)
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_LAST_CHANNEL) {
+                if (actionDown) zapRecallLast()
+                return true
+            }
+            val digit = when {
+                code == KeyEvent.KEYCODE_0 -> 0
+                code in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> code - KeyEvent.KEYCODE_0
+                code in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> code - KeyEvent.KEYCODE_NUMPAD_0
+                else -> -1
+            }
+            if (digit >= 0) {
+                if (actionDown && event.repeatCount == 0) {
+                    if (digit == 0 && numberBuffer.isEmpty()) zapRecallLast() else pressZapDigit(digit)
+                }
+                return true
+            }
+            if (numberBuffer.isNotEmpty() && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                if (actionDown) commitNumberBuffer()
+                return true
+            }
+        }
         if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_INFO) {
             if (actionDown) toggleControls()
             return true
@@ -1584,6 +1840,8 @@ class PlayerActivity : Activity() {
     override fun onDestroy() {
         epgGeneration.incrementAndGet()
         generation.incrementAndGet()
+        handler.removeCallbacks(zapHide)
+        handler.removeCallbacks(numberTimeout)
         try { saveResume(true) } catch (e: Exception) { }
         unregisterNetworkMonitor()
         resetReconnect()

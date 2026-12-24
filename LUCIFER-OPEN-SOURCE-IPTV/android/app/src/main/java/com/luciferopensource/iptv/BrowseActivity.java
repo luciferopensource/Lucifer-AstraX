@@ -57,6 +57,7 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
     private int renderedSourcesVersion = -1;
     private String renderedHidden = "";
     private int renderedOrder = -1;
+    private String renderedProfile = "";
     private boolean landscape;
 
     @Override
@@ -471,6 +472,13 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         }
         if (!prefs.hiddenIds().toString().equals(renderedHidden) || prefs.channelOrder().hashCode() != renderedOrder) {
             applyFilter();
+        }
+        String nowProfile = prefs.activeProfileId() + "|" + prefs.parentalVersion();
+        if (!nowProfile.equals(renderedProfile)) {
+            renderedProfile = nowProfile;
+            buildFilters();
+            applyFilter();
+            refreshToolbarLabel();
         }
         if (previewPane != null && !current.isEmpty()) previewPane.bind(current.get(0), current);
     }

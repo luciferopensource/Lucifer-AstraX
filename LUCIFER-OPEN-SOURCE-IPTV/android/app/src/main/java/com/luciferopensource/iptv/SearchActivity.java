@@ -486,11 +486,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
                 .setNegativeButton("Close", null);
         if (!catchup.isEmpty()) {
             b.setNeutralButton("Play catch-up", (d, w) -> {
-                Intent i = new Intent(this, PlayerActivity.class);
-                i.putExtra(PlayerActivity.EXTRA_ID, hit.channel.id);
-                i.putExtra(PlayerActivity.EXTRA_CATCHUP_URL, catchup);
-                i.putExtra(PlayerActivity.EXTRA_CATCHUP_TITLE, (hit.program.title == null ? hit.channel.name : hit.program.title) + " · Catch-up");
-                startActivity(i);
+                launchCatchup(hit.channel, catchup, (hit.program.title == null ? hit.channel.name : hit.program.title) + " · Catch-up");
             });
         }
         b.show();
@@ -498,18 +494,24 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
 
     private void openPlayerFrom(Channel c, List<Channel> list) {
         if (c == null) return;
-        List<Channel> safe = list == null || list.isEmpty() ? Collections.singletonList(c) : list;
-        if (!safe.contains(c)) safe = new ArrayList<>(safe);
-        int idx = safe.indexOf(c);
-        if (idx < 0) { List<Channel> l = new ArrayList<>(); l.add(c); safe = l; idx = 0; }
-        ArrayList<String> ids = new ArrayList<>();
-        for (Channel x : safe) ids.add(x.id);
         prefs.addRecent(c.id);
-        Intent i = new Intent(this, PlayerActivity.class);
-        i.putExtra(PlayerActivity.EXTRA_ID, c.id);
-        i.putStringArrayListExtra(PlayerActivity.EXTRA_IDS, ids);
-        i.putExtra(PlayerActivity.EXTRA_INDEX, idx);
-        startActivity(i);
+        List<Channel> safe = list == null || list.isEmpty() ? Collections.singletonList(c) : new ArrayList<>(list);
+        if (!safe.contains(c)) safe.add(0, c);
+        openPlayer(c, safe);
+    }
+
+    private void launchCatchup(final Channel channel, final String catchup, final String title) {
+        Runnable go = () -> {
+            try {
+                Intent i = new Intent(this, PlayerActivity.class);
+                i.putExtra(PlayerActivity.EXTRA_ID, channel.id);
+                i.putExtra(PlayerActivity.EXTRA_CATCHUP_URL, catchup);
+                i.putExtra(PlayerActivity.EXTRA_CATCHUP_TITLE, title);
+                startActivity(i);
+            } catch (Exception e) { Ui.toast(this, "Could not start catch-up playback"); }
+        };
+        if (prefs.isChannelBlocked(channel)) Dialogs.requireParentPin(this, prefs, "Blocked by Parental Lock", "Enter parent PIN to watch this channel", go);
+        else go.run();
     }
 
     @Override

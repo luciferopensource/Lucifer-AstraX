@@ -9,12 +9,17 @@ import androidx.security.crypto.MasterKeys;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** All user state. Only non-sensitive UI state is kept in this class. */
 public final class Prefs {
@@ -41,6 +46,7 @@ public final class Prefs {
         // the catalogue. Existing installs without a saved list get the new
         // built-in defaults; user data (favourites/languages/settings) is kept.
         Sources.setAll(sources());
+        ensureProfiles();
     }
 
     public String installId() {
@@ -885,5 +891,353 @@ public final class Prefs {
     public void setPendingUpdateApk(String path) {
         if (path == null || path.isEmpty()) plain.edit().remove("pendingUpdateApk").apply();
         else plain.edit().putString("pendingUpdateApk", path).apply();
+    }
+
+    // ================= Multi-profile, Kids Mode & Parental Lock =================
+
+    private static final String PROFILES_KEY = "profiles.v1";
+    private static final String ACTIVE_PROFILE_KEY = "activeProfile";
+    private static final String[] PROFILE_STATE_KEYS = {
+            "favourites", FOLDERS_KEY, GROUPS_KEY, HIDDEN_KEY, ORDER_KEY, "recents", VOD_KEY,
+            "languages", "activeSources", "activeSource", "browseCategory", "startup"
+    };
+    private static final String[] UI_LANGS = {"en", "hi", "mr", "ta", "te", "bn"};
+    private static final Pattern ADULT_RE = Pattern.compile(
+            "(^|[^a-z])(adult|xxx|18\\+|18plus|porn|erotic|playboy|brazzers|hentai|nude|sex|sensual|bold|hot)([^a-z]|$)",
+            Pattern.CASE_INSENSITIVE);
+
+    /** Creates the default Personal profile on first run without touching existing state. */
+    private void ensureProfiles() {
+        try {
+            JSONArray list = new JSONArray(plain.getString(PROFILES_KEY, "[]"));
+            if (list.length() == 0) {
+                JSONObject p = new JSONObject();
+                p.put("id", "p_default");
+                p.put("name", "Personal");
+                p.put("kind", "personal");
+                p.put("avatar", "\uD83D\uDE42");
+                list.put(p);
+                plain.edit().putString(PROFILES_KEY, list.toString())
+                        .putString(ACTIVE_PROFILE_KEY, "p_default").apply();
+                return;
+            }
+            String active = plain.getString(ACTIVE_PROFILE_KEY, "");
+            boolean found = false;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject p = list.optJSONObject(i);
+                if (p != null && p.optString("id", "").equals(active)) { found = true; break; }
+            }
+            if (!found) {
+                JSONObject first = list.optJSONObject(0);
+                if (first != null) plain.edit().putString(ACTIVE_PROFILE_KEY, first.optString("id", "p_default")).apply();
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** Profile metadata (id, name, kind, avatar) without per-profile state. */
+    public JSONArray profiles() {
+        try {
+            JSONArray list = new JSONArray(plain.getString(PROFILES_KEY, "[]"));
+            if (list.length() > 0) return list;
+        } catch (Exception ignored) { }
+        ensureProfiles();
+        try { return new JSONArray(plain.getString(PROFILES_KEY, "[]")); }
+        catch (Exception e) { return new JSONArray(); }
+    }
+
+    public String activeProfileId() {
+        String id = plain.getString(ACTIVE_PROFILE_KEY, "");
+        if (!id.isEmpty()) return id;
+        ensureProfiles();
+        return plain.getString(ACTIVE_PROFILE_KEY, "p_default");
+    }
+
+    public JSONObject activeProfile() {
+        String id = activeProfileId();
+        JSONArray list = profiles();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject p = list.optJSONObject(i);
+            if (p != null && p.optString("id", "").equals(id)) return p;
+        }
+        return list.optJSONObject(0);
+    }
+
+    public String activeProfileName() {
+        JSONObject p = activeProfile();
+        return p == null ? "Personal" : p.optString("name", "Personal");
+    }
+
+    public String activeProfileKind() {
+        JSONObject p = activeProfile();
+        return p == null ? "personal" : p.optString("kind", "personal");
+    }
+
+    public boolean isKidsProfile() {
+        return "kids".equals(activeProfileKind());
+    }
+
+    public int profileVersion() {
+        return plain.getInt("profileVersion", 0);
+    }
+
+    private static String avatarForKind(String kind) {
+        if ("kids".equals(kind)) return "\uD83E\uDDD2";
+        if ("family".equals(kind)) return "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67";
+        return "\uD83D\uDE42";
+    }
+
+    /** Snapshot all per-profile keys currently stored in normal prefs. */
+    private JSONObject snapshotProfileState() {
+        JSONObject out = new JSONObject();
+        for (String k : PROFILE_STATE_KEYS) {
+            try {
+                if (!plain.contains(k)) continue;
+                Map<String, ?> all = plain.getAll();
+                Object v = all.get(k);
+                if (v instanceof String || v instanceof Integer || v instanceof Boolean || v instanceof Long || v instanceof Float) {
+                    out.put(k, v);
+                }
+            } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
+    private void applyProfileState(JSONObject state) {
+        SharedPreferences.Editor ed = plain.edit();
+        for (String k : PROFILE_STATE_KEYS) ed.remove(k);
+        if (state != null) {
+            for (String k : PROFILE_STATE_KEYS) {
+                if (!state.has(k)) continue;
+                Object v = state.opt(k);
+                if (v instanceof String) ed.putString(k, (String) v);
+                else if (v instanceof Integer) ed.putInt(k, (Integer) v);
+                else if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
+                else if (v instanceof Long) ed.putLong(k, (Long) v);
+                else if (v instanceof Number) ed.putInt(k, ((Number) v).intValue());
+            }
+        }
+        ed.apply();
+    }
+
+    private String uniqueProfileId() {
+        String id = "p" + Long.toString(System.currentTimeMillis(), 36) + Integer.toString((int) (Math.random() * 1296), 36);
+        JSONArray list = profiles();
+        for (int tries = 0; tries < 20; tries++) {
+            boolean exists = false;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject p = list.optJSONObject(i);
+                if (p != null && id.equals(p.optString("id", ""))) { exists = true; break; }
+            }
+            if (!exists) return id;
+            id = id + "x";
+        }
+        return id;
+    }
+
+    /** Creates a profile. Non-kids profiles start as a copy of the current profile (or empty). */
+    public String addProfile(String name, String kind) {
+        String k = "family".equals(kind) || "kids".equals(kind) ? kind : "personal";
+        String clean = name == null ? "" : name.trim();
+        if (clean.isEmpty()) clean = "kids".equals(k) ? "Kids" : ("family".equals(k) ? "Family" : "Personal");
+        if (clean.length() > 28) clean = clean.substring(0, 28);
+        try {
+            JSONArray list = profiles();
+            String active = activeProfileId();
+            plain.edit().putString("profileState." + active, snapshotProfileState().toString()).apply();
+            String id = uniqueProfileId();
+            JSONObject p = new JSONObject();
+            p.put("id", id); p.put("name", clean); p.put("kind", k); p.put("avatar", avatarForKind(k));
+            list.put(p);
+            JSONObject state = "kids".equals(k) ? new JSONObject() : snapshotProfileState();
+            plain.edit().putString(PROFILES_KEY, list.toString())
+                    .putString("profileState." + id, state.toString())
+                    .putInt("profileVersion", profileVersion() + 1).apply();
+            return id;
+        } catch (Exception e) { return ""; }
+    }
+
+    public boolean renameProfile(String id, String name) {
+        String clean = name == null ? "" : name.trim();
+        if (id == null || clean.isEmpty()) return false;
+        if (clean.length() > 28) clean = clean.substring(0, 28);
+        try {
+            JSONArray list = profiles();
+            boolean ok = false;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject p = list.optJSONObject(i);
+                if (p != null && id.equals(p.optString("id", ""))) { p.put("name", clean); ok = true; break; }
+            }
+            if (ok) plain.edit().putString(PROFILES_KEY, list.toString())
+                    .putInt("profileVersion", profileVersion() + 1).apply();
+            return ok;
+        } catch (Exception e) { return false; }
+    }
+
+    public boolean deleteProfile(String id) {
+        if (id == null || id.equals(activeProfileId())) return false;
+        try {
+            JSONArray list = profiles();
+            if (list.length() <= 1) return false;
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject p = list.optJSONObject(i);
+                if (p != null && !id.equals(p.optString("id", ""))) out.put(p);
+            }
+            if (out.length() == list.length()) return false;
+            plain.edit().putString(PROFILES_KEY, out.toString())
+                    .remove("profileState." + id)
+                    .putInt("profileVersion", profileVersion() + 1).apply();
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /** Saves current per-profile state and switches to another profile. */
+    public boolean switchProfile(String id) {
+        String active = activeProfileId();
+        if (id == null || id.isEmpty() || id.equals(active)) return false;
+        JSONArray list = profiles();
+        boolean exists = false;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject p = list.optJSONObject(i);
+            if (p != null && id.equals(p.optString("id", ""))) { exists = true; break; }
+        }
+        if (!exists) return false;
+        try {
+            plain.edit().putString("profileState." + active, snapshotProfileState().toString()).commit();
+            JSONObject target = new JSONObject();
+            String raw = plain.getString("profileState." + id, "");
+            if (!raw.isEmpty()) { try { target = new JSONObject(raw); } catch (Exception ignored) { } }
+            applyProfileState(target);
+            plain.edit().putString(ACTIVE_PROFILE_KEY, id)
+                    .putInt("profileVersion", profileVersion() + 1).apply();
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    // ---- UI language ----
+
+    public String uiLang() {
+        String v = plain.getString("uiLang", "en");
+        for (String l : UI_LANGS) if (l.equals(v)) return v;
+        return "en";
+    }
+
+    public void setUiLang(String lang) {
+        boolean ok = false;
+        for (String l : UI_LANGS) if (l.equals(lang)) { ok = true; break; }
+        plain.edit().putString("uiLang", ok ? lang : "en").apply();
+    }
+
+    // ---- Parental lock (PIN + Kids Mode restrictions) ----
+
+    private static String hashPin(String salt, String pin) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest((salt + "|" + pin).getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format(Locale.US, "%02x", b));
+            return sb.toString();
+        } catch (Exception e) { return ""; }
+    }
+
+    public boolean hasParentPin() {
+        return !plain.getString("parentPinHash", "").isEmpty();
+    }
+
+    public void setParentPin(String pin) {
+        String salt = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        plain.edit().putString("parentPinSalt", salt)
+                .putString("parentPinHash", hashPin(salt, pin == null ? "" : pin.trim()))
+                .putBoolean("parentalEnabled", true)
+                .putInt("parentalVersion", parentalVersion() + 1).apply();
+    }
+
+    public boolean verifyParentPin(String pin) {
+        String hash = plain.getString("parentPinHash", "");
+        if (hash.isEmpty()) return true;
+        String salt = plain.getString("parentPinSalt", "");
+        return hash.equals(hashPin(salt, pin == null ? "" : pin.trim()));
+    }
+
+    public void clearParentPin() {
+        plain.edit().remove("parentPinHash").remove("parentPinSalt")
+                .putBoolean("parentalEnabled", false)
+                .putInt("parentalVersion", parentalVersion() + 1).apply();
+    }
+
+    public boolean parentalEnabled() {
+        return plain.getBoolean("parentalEnabled", false);
+    }
+
+    public void setParentalEnabled(boolean enabled) {
+        plain.edit().putBoolean("parentalEnabled", enabled)
+                .putInt("parentalVersion", parentalVersion() + 1).apply();
+    }
+
+    public boolean lockAdult() {
+        return plain.getBoolean("lockAdult", true);
+    }
+
+    public void setLockAdult(boolean enabled) {
+        plain.edit().putBoolean("lockAdult", enabled)
+                .putInt("parentalVersion", parentalVersion() + 1).apply();
+    }
+
+    private List<String> readStringList(String key) {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(plain.getString(key, "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String s = a.optString(i, "").trim();
+                if (!s.isEmpty() && !out.contains(s)) out.add(s);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    public List<String> lockedCategories() { return readStringList("lockedCategories"); }
+
+    public void setLockedCategories(List<String> categories) {
+        JSONArray a = new JSONArray();
+        if (categories != null) for (String s : categories) if (s != null && !s.trim().isEmpty()) a.put(s.trim());
+        plain.edit().putString("lockedCategories", a.toString())
+                .putInt("parentalVersion", parentalVersion() + 1).apply();
+    }
+
+    public List<String> lockedSources() { return readStringList("lockedSources"); }
+
+    public void setLockedSources(List<String> sources) {
+        JSONArray a = new JSONArray();
+        if (sources != null) for (String s : sources) if (s != null && !s.trim().isEmpty()) a.put(s.trim());
+        plain.edit().putString("lockedSources", a.toString())
+                .putInt("parentalVersion", parentalVersion() + 1).apply();
+    }
+
+    public int parentalVersion() {
+        return plain.getInt("parentalVersion", 0);
+    }
+
+    /** True while the active profile is the restricted Kids profile. */
+    public boolean restrictionsActive() {
+        return isKidsProfile();
+    }
+
+    public boolean isAdultContent(String name, String category) {
+        String s = (name == null ? "" : name) + " " + (category == null ? "" : category);
+        return ADULT_RE.matcher(s).find();
+    }
+
+    /** Blocked in Kids Mode by adult detection, locked categories or locked sources. */
+    public boolean isChannelBlocked(Channel c) {
+        if (c == null || !restrictionsActive()) return false;
+        if (lockAdult() && isAdultContent(c.name, c.category)) return true;
+        if (c.category != null) {
+            for (String cat : lockedCategories()) if (cat.equalsIgnoreCase(c.category.trim())) return true;
+        }
+        Set<String> locked = new LinkedHashSet<>(lockedSources());
+        if (!locked.isEmpty()) {
+            for (String sid : c.sourceIds) if (locked.contains(sid)) return true;
+        }
+        return false;
     }
 }

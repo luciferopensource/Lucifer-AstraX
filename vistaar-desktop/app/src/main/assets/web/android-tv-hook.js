@@ -80,6 +80,43 @@
               }
               var playbackExport = null;
               try { if (window.__luciferPlaybackExport) playbackExport = JSON.parse(window.__luciferPlaybackExport()); } catch (pe) {}
+              var deviceCfg = { decoder: 'auto', tunneled: false };
+              try { if (window.__luciferTvPro && typeof window.__luciferTvPro.androidConfig === 'function') deviceCfg = window.__luciferTvPro.androidConfig() || deviceCfg; } catch (de) {}
+              var zapList = [];
+              var zapOffset = 0;
+              try {
+                var zapSrc = Array.isArray(list) ? list : [];
+                var curIdx = 0;
+                for (var zi = 0; zi < zapSrc.length; zi++) if (zapSrc[zi] && String(zapSrc[zi].id) === String(view.id || params.id || '')) { curIdx = zi; break; }
+                var maxZap = 500;
+                var zStart = 0, zEnd = zapSrc.length;
+                if (zapSrc.length > maxZap) {
+                  zStart = Math.max(0, curIdx - Math.floor(maxZap / 2));
+                  zEnd = Math.min(zapSrc.length, zStart + maxZap);
+                  zStart = Math.max(0, zEnd - maxZap);
+                }
+                zapOffset = zStart;
+                for (var zj = zStart; zj < zEnd; zj++) {
+                  var zc = zapSrc[zj];
+                  if (!zc || !zc.id) continue;
+                  var zsid = String(zc.__srcCurrent || '');
+                  var zmap = zc.__srcMap || {};
+                  var zm = zsid && zmap[zsid] ? zmap[zsid] : null;
+                  var zids = zc.__srcIds || Object.keys(zmap);
+                  if (!zm && zids.length) { zsid = String(zids[0]); zm = zmap[zids[0]] || null; }
+                  if (!zm) zm = { url: zc.url || '', headers: zc.headers || {}, ua: zc.ua || '', ref: zc.ref || '', clearKeys: zc.clearKeys || {}, licenseUrl: zc.licenseUrl || '' };
+                  var zurl = String(zm.url || '');
+                  if (!/^https?:\/\//i.test(zurl)) continue;
+                  zapList.push({
+                    i: String(zc.id || ''), n: String(zc.name || ''), u: zurl,
+                    tg: String(zc.tvgId || ''),
+                    d: !!zm.dash || /\.mpd(\?|$)/i.test(zurl),
+                    h: zm.headers || {}, ua: zm.ua || '', rf: zm.ref || '',
+                    ck: zm.clearKeys || {}, lu: zm.licenseUrl || '',
+                    sid: zsid, sn: String(srcNames[zsid] || zsid || '')
+                  });
+                }
+              } catch (ze) {}
               var payload = {
                 name: view.name || chosen && chosen.name || '',
                 id: view.id || chosen && chosen.id || '',
@@ -94,7 +131,11 @@
                 sourceId: String(view.__srcCurrent || curSrc || ''),
                 sourceName: String(srcNames[view.__srcCurrent || curSrc] || ''),
                 mirrors: mirrors,
-                playback: playbackExport
+                playback: playbackExport,
+                device: deviceCfg,
+                zap: zapList,
+                zapOffset: zapOffset,
+                zapTotal: zapSrc.length
               };
               window.AndroidTV.playStream(JSON.stringify(payload));
             } catch (e) {

@@ -41,6 +41,27 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
+## TV-Specific Features, Family Profiles & Parental Lock, Multi-Language UI (2.0.0 / TV 0.12.0 / phone 2.0.0)
+
+- **Android TV:**
+  - **Google Assistant / voice search:** Voice button in Powerful Search and the remote Search/Assist key launch Android speech recognition; recognised text fills the query and runs unified search.
+  - **Watch Next:** favourites and recent channels are published as Android TV home-screen Watch Next cards (Android 8.0+), with `lucifer://watchnext?id=?` deep links back into the app.
+  - **Decoder mode:** Auto / Hardware / Software video decoder selector (Media3 `MediaCodecSelector`) and **tunneled playback** toggle for smoother 4K, saved under TV & Desktop Controls.
+  - **Native quick zapping:** inside `PlayerActivity` Ch+/Ch? or PageUp/PageDown switches channels, digits tune a channel number directly, 0 or Last-channel recalls the previous channel, with an on-screen zapping HUD and a payload zapping playlist.
+- **LG webOS / Samsung Tizen / Android TV WebView:**
+  - **Quick channel zapping:** overlay key handling for Ch+/Ch? (PageUp/PageDown/33/34/427/428), direct channel number with numeric OSD (OK or 1.5 s timeout tunes), 0 / Backspace / L recalls the last channel.
+  - **Recents & mini player:** Recents strip on Home (current channel highlighted, See all dialog), floating mini player while browsing native HLS/MP4 streams with Restore/Close ? Back restores playback. Android TV playback stays native.
+- **Windows desktop:**
+  - **Always-on-top mini player:** compact 480?270 16:9 always-on-top window, toggled from the player HUD, **T** or the Restore pill / Esc.
+  - **Picture-in-Picture:** native Chromium PiP from the HUD, P key or controls screen.
+  - **Multi-window:** `vistaar:new-window` IPC opens independent app windows (Ctrl+Shift+N).
+  - **Keyboard shortcuts:** Space play/pause, arrows seek/volume, F fullscreen, P PiP, T mini player, R record, M mute, digits/PageUp/PageDown zapping, L last channel, ? shortcut help, Ctrl+1?5 navigation.
+  - **System-tray recording:** records the current video stream (MediaRecorder ? WebM chunks streamed over IPC) into `Videos\Lucifer AstraX`; tray menu offers Stop recording, Open folder, Show window and Quit.
+- **Multi-profile (all platforms):** Family / Personal / Kids profiles with separate favourites, favourites folders, custom groups, hidden list, channel order, language filters and recently watched. Overlay stores compiled favourites/recent + library state per profile; phone snapshots the profile-scoped SharedPreferences keys. Switching from Kids to a non-Kids profile asks for the parent PIN.
+- **Parental Lock / Kids Mode (all platforms):** 4-digit parent PIN (hashed on phone; salted hash in overlay), block adult content, lock chosen categories and sources. In Kids Mode restricted channels/VOD are hidden from Home, Browse, Search, guide results, collections and search APIs; playback and profile/source changes ask for the PIN.
+- **Multi-language UI:** English, ??????, Marathi, ?????, ?????? and ?????. Phone translates `Ui.text`/view trees with `I18n.java` + generated `I18nTable.java`; overlay uses generated `updates/family/i18n-table.js` + a MutationObserver DOM translator. UI Language picker is in Settings/Profiles; menus, chips, counts and new screens translate immediately; channel/programme names remain unchanged.
+- **TV & Desktop Controls screen:** generated overlay screen with per-platform toggles (decoder/tunneled/voice/Watch Next on Android TV; mini player/shortcuts/recording/new window/PiP on Windows; zapping/recents/mini player on webOS/Tizen) plus quick zapping toggle everywhere.
+
 ## Powerful Search + Filters, Favourites folders, custom groups, hide & reorder (1.3.0 / TV 0.11.0 / phone 1.10.0)
 
 - **One search for everything:** a single query searches live channels,
@@ -151,11 +172,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 1.10.0 (code 15) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 1.3.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.11.0 (code 12) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.11.0 | `Lucifer-AstraX-webOS-0.11.0.ipk` |
-| Samsung Tizen (unsigned) | 0.11.0 | `Lucifer-AstraX-Tizen-0.11.0.wgt` |
+| Android phone | 2.0.0 (code 16) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.0.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.12.0 (code 13) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.12.0 | `Lucifer-AstraX-webOS-0.12.0.ipk` |
+| Samsung Tizen (unsigned) | 0.12.0 | `Lucifer-AstraX-Tizen-0.12.0.wgt` |
 
 ## Source layout
 
@@ -168,6 +189,9 @@ mirrors the manifest to the repository `main` branch on every publish.
   desktop updater and remote server.
 - `updates/` — build/publish scripts, TV helper service, Android TV hook and
   bridge, phone remote/EPG overlays, updater overlay, manifests and reports.
+  - `updates/family/overlay-family-section.js` + `i18n-table.js` ? profiles, parental lock/Kids Mode, UI i18n engine and language screen.
+  - `updates/tvpro/overlay-tvpro-section.js` ? quick zapping, recents, floating/desktop mini player, PiP, shortcuts, recording, voice/Watch Next/decoder controls.
+  - `updates/i18n/strings.data.js` + `build-i18n.cjs` ? master translations generating overlay and phone tables.
   - `updates/search/overlay-search-section.js` — Powerful Search, filters, folders, groups, hide & reorder overlay.
   - `updates/playback/overlay-playback-section.js` — Playback Polish overlay.
   - `updates/failover/overlay-failover-section.js` — Smart Source Failover.
@@ -189,16 +213,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as old VISTAAR)
-node updates\build-androidtv.cjs 0.11.0 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.11.0.apk
+node updates\build-androidtv.cjs 0.12.0 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.12.0.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.11.0
-# -> updates\build\Lucifer-AstraX-webOS-0.11.0.ipk
+node updates\build-tv-ipk.cjs 0.12.0
+# -> updates\build\Lucifer-AstraX-webOS-0.12.0.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.11.0
-# -> updates\build\Lucifer-AstraX-Tizen-0.11.0.wgt
+node updates\build-tv-wgt.cjs 0.12.0
+# -> updates\build\Lucifer-AstraX-Tizen-0.12.0.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

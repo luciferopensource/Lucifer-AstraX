@@ -1273,6 +1273,8 @@
     try { ensureRemoteRow() } catch { /* not Settings */ }
     try { ensureEpgRow() } catch { /* not Settings */ }
     try { if (typeof ensurePlaybackRow === 'function') ensurePlaybackRow() } catch { /* not Settings */ }
+    try { if (window.__luciferFamily && typeof window.__luciferFamily.ensureSettingsRows === 'function') window.__luciferFamily.ensureSettingsRows() } catch { /* not Settings */ }
+    try { if (window.__luciferTvPro && typeof window.__luciferTvPro.ensureSettingsRows === 'function') window.__luciferTvPro.ensureSettingsRows() } catch { /* not Settings */ }
     try { ensureViewAll() } catch { /* not Home */ }
     try { ensurePreviewFav() } catch { /* not Free TV */ }
     try { ensurePlaylistField() } catch { /* not Free TV playlist */ }
@@ -7379,16 +7381,25 @@ function scBuildMetas() {
     if (!cat) cat = 'General'
     const sources = scSourcesOf(ch)
     const isFav = !!(v.Catalog && v.Catalog.isFav && v.Catalog.isFav(id))
+    const country = scCountryOf(ch, lang)
+    const quality = scQualityOf(ch)
+    const vod = scIsVod(ch)
+    let blocked = false
+    try {
+      if (window.__luciferFamily && typeof window.__luciferFamily.isBlockedParts === 'function') {
+        blocked = window.__luciferFamily.isBlockedParts({ name: name, category: cat, language: lang, sources: sources })
+      }
+    } catch { /* ignore */ }
     return {
       ch, id, name, language: lang, category: cat,
-      country: scCountryOf(ch, lang),
-      quality: scQualityOf(ch),
-      vod: scIsVod(ch),
-      sources,
+      country: country,
+      quality: quality,
+      vod: vod,
+      sources, blocked: blocked,
       sourceNames: sources.map((x) => srcNames[x] || x),
       fav: isFav,
-      hidden: slHidden(id),
-      hay: (name + ' ' + cat + ' ' + lang + ' ' + scCountryOf(ch, lang) + ' ' + sources.map((x) => srcNames[x] || x).join(' ') + ' ' + (scIsVod(ch) ? 'vod movie video' : 'live tv channel')).toLowerCase(),
+      hidden: slHidden(id) || blocked,
+      hay: (name + ' ' + cat + ' ' + lang + ' ' + country + ' ' + sources.map((x) => srcNames[x] || x).join(' ') + ' ' + (vod ? 'vod movie video' : 'live tv channel')).toLowerCase(),
     }
   })
   return { metas, byId, list }
@@ -7828,21 +7839,28 @@ function scRenderResults(light) {
 }
 function scPlayChannel(id) {
   const meta = scCurrent.metas.find((m) => m.id === id)
-  if (!meta || !window.__v || !window.__v.App) return
-  const chs = scCurrent.metas.filter((m) => !m.hidden).map((m) => m.ch)
+  if (!meta || meta.blocked || !window.__v || !window.__v.App) return
+  const chs = scCurrent.metas.filter((m) => !m.hidden && !m.blocked).map((m) => m.ch)
   if (chs.indexOf(meta.ch) < 0) chs.unshift(meta.ch)
   window.__v.App.go('player', { id, chs, list: 'jio', from: { name: 'search', params: {} } })
 }
-function searchScreen() {
+function searchScreen(params) {
   scEnsureStyle()
+  if (params && typeof params.q === 'string') {
+    scState.q = params.q.slice(0, 80)
+    scState.tab = 'all'
+    scState.epg = []; scState.epgDone = true; scState.epgBusy = false
+  }
   scRoot = document.createElement('div')
   scRoot.className = 'screen vs-search-screen'
+  const voiceBridge = !!(window.AndroidTV && typeof window.AndroidTV.startVoiceSearch === 'function')
   scRoot.innerHTML =
     '<div class="vs-sc-head">' +
       '<div class="vs-sc-back" data-f role="button" id="vsScBack">' + svgIcon('M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z', 22) + 'Home</div>' +
       '<div class="vs-sc-title">Powerful Search</div>' +
       '<div class="vs-sc-qwrap"><input id="vsScInput" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Search channels, programmes, VOD, sports, news…">' +
         '<div class="vs-sc-clearbtn" data-f role="button" id="vsScClear">Clear</div>' +
+        (voiceBridge ? '<div class="vs-sc-kbbtn" data-f role="button" id="vsScVoice" title="Voice search">Voice</div>' : '') +
         '<div class="vs-sc-kbbtn" data-f role="button" id="vsScKb">Keyboard</div>' +
         '<div class="vs-sc-go" data-f role="button" id="vsScGo">Search</div></div>' +
     '</div>' +
@@ -7861,6 +7879,10 @@ function searchScreen() {
   scRoot.querySelector('#vsScBack').addEventListener('click', () => { try { window.__v.App.go('home') } catch { /* ignore */ } })
   scRoot.querySelector('#vsScClear').addEventListener('click', () => { scState.q = ''; if (scInput) { scInput.value = ''; try { scInput.focus() } catch { /* ignore */ } } scSetQuery('', true) })
   scRoot.querySelector('#vsScGo').addEventListener('click', () => { clearTimeout(scDebounce); scRunSearch(true) })
+  const voiceBtn = scRoot.querySelector('#vsScVoice')
+  if (voiceBtn) voiceBtn.addEventListener('click', () => {
+    try { window.AndroidTV.startVoiceSearch() } catch { /* ignore */ }
+  })
   scRoot.querySelector('#vsScKb').addEventListener('click', () => {
     scOskOpen = !scOskOpen
     const osk = scRoot.querySelector('#vsScOsk')
@@ -7925,6 +7947,7 @@ function slMetaById(id) { const d = scBuildMetas(); return d.metas.find((m) => m
 function slCloseModal(restore) {
   const m = slModal
   if (!m) return
+  try { if (typeof m.__cleanup === 'function') m.__cleanup() } catch { /* ignore */ }
   slModal = null
   try { if (m.bg && m.bg.parentNode) m.bg.parentNode.removeChild(m.bg) } catch { /* ignore */ }
   try { if (document.removeEventListener) document.removeEventListener('keydown', slModalKey, true) } catch { /* ignore */ }
@@ -8287,12 +8310,26 @@ function slApplyDomHiddenOrder(force) {
   if (!isHome()) return
   try { window.__luciferSourceApi && window.__luciferSourceApi.scope && window.__luciferSourceApi.scope(document) } catch { /* ignore */ }
   const rank = slRank()
+  const blocked = {}
+  try {
+    if (window.__luciferFamily && typeof window.__luciferFamily.isBlockedParts === 'function') {
+      scBuildMetas().metas.forEach((m) => { if (m.blocked) blocked[m.id] = 1 })
+    }
+  } catch { /* ignore */ }
+  const gone = (id) => slHidden(id) || !!blocked[id]
   $$('.hscroll .sec').forEach((sec) => {
     if (sec.hasAttribute('data-vs-resume-row')) return
     const strip = sec.querySelector('.strip')
     if (!strip) return
     const cards = Array.from(strip.children).filter((c) => c.classList && c.classList.contains('card') && c.getAttribute('data-id'))
-    cards.forEach((c) => { const id = c.getAttribute('data-id'); c.style.display = slHidden(id) ? 'none' : '' })
+    cards.forEach((c) => { const id = c.getAttribute('data-id'); c.style.display = gone(id) ? 'none' : '' })
+    const visible = cards.filter((c) => c.style.display !== 'none').length
+    const hideSection = !!(cards.length && !visible)
+    sec.style.display = hideSection ? 'none' : ''
+    const wrap = sec.parentNode
+    if (wrap && wrap.nodeType === 1 && !wrap.classList.contains('hscroll') && !wrap.classList.contains('hcol') && wrap.querySelectorAll('.sec').length === 1) {
+      wrap.style.display = hideSection ? 'none' : ''
+    }
     if (!Object.keys(rank).length && slData.hidden.length === 0) return
     const sorted = cards.slice().sort((a, b) => {
       const ia = a.getAttribute('data-id'), ib = b.getAttribute('data-id')
@@ -8307,7 +8344,7 @@ function slApplyDomHiddenOrder(force) {
       if (changed) sorted.forEach((c) => strip.appendChild(c))
     }
   })
-  $$('.grid .card[data-id], .gridin .card[data-id]').forEach((c) => { const id = c.getAttribute('data-id'); if (id) c.style.display = slHidden(id) ? 'none' : '' })
+  $$('.grid .card[data-id], .gridin .card[data-id]').forEach((c) => { const id = c.getAttribute('data-id'); if (id) c.style.display = gone(id) ? 'none' : '' })
 }
 
 /* ---------- register replacement screens + periodic DOM apply ---------- */
@@ -8315,7 +8352,7 @@ try {
   whenApp(() => {
     const app = window.__v && window.__v.App
     if (!app || app.__vsSearchRegistered) return
-    app.register('search', () => searchScreen())
+    app.register('search', (p) => searchScreen(p))
     app.register('favs', () => libraryScreen())
     app.__vsSearchRegistered = true
   })
@@ -8324,6 +8361,8 @@ setInterval(() => { try { slApplyDomHiddenOrder(false) } catch { /* ignore */ } 
 
 window.__luciferLibrary = {
   store: () => JSON.parse(JSON.stringify(slData)),
+  reload: () => { slData = slRead(); slDomSig = ''; return slData },
+  replace: (data) => { try { localStorage.setItem(SL_KEY, JSON.stringify(data || {})) } catch { /* ignore */ } slData = slRead(); slDomSig = ''; return slData },
   folders: () => slData.folders,
   groups: () => slData.groups,
   hidden: () => slData.hidden,
@@ -8341,6 +8380,2093 @@ window.__luciferLibrary = {
 }
 
   /* LUCIFER_SEARCH_END */
+
+  /* LUCIFER_FAMILY_BEGIN */
+/* Generated by updates/i18n/build-i18n.cjs — do not edit by hand. */
+var LUCIFER_I18N_ENTRIES = {"Home":{"hi":"होम","mr":"होम","ta":"முகப்பு","te":"హోమ్","bn":"হোম"},"Browse":{"hi":"ब्राउज़ करें","mr":"ब्राउज़ करा","ta":"உலாவு","te":"బ్రౌజ్","bn":"ব্রাউজ করুন"},"Favourites":{"hi":"पसंदीदा","mr":"आवडते","ta":"பிடித்தவை","te":"ఇష్టమైనవి","bn":"পছন্দের"},"Settings":{"hi":"सेटिंग्स","mr":"सेटिंग्ज","ta":"அமைப்புகள்","te":"సెట్టింగ్‌లు","bn":"সেটিংস"},"Search":{"hi":"खोजें","mr":"शोधा","ta":"தேடு","te":"వెతకండి","bn":"খুঁজুন"},"Back":{"hi":"वापस","mr":"मागे","ta":"பின்செல்","te":"వెనుకకు","bn":"ফিরে যান"},"Clear":{"hi":"साफ़ करें","mr":"साफ़ करा","ta":"அழி","te":"తొలగించు","bn":"মুছুন"},"Keyboard":{"hi":"कीबोर्ड","mr":"कीबोर्ड","ta":"விசைப்பலகை","te":"కీబోర్డ్","bn":"কীবোর্ড"},"Hide keyboard":{"hi":"कीबोर्ड छिपाएँ","mr":"कीबोर्ड लपवा","ta":"விசைப்பலகையை மறை","te":"కీబోర్డ్ దాచు","bn":"কীবোর্ড লুকান"},"Voice":{"hi":"बोलकर खोजें","mr":"बोलून शोधा","ta":"குரல்","te":"వాయిస్","bn":"ভয়েস"},"Cancel":{"hi":"रद्द करें","mr":"रद्द करा","ta":"ரத்து","te":"రద్దు","bn":"বাতিল"},"Save":{"hi":"सहेजें","mr":"जतन करा","ta":"சேமி","te":"సేవ్ చేయి","bn":"সংরক্ষণ"},"Apply":{"hi":"लागू करें","mr":"लागू करा","ta":"பயன்படுத்து","te":"వర్తించు","bn":"প্রয়োগ করুন"},"Close":{"hi":"बंद करें","mr":"बंद करा","ta":"மூடு","te":"మూసివేయి","bn":"বন্ধ করুন"},"Done":{"hi":"पूरा","mr":"पूर्ण","ta":"முடிந்தது","te":"పూర్తయింది","bn":"সম্পন্ন"},"Delete":{"hi":"हटाएँ","mr":"हटवा","ta":"நீக்கு","te":"తొలగించు","bn":"মুছুন"},"Rename":{"hi":"नाम बदलें","mr":"नाव बदला","ta":"மறுபெயரிடு","te":"పేరు మార్చు","bn":"নাম বদলান"},"Reset":{"hi":"रीसेट","mr":"रीसेट","ta":"மீட்டமை","te":"రీసెట్","bn":"রিসেট"},"Retry":{"hi":"फिर कोशिश करें","mr":"पुन्हा प्रयत्न","ta":"மீண்டும் முயற்சி","te":"మళ్లీ ప్రయత్నించు","bn":"আবার চেষ্টা করুন"},"Edit":{"hi":"संपादित करें","mr":"संपादित करा","ta":"திருத்து","te":"సవరించు","bn":"সম্পাদনা"},"Play":{"hi":"चलाएँ","mr":"प्ले करा","ta":"இயக்கு","te":"ప్లే చేయి","bn":"চালান"},"Watch now":{"hi":"अभी देखें","mr":"आता पहा","ta":"இப்போது பார்","te":"ఇప్పుడు చూడండి","bn":"এখনই দেখুন"},"Favourite":{"hi":"पसंदीदा","mr":"आवडते","ta":"பிடித்தது","te":"ఇష్టం","bn":"প্রিয়"},"Add to favourites":{"hi":"पसंदीदा में जोड़ें","mr":"आवडत्यांत जोडा","ta":"பிடித்தவையில் சேர்","te":"ఇష్టమైనవాటికి జోడించు","bn":"পছন্দে যোগ করুন"},"Remove from favourites":{"hi":"पसंदीदा से हटाएँ","mr":"आवडत्यांतून काढा","ta":"பிடித்தவையிலிருந்து நீக்கு","te":"ఇష్టమైనవాటి నుండి తీసివేయి","bn":"পছন্দ থেকে সরান"},"Yes":{"hi":"हाँ","mr":"हो","ta":"ஆம்","te":"అవును","bn":"হ্যাঁ"},"No":{"hi":"नहीं","mr":"नाही","ta":"இல்லை","te":"కాదు","bn":"না"},"OK":{"hi":"ठीक है","mr":"ठीक","ta":"சரி","te":"సరే","bn":"ঠিক আছে"},"On":{"hi":"चालू","mr":"चालू","ta":"இயக்கம்","te":"ఆన్","bn":"চালু"},"Off":{"hi":"बंद","mr":"बंद","ta":"அணைப்பு","te":"ఆఫ్","bn":"বন্ধ"},"All":{"hi":"सभी","mr":"सर्व","ta":"அனைத்தும்","te":"అన్నీ","bn":"সব"},"Any":{"hi":"कोई भी","mr":"कोणतेही","ta":"எதுவும்","te":"ఏదైనా","bn":"যেকোনো"},"Channel":{"hi":"चैनल","mr":"वाहिनी","ta":"சேனல்","te":"ఛానెల్","bn":"চ্যানেল"},"Channels":{"hi":"चैनल","mr":"वाहिन्या","ta":"சேனல்கள்","te":"ఛానెల్స్","bn":"চ্যানেল"},"Programmes":{"hi":"कार्यक्रम","mr":"कार्यक्रम","ta":"நிகழ்ச்சிகள்","te":"కార్యక్రమాలు","bn":"অনুষ্ঠান"},"Videos":{"hi":"वीडियो","mr":"व्हिडिओ","ta":"வீடியோக்கள்","te":"వీడియోలు","bn":"ভিডিও"},"Results":{"hi":"नतीजे","mr":"निकाल","ta":"முடிவுகள்","te":"ఫలితాలు","bn":"ফলাফল"},"Sources":{"hi":"स्रोत","mr":"स्रोत","ta":"மூலங்கள்","te":"మూలాలు","bn":"সূত্র"},"Languages":{"hi":"भाषाएँ","mr":"भाषा","ta":"மொழிகள்","te":"భాషలు","bn":"ভাষা"},"Folders":{"hi":"फ़ोल्डर","mr":"फोल्डर","ta":"கோப்புறைகள்","te":"ఫోల్డర్‌లు","bn":"ফোল্ডার"},"Groups":{"hi":"समूह","mr":"गट","ta":"குழுக்கள்","te":"గ్రూపులు","bn":"গ্রুপ"},"Reminders":{"hi":"रिमाइंडर","mr":"स्मरण","ta":"நினைவூட்டல்கள்","te":"రిమైండర్‌లు","bn":"রিমাইন্ডার"},"Powerful Search":{"hi":"शक्तिशाली खोज","mr":"सशक्त शोध","ta":"சக்திவாய்ந்த தேடல்","te":"శక్తివంతమైన శోధన","bn":"শক্তিশালী অনুসন্ধান"},"Search channels, programmes, VOD, sports, news…":{"hi":"चैनल, कार्यक्रम, VOD, खेल, समाचार खोजें…","mr":"वाहिन्या, कार्यक्रम, VOD, खेळ, बातम्या शोधा…","ta":"சேனல்கள், நிகழ்ச்சிகள், VOD, விளையாட்டு, செய்திகளைத் தேடு…","te":"ఛానెల్స్, కార్యక్రమాలు, VOD, క్రీడలు, వార్తలు వెతకండి…","bn":"চ্যানেল, অনুষ্ঠান, VOD, খেলাধুলা, খবর খুঁজুন…"},"Favourites only":{"hi":"केवल पसंदीदा","mr":"फक्त आवडते","ta":"பிடித்தவை மட்டும்","te":"ఇష్టమైనవి మాత్రమే","bn":"শুধু পছন্দের"},"Language":{"hi":"भाषा","mr":"भाषा","ta":"மொழி","te":"భాష","bn":"ভাষা"},"Category":{"hi":"श्रेणी","mr":"श्रेणी","ta":"வகை","te":"వర్గం","bn":"বিভাগ"},"Quality":{"hi":"गुणवत्ता","mr":"गुणवत्ता","ta":"தரம்","te":"నాణ్యత","bn":"গুণমান"},"Source":{"hi":"स्रोत","mr":"स्रोत","ta":"மூலம்","te":"మూలం","bn":"সূত্র"},"Country":{"hi":"देश","mr":"देश","ta":"நாடு","te":"దేశం","bn":"দেশ"},"Reset filters":{"hi":"फ़िल्टर रीसेट करें","mr":"फिल्टर रीसेट करा","ta":"வடிகட்டிகளை மீட்டமை","te":"ఫిల్టర్‌లు రీసెట్ చేయి","bn":"ফিল্টার রিসেট করুন"},"TV Guide":{"hi":"टीवी गाइड","mr":"टीव्ही गाइड","ta":"டிவி வழிகாட்டி","te":"టీవీ గైడ్","bn":"টিভি গাইড"},"Guide":{"hi":"गाइड","mr":"गाइड","ta":"வழிகாட்டி","te":"గైడ్","bn":"গাইড"},"Movies":{"hi":"फ़िल्में","mr":"चित्रपट","ta":"திரைப்படங்கள்","te":"సినిమాలు","bn":"সিনেমা"},"VOD & Movies":{"hi":"VOD और फ़िल्में","mr":"VOD आणि चित्रपट","ta":"VOD மற்றும் திரைப்படங்கள்","te":"VOD & సినిమాలు","bn":"VOD ও সিনেমা"},"Live TV":{"hi":"लाइव टीवी","mr":"लाइव्ह टीव्ही","ta":"நேரலை டிவி","te":"లైవ్ టీవీ","bn":"লাইভ টিভি"},"All Languages":{"hi":"सभी भाषाएँ","mr":"सर्व भाषा","ta":"அனைத்து மொழிகள்","te":"అన్ని భాషలు","bn":"সব ভাষা"},"All Sources":{"hi":"सभी स्रोत","mr":"सर्व स्रोत","ta":"அனைத்து மூலங்கள்","te":"అన్ని మూలాలు","bn":"সব সূত্র"},"All categories":{"hi":"सभी श्रेणियाँ","mr":"सर्व श्रेणी","ta":"அனைத்து வகைகள்","te":"అన్ని వర్గాలు","bn":"সব বিভাগ"},"All sources":{"hi":"सभी स्रोत","mr":"सर्व स्रोत","ta":"அனைத்து மூலங்கள்","te":"అన్ని మూలాలు","bn":"সব সূত্র"},"All languages":{"hi":"सभी भाषाएँ","mr":"सर्व भाषा","ta":"அனைத்து மொழிகள்","te":"అన్ని భాషలు","bn":"সব ভাষা"},"All countries":{"hi":"सभी देश","mr":"सर्व देश","ta":"அனைத்து நாடுகள்","te":"అన్ని దేశాలు","bn":"সব দেশ"},"Searching guide…":{"hi":"गाइड खोजी जा रही है…","mr":"गाइड शोधत आहे…","ta":"வழிகாட்டி தேடப்படுகிறது…","te":"గైడ్ వెతుకుతోంది…","bn":"গাইড খোঁজা হচ্ছে…"},"Start typing to search channels, TV Guide programmes and VOD titles, or combine the filters above.":{"hi":"चैनल, टीवी गाइड कार्यक्रम और VOD खोजने के लिए टाइप करें, या ऊपर के फ़िल्टर मिलाएँ।","mr":"वाहिन्या, टीव्ही गाइड कार्यक्रम आणि VOD शोधण्यासाठी टाइप करा, किंवा वरील फिल्टर एकत्र करा.","ta":"சேனல்கள், டிவி கைடு நிகழ்ச்சிகள் மற்றும் VOD தலைப்புகளைத் தேட தட்டச்சு செய்யவும் அல்லது மேலே உள்ள வடிகட்டிகளை இணைக்கவும்.","te":"ఛానెల్స్, టీవీ గైడ్ కార్యక్రమాలు మరియు VOD శీర్షికలను వెతకడానికి టైప్ చేయండి లేదా పైన ఫిల్టర్‌లను కలపండి.","bn":"চ্যানেল, টিভি গাইড অনুষ্ঠান ও VOD শিরোনাম খুঁজতে টাইপ করুন বা উপরের ফিল্টার মেলান।"},"Favourites & Collections":{"hi":"पसंदीदा और संग्रह","mr":"आवडते आणि संग्रह","ta":"பிடித்தவை மற்றும் தொகுப்புகள்","te":"ఇష్టమైనవి & సేకరణలు","bn":"পছন্দের ও সংগ্রহ"},"Folders, custom groups, hide and reorder channels":{"hi":"फ़ोल्डर, कस्टम समूह, चैनल छिपाएँ और क्रम बदलें","mr":"फोल्डर, सानुकूल गट, वाहिन्या लपवा आणि क्रम बदला","ta":"கோப்புறைகள், தனிப்பயன் குழுக்கள், சேனல்களை மறைத்து வரிசைப்படுத்து","te":"ఫోల్డర్‌లు, కస్టమ్ గ్రూపులు, ఛానెల్‌లను దాచి క్రమం మార్చండి","bn":"ফোল্ডার, কাস্টম গ্রুপ, চ্যানেল লুকান ও ক্রম বদলান"},"+ Folder":{"hi":"+ फ़ोल्डर","mr":"+ फोल्डर","ta":"+ கோப்புறை","te":"+ ఫోల్డర్","bn":"+ ফোল্ডার"},"+ Group":{"hi":"+ समूह","mr":"+ गट","ta":"+ குழு","te":"+ గ్రూప్","bn":"+ গ্রুপ"},"All favourites":{"hi":"सभी पसंदीदा","mr":"सर्व आवडते","ta":"அனைத்து பிடித்தவை","te":"అన్ని ఇష్టమైనవి","bn":"সব পছন্দের"},"Hidden channels":{"hi":"छिपे चैनल","mr":"लपलेल्या वाहिन्या","ta":"மறைக்கப்பட்ட சேனல்கள்","te":"దాచిన ఛానెల్‌లు","bn":"লুকানো চ্যানেল"},"Reorder channels":{"hi":"चैनल क्रम बदलें","mr":"वाहिन्यांचा क्रम बदला","ta":"சேனல்களை வரிசைப்படுத்து","te":"ఛానెల్ క్రమం మార్చండి","bn":"চ্যানেলের ক্রম বদলান"},"Add favourites":{"hi":"पसंदीदा जोड़ें","mr":"आवडते जोडा","ta":"பிடித்தவையைச் சேர்","te":"ఇష్టమైనవి జోడించు","bn":"পছন্দ যোগ করুন"},"Add channels":{"hi":"चैनल जोड़ें","mr":"वाहिन्या जोडा","ta":"சேனல்களைச் சேர்","te":"ఛానెల్‌లు జోడించు","bn":"চ্যানেল যোগ করুন"},"New favourites folder":{"hi":"नया पसंदीदा फ़ोल्डर","mr":"नवीन आवडते फोल्डर","ta":"புதிய பிடித்தவை கோப்புறை","te":"కొత్త ఇష్టమైన ఫోల్డర్","bn":"নতুন পছন্দের ফোল্ডার"},"New custom group":{"hi":"नया कस्टम समूह","mr":"नवीन सानुकूल गट","ta":"புதிய தனிப்பயன் குழு","te":"కొత్త కస్టమ్ గ్రూప్","bn":"নতুন কাস্টম গ্রুপ"},"Rename folder":{"hi":"फ़ोल्डर का नाम बदलें","mr":"फोल्डरचे नाव बदला","ta":"கோப்புறை பெயரை மாற்று","te":"ఫోల్డర్ పేరు మార్చు","bn":"ফোল্ডারের নাম বদলান"},"Rename group":{"hi":"समूह का नाम बदलें","mr":"गटाचे नाव बदला","ta":"குழு பெயரை மாற்று","te":"గ్రూప్ పేరు మార్చు","bn":"গ্রুপের নাম বদলান"},"Delete folder":{"hi":"फ़ोल्डर हटाएँ","mr":"फोल्डर हटवा","ta":"கோப்புறையை நீக்கு","te":"ఫోల్డర్ తొలగించు","bn":"ফোল্ডার মুছুন"},"Delete group":{"hi":"समूह हटाएँ","mr":"गट हटवा","ta":"குழுவை நீக்கு","te":"గ్రూప్ తొలగించు","bn":"গ্রুপ মুছুন"},"Hide":{"hi":"छिपाएँ","mr":"लपवा","ta":"மறை","te":"దాచు","bn":"লুকান"},"Unhide":{"hi":"दिखाएँ","mr":"दाखवा","ta":"காட்டு","te":"చూపించు","bn":"দেখান"},"Remove from folder":{"hi":"फ़ोल्डर से हटाएँ","mr":"फोल्डरमधून काढा","ta":"கோப்புறையிலிருந்து நீக்கு","te":"ఫోల్డర్ నుండి తీసివేయి","bn":"ফোল্ডার থেকে সরান"},"Remove from group":{"hi":"समूह से हटाएँ","mr":"गटातून काढा","ta":"குழுவிலிருந்து நீக்கு","te":"గ్రూప్ నుండి తీసివేయి","bn":"গ্রুপ থেকে সরান"},"Remove favourite":{"hi":"पसंदीदा हटाएँ","mr":"आवडते काढा","ta":"பிடித்ததை நீக்கு","te":"ఇష్టాన్ని తీసివేయి","bn":"পছন্দ সরান"},"Unhide all":{"hi":"सभी दिखाएँ","mr":"सर्व दाखवा","ta":"அனைத்தையும் காட்டு","te":"అన్నీ చూపించు","bn":"সব দেখান"},"Reset order":{"hi":"क्रम रीसेट करें","mr":"क्रम रीसेट करा","ta":"வரிசையை மீட்டமை","te":"క్రమం రీసెట్ చేయి","bn":"ক্রম রিসেট করুন"},"Up":{"hi":"ऊपर","mr":"वर","ta":"மேல்","te":"పైకి","bn":"উপরে"},"Down":{"hi":"नीचे","mr":"खाली","ta":"கீழ்","te":"కిందకి","bn":"নিচে"},"Prev":{"hi":"पिछला","mr":"मागील","ta":"முந்தைய","te":"మునుపటి","bn":"আগের"},"Next":{"hi":"अगला","mr":"पुढील","ta":"அடுத்த","te":"తదుపరి","bn":"পরের"},"No hidden channels.":{"hi":"कोई छिपा चैनल नहीं।","mr":"कोणतीही लपलेली वाहिनी नाही.","ta":"மறைக்கப்பட்ட சேனல்கள் இல்லை.","te":"దాచిన ఛానెల్‌లు లేవు.","bn":"কোনো লুকানো চ্যানেল নেই।"},"Profiles & Parental Lock":{"hi":"प्रोफ़ाइल और पेरेंटल लॉक","mr":"प्रोफाइल आणि पालक लॉक","ta":"சுயவிவரங்கள் மற்றும் பெற்றோர் பூட்டு","te":"ప్రొఫైల్స్ & పేరెంటల్ లాక్","bn":"প্রোফাইল ও অভিভাবক লক"},"Who is watching?":{"hi":"कौन देख रहा है?","mr":"कोण पाहत आहे?","ta":"யார் பார்க்கிறார்கள்?","te":"ఎవరు చూస్తున్నారు?","bn":"কে দেখছেন?"},"Profiles":{"hi":"प्रोफ़ाइल","mr":"प्रोफाइल","ta":"சுயவிவரங்கள்","te":"ప్రొఫైల్స్","bn":"প্রোফাইল"},"Add profile":{"hi":"प्रोफ़ाइल जोड़ें","mr":"प्रोफाइल जोडा","ta":"சுயவிவரம் சேர்","te":"ప్రొఫైల్ జోడించు","bn":"প্রোফাইল যোগ করুন"},"New profile":{"hi":"नई प्रोफ़ाइल","mr":"नवीन प्रोफाइल","ta":"புதிய சுயவிவரம்","te":"కొత్త ప్రొఫైల్","bn":"নতুন প্রোফাইল"},"Profile name":{"hi":"प्रोफ़ाइल नाम","mr":"प्रोफाइल नाव","ta":"சுயவிவரப் பெயர்","te":"ప్రొఫైల్ పేరు","bn":"প্রোফাইলের নাম"},"Personal":{"hi":"व्यक्तिगत","mr":"वैयक्तिक","ta":"தனிப்பட்ட","te":"వ్యక్తిగత","bn":"ব্যক্তিগত"},"Family":{"hi":"परिवार","mr":"कुटुंब","ta":"குடும்பம்","te":"కుటుంబం","bn":"পরিবার"},"Kids":{"hi":"बच्चे","mr":"मुले","ta":"குழந்தைகள்","te":"పిల్లలు","bn":"শিশু"},"Kids Mode":{"hi":"किड्स मोड","mr":"किड्स मोड","ta":"குழந்தைகள் பயன்முறை","te":"కిడ్స్ మోడ్","bn":"কিডস মোড"},"Kids Mode active":{"hi":"किड्स मोड चालू है","mr":"किड्स मोड सुरू आहे","ta":"குழந்தைகள் பயன்முறை இயக்கத்தில்","te":"కిడ్స్ మోడ్ యాక్టివ్","bn":"কিডস মোড চালু"},"Parental lock":{"hi":"पेरेंटल लॉक","mr":"पालक लॉक","ta":"பெற்றோர் பூட்டு","te":"పేరెంటల్ లాక్","bn":"অভিভাবক লক"},"Parent PIN":{"hi":"पेरेंट पिन","mr":"पालक पिन","ta":"பெற்றோர் பின்","te":"పేరెంట్ పిన్","bn":"অভিভাবক পিন"},"Set PIN":{"hi":"पिन सेट करें","mr":"पिन सेट करा","ta":"பின் அமை","te":"పిన్ సెట్ చేయి","bn":"পিন সেট করুন"},"Change PIN":{"hi":"पिन बदलें","mr":"पिन बदला","ta":"பின் மாற்று","te":"పిన్ మార్చు","bn":"পিন বদলান"},"Enter parent PIN":{"hi":"पेरेंट पिन दर्ज करें","mr":"पालक पिन टाका","ta":"பெற்றோர் பின்னை உள்ளிடு","te":"పేరెంట్ పిన్ నమోదు చేయండి","bn":"অভিভাবক পিন দিন"},"Incorrect PIN":{"hi":"गलत पिन","mr":"चुकीचा पिन","ta":"தவறான பின்","te":"తప్పు పిన్","bn":"ভুল পিন"},"Set a 4-digit parent PIN":{"hi":"4 अंकों का पेरेंट पिन सेट करें","mr":"4 अंकी पालक पिन सेट करा","ta":"4 இலக்க பெற்றோர் பின்னை அமைக்கவும்","te":"4 అంకెల పేరెంట్ పిన్ సెట్ చేయండి","bn":"৪ সংখ্যার অভিভাবক পিন সেট করুন"},"PIN set":{"hi":"पिन सेट है","mr":"पिन सेट आहे","ta":"பின் அமைக்கப்பட்டது","te":"పిన్ సెట్ అయింది","bn":"পিন সেট আছে"},"Block adult content":{"hi":"वयस्क सामग्री ब्लॉक करें","mr":"प्रौढ सामग्री ब्लॉक करा","ta":"வயதுவந்தோர் உள்ளடக்கத்தைத் தடு","te":"వయోజన కంటెంట్ బ్లాక్ చేయి","bn":"প্রাপ্তবয়স্ক কনটেন্ট ব্লক করুন"},"Locked categories":{"hi":"लॉक की गई श्रेणियाँ","mr":"लॉक केलेल्या श्रेणी","ta":"பூட்டப்பட்ட வகைகள்","te":"లాక్ చేసిన వర్గాలు","bn":"লক করা বিভাগ"},"Locked sources":{"hi":"लॉक किए गए स्रोत","mr":"लॉक केलेले स्रोत","ta":"பூட்டப்பட்ட மூலங்கள்","te":"లాక్ చేసిన మూలాలు","bn":"লক করা সূত্র"},"Require PIN to leave Kids Mode":{"hi":"किड्स मोड छोड़ने के लिए पिन ज़रूरी","mr":"किड्स मोड सोडण्यासाठी पिन आवश्यक","ta":"குழந்தைகள் பயன்முறையை விட்டு வெளியேற பின் தேவை","te":"కిడ్స్ మోడ్ నుండి నిష్క్రమించడానికి పిన్ అవసరం","bn":"কিডস মোড ছাড়তে পিন প্রয়োজন"},"Switch profile":{"hi":"प्रोफ़ाइल बदलें","mr":"प्रोफाइल बदला","ta":"சுயவிவரத்தை மாற்று","te":"ప్రొఫైల్ మార్చండి","bn":"প্রোফাইল বদলান"},"Profiles & Kids mode":{"hi":"प्रोफ़ाइल और किड्स मोड","mr":"प्रोफाइल आणि किड्स मोड","ta":"சுயவிவரங்கள் மற்றும் குழந்தைகள் பயன்முறை","te":"ప్రొఫైల్స్ & కిడ్స్ మోడ్","bn":"প্রোফাইল ও কিডস মোড"},"Parental lock & Kids Mode":{"hi":"पेरेंटल लॉक और किड्स मोड","mr":"पालक लॉक आणि किड्स मोड","ta":"பெற்றோர் பூட்டு மற்றும் குழந்தைகள் பயன்முறை","te":"పేరెంటల్ లాక్ & కిడ్స్ మోడ్","bn":"অভিভাবক লক ও কিডস মোড"},"Create folders and groups, hide channels or change channel order":{"hi":"फ़ोल्डर और समूह बनाएँ, चैनल छिपाएँ या क्रम बदलें","mr":"फोल्डर आणि गट तयार करा, वाहिन्या लपवा किंवा क्रम बदला","ta":"கோப்புறைகள் மற்றும் குழுக்களை உருவாக்கு, சேனல்களை மறை அல்லது வரிசை மாற்று","te":"ఫోల్డర్‌లు & గ్రూపులు సృష్టించండి, ఛానెల్‌లను దాచండి లేదా క్రమం మార్చండి","bn":"ফোল্ডার ও গ্রুপ তৈরি করুন, চ্যানেল লুকান বা ক্রম বদলান"},"Hide channels from Home/Browse/Search or move channels up and down":{"hi":"होम/ब्राउज़/खोज से चैनल छिपाएँ या ऊपर-नीचे करें","mr":"होम/ब्राउज़/शोधमधून वाहिन्या लपवा किंवा वर-खाली करा","ta":"முகப்பு/உலாவு/தேடலில் சேனல்களை மறை அல்லது மேல்-கீழ் நகர்த்து","te":"హోమ్/బ్రౌజ్/శోధన నుండి ఛానెల్‌లను దాచండి లేదా పైకి కిందకి కదిలించండి","bn":"হোম/ব্রাউজ/অনুসন্ধান থেকে চ্যানেল লুকান বা উপরে-নিচে সরান"},"UI Language":{"hi":"UI भाषा","mr":"UI भाषा","ta":"UI மொழி","te":"UI భాష","bn":"UI ভাষা"},"UI language":{"hi":"UI भाषा","mr":"UI भाषा","ta":"UI மொழி","te":"UI భాష","bn":"UI ভাষা"},"Interface language for Lucifer AstraX":{"hi":"Lucifer AstraX की इंटरफ़ेस भाषा","mr":"Lucifer AstraX ची इंटरफेस भाषा","ta":"Lucifer AstraX இன் இடைமுக மொழி","te":"Lucifer AstraX ఇంటర్‌ఫేస్ భాష","bn":"Lucifer AstraX এর ইন্টারফেস ভাষা"},"Choose the language for menus, dialogs and new feature screens.":{"hi":"मेन्यू, डायलॉग और नई सुविधाओं की भाषा चुनें।","mr":"मेनू, डायलॉग आणि नवीन वैशिष्ट्यांची भाषा निवडा.","ta":"மெனுக்கள், உரையாடல்கள் மற்றும் புதிய அம்சங்களுக்கான மொழியைத் தேர்ந்தெடுக்கவும்.","te":"మెనూలు, డైలాగ్‌లు మరియు కొత్త ఫీచర్ స్క్రీన్‌ల కోసం భాషను ఎంచుకోండి.","bn":"মেনু, ডায়ালগ ও নতুন ফিচার পর্দার ভাষা বেছে নিন।"},"TV & Desktop Controls":{"hi":"टीवी और डेस्कटॉप नियंत्रण","mr":"टीव्ही आणि डेस्कटॉप नियंत्रण","ta":"டிவி மற்றும் டெஸ்க்டாப் கட்டுப்பாடுகள்","te":"టీవీ & డెస్క్‌టాప్ నియంత్రణలు","bn":"টিভি ও ডেস্কটপ নিয়ন্ত্রণ"},"TV & Remote Controls":{"hi":"टीवी और रिमोट नियंत्रण","mr":"टीव्ही आणि रिमोट नियंत्रण","ta":"டிவி மற்றும் ரிமோட் கட்டுப்பாடுகள்","te":"టీవీ & రిమోట్ నియంత్రణలు","bn":"টিভি ও রিমোট নিয়ন্ত্রণ"},"Quick channel zapping":{"hi":"तेज़ चैनल ज़ैपिंग","mr":"जलद चॅनेल झॅपिंग","ta":"விரைவு சேனல் மாற்றம்","te":"వేగవంతమైన ఛానెల్ జాపింగ్","bn":"দ্রুত চ্যানেল জ্যাপিং"},"Ch+ / Ch− switches channels; type a channel number for direct tuning; press Recall for the last channel.":{"hi":"Ch+ / Ch− से चैनल बदलें; सीधे नंबर टाइप करें; पिछले चैनल के लिए Recall दबाएँ।","mr":"Ch+ / Ch− ने वाहिनी बदला; थेट क्रमांक टाइप करा; मागील वाहिनीसाठी Recall दाबा.","ta":"Ch+ / Ch− சேனலை மாற்றும்; நேரடி எண்ணை உள்ளிடவும்; கடைசி சேனலுக்கு Recall அழுத்தவும்.","te":"Ch+ / Ch− ఛానెల్ మారుస్తుంది; నేరుగా నంబర్ టైప్ చేయండి; చివరి ఛానెల్ కోసం Recall నొక్కండి.","bn":"Ch+ / Ch− চ্যানেল বদলায়; সরাসরি নম্বর টাইপ করুন; শেষ চ্যানেলের জন্য Recall চাপুন।"},"Recent channels & mini player":{"hi":"हाल के चैनल और मिनी प्लेयर","mr":"अलीकडील वाहिन्या आणि मिनी प्लेयर","ta":"சமீபத்திய சேனல்கள் மற்றும் மினி பிளேயர்","te":"ఇటీవలి ఛానెల్‌లు & మినీ ప్లేయర్","bn":"সাম্প্রতিক চ্যানেল ও মিনি প্লেয়ার"},"Show a floating mini player and a Recents row while browsing channels.":{"hi":"चैनल ब्राउज़ करते समय फ़्लोटिंग मिनी प्लेयर और हाल के चैनल दिखाएँ।","mr":"वाहिन्या ब्राउझ करताना फ्लोटिंग मिनी प्लेयर आणि अलीकडील वाहिन्या दाखवा.","ta":"சேனல்களை உலாவும்போது மிதக்கும் மினி பிளேயர் மற்றும் சமீபத்திய சேனல்களைக் காட்டு.","te":"ఛానెల్‌లను బ్రౌజ్ చేస్తున్నప్పుడు ఫ్లోటింగ్ మినీ ప్లేయర్ మరియు ఇటీవలి ఛానెల్‌లను చూపించు.","bn":"চ্যানেল ব্রাউজ করার সময় ফ্লোটিং মিনি প্লেয়ার ও সাম্প্রতিক চ্যানেল দেখান।"},"Voice search":{"hi":"बोलकर खोजें","mr":"बोलून शोधा","ta":"குரல் தேடல்","te":"వాయిస్ శోధన","bn":"ভয়েস অনুসন্ধান"},"Use Google Assistant / remote voice button to search channels, guide and VOD.":{"hi":"Google Assistant / रिमोट वॉइस बटन से चैनल, गाइड और VOD खोजें।","mr":"Google Assistant / रिमोट व्हॉइस बटनाने वाहिन्या, गाइड आणि VOD शोधा.","ta":"Google Assistant / ரிமோட் குரல் பொத்தானைக் கொண்டு சேனல், கைடு, VOD தேடுங்கள்.","te":"Google Assistant / రిమోట్ వాయిస్ బటన్‌తో ఛానెల్‌లు, గైడ్, VOD వెతకండి.","bn":"Google Assistant / রিমোট ভয়েস বোতাম দিয়ে চ্যানেল, গাইড ও VOD খুঁজুন।"},"Watch Next on Android TV home":{"hi":"Android TV होम पर Watch Next","mr":"Android TV होमवर Watch Next","ta":"Android TV முகப்பில் Watch Next","te":"Android TV హోమ్‌లో Watch Next","bn":"Android TV হোমে Watch Next"},"Publish favourites and recent channels to the Android TV home screen.":{"hi":"पसंदीदा और हाल के चैनल Android TV होम स्क्रीन पर दिखाएँ।","mr":"आवडत्या आणि अलीकडील वाहिन्या Android TV होम स्क्रीनवर दाखवा.","ta":"பிடித்தவை மற்றும் சமீபத்திய சேனல்களை Android TV முகப்புத் திரையில் வெளியிடு.","te":"ఇష్టమైనవి మరియు ఇటీవలి ఛానెల్‌లను Android TV హోమ్ స్క్రీన్‌కు పంపండి.","bn":"পছন্দের ও সাম্প্রতিক চ্যানেল Android TV হোম স্ক্রিনে প্রকাশ করুন।"},"Decoder mode":{"hi":"डिकोडर मोड","mr":"डिकोडर मोड","ta":"டிகோடர் பயன்முறை","te":"డీకోడర్ మోడ్","bn":"ডিকোডার মোড"},"Auto / Hardware / Software video decoder for Android TV.":{"hi":"Android TV के लिए Auto / Hardware / Software वीडियो डिकोडर।","mr":"Android TV साठी Auto / Hardware / Software व्हिडिओ डिकोडर.","ta":"Android TV க்கான Auto / Hardware / Software வீடியோ டிகோடர்.","te":"Android TV కోసం Auto / Hardware / Software వీడియో డీకోడర్.","bn":"Android TV এর জন্য Auto / Hardware / Software ভিডিও ডিকোডার।"},"Tunneled playback (4K)":{"hi":"टनल्ड प्लेबैक (4K)","mr":"टनेल्ड प्लेबॅक (4K)","ta":"டன்னல்டு பிளேபேக் (4K)","te":"టన్నెల్డ్ ప్లేబ్యాక్ (4K)","bn":"টানেলড প্লেব্যাক (4K)"},"Use tunneled MediaCodec playback for smoother 4K on supported Android TV devices.":{"hi":"समर्थित Android TV पर स्मूद 4K के लिए टनल्ड MediaCodec प्लेबैक।","mr":"समर्थित Android TV वर स्मूद 4K साठी टनेल्ड MediaCodec प्लेबॅक.","ta":"ஆதரிக்கப்படும் Android TV இல் மென்மையான 4K க்கு டன்னல்டு MediaCodec பிளேபேக்.","te":"మద్దతు ఉన్న Android TV లలో స్మూత్ 4K కోసం టన్నెల్డ్ MediaCodec ప్లేబ్యాక్.","bn":"সমর্থিত Android TV-তে মসৃণ 4K-এর জন্য টানেলড MediaCodec প্লেব্যাক।"},"Auto":{"hi":"ऑटो","mr":"ऑटो","ta":"தானியங்கி","te":"ఆటో","bn":"অটো"},"Hardware":{"hi":"हार्डवेयर","mr":"हार्डवेअर","ta":"வன்பொருள்","te":"హార్డ్‌వేర్","bn":"হার্ডওয়্যার"},"Software":{"hi":"सॉफ्टवेयर","mr":"सॉफ्टवेअर","ta":"மென்பொருள்","te":"సాఫ్ట్‌వేర్","bn":"সফটওয়্যার"},"Mini player":{"hi":"मिनी प्लेयर","mr":"मिनी प्लेयर","ta":"மினி பிளேயர்","te":"మినీ ప్లేయర్","bn":"মিনি প্লেয়ার"},"Always-on-top mini player":{"hi":"ऑलवेज़-ऑन-टॉप मिनी प्लेयर","mr":"नेहमी-वर मिनी प्लेयर","ta":"எப்போதும் மேலே இருக்கும் மினி பிளேயர்","te":"ఎల్లప్పుడూ పైన ఉండే మినీ ప్లేయర్","bn":"সর্বদা উপরে থাকা মিনি প্লেয়ার"},"Shrink the app to a compact always-on-top video window and restore it with one click.":{"hi":"ऐप को छोटी हमेशा ऊपर रहने वाली वीडियो विंडो में बदलें और एक क्लिक में वापस लाएँ।","mr":"अॅपला लहान नेहमी वर राहणाऱ्या व्हिडिओ विंडोमध्ये बदला आणि एका क्लिकमध्ये परत आणा.","ta":"செயலியை எப்போதும் மேலே இருக்கும் சிறிய வீடியோ சாளரமாகக் குறைத்து ஒரே கிளிக்கில் மீட்டமைக்கவும்.","te":"యాప్‌ను ఎల్లప్పుడూ పైన ఉండే చిన్న వీడియో విండోగా చిన్నది చేసి ఒక క్లిక్‌తో పునరుద్ధరించండి.","bn":"অ্যাপকে সর্বদা উপরে থাকা ছোট ভিডিও উইন্ডোতে ছোট করুন ও এক ক্লিকে ফিরিয়ে আনুন।"},"Picture-in-Picture":{"hi":"पिक्चर-इन-पिक्चर","mr":"पिक्चर-इन-पिक्चर","ta":"பிக்சர்-இன்-பிக்சர்","te":"పిక్చర్-ఇన్-పిక్చర్","bn":"পিকচার-ইন-পিকচার"},"Open PiP mode":{"hi":"PiP मोड खोलें","mr":"PiP मोड उघडा","ta":"PiP பயன்முறையைத் திற","te":"PiP మోడ్ తెరవండి","bn":"PiP মোড খুলুন"},"Float the live video above other desktop apps.":{"hi":"लाइव वीडियो को अन्य डेस्कटॉप ऐप्स के ऊपर दिखाएँ।","mr":"लाइव्ह व्हिडिओ इतर डेस्कटॉप अॅप्सवर दाखवा.","ta":"நேரலை வீடியோவை மற்ற டெஸ்க்டாப் செயலிகளுக்கு மேலே மிதக்கச் செய்.","te":"లైవ్ వీడియోను ఇతర డెస్క్‌టాప్ యాప్‌ల పైన తేలియాడేలా చేయండి.","bn":"লাইভ ভিডিও অন্য ডেস্কটপ অ্যাপের উপরে ভাসান।"},"Open new window":{"hi":"नई विंडो खोलें","mr":"नवीन विंडो उघडा","ta":"புதிய சாளரத்தைத் திற","te":"కొత్త విండో తెరవండి","bn":"নতুন উইন্ডো খুলুন"},"Open another independent Lucifer AstraX window.":{"hi":"एक और स्वतंत्र Lucifer AstraX विंडो खोलें।","mr":"आणखी एक स्वतंत्र Lucifer AstraX विंडो उघडा.","ta":"மற்றொரு தனித்த Lucifer AstraX சாளரத்தைத் திற.","te":"మరో స్వతంత్ర Lucifer AstraX విండో తెరవండి.","bn":"আরেকটি স্বতন্ত্র Lucifer AstraX উইন্ডো খুলুন।"},"Keyboard shortcuts":{"hi":"कीबोर्ड शॉर्टकट","mr":"कीबोर्ड शॉर्टकट","ta":"விசைப்பலகை குறுக்குவழிகள்","te":"కీబోర్డ్ షార్ట్‌కట్‌లు","bn":"কীবোর্ড শর্টকাট"},"Space play/pause, arrows seek/volume, F fullscreen, P PiP, T mini player, M mute, digits zap, 0–9 channel number.":{"hi":"Space प्ले/पॉज़, तीर सीक/वॉल्यूम, F फुलस्क्रीन, P PiP, T मिनी प्लेयर, M म्यूट, अंकों से चैनल नंबर।","mr":"Space प्ले/पॉज, बाण सीक/व्हॉल्यूम, F फुलस्क्रीन, P PiP, T मिनी प्लेयर, M म्यूट, अंकांनी चॅनेल क्रमांक.","ta":"Space இயக்கு/இடைநிறுத்து, அம்புகள் தேடல்/ஒலி, F முழுத்திரை, P PiP, T மினி பிளேயர், M ஒலியை முடக்கு, எண்களால் சேனல் எண்.","te":"Space ప్లే/పాజ్, బాణాలు సీక్/వాల్యూమ్, F ఫుల్‌స్క్రీన్, P PiP, T మినీ ప్లేయర్, M మ్యూట్, అంకెలతో ఛానెల్ నంబర్.","bn":"Space প্লে/পজ, তীর সিক/ভলিউম, F ফুলস্ক্রিন, P PiP, T মিনি প্লেয়ার, M মিউট, অঙ্ক দিয়ে চ্যানেল নম্বর।"},"Start recording":{"hi":"रिकॉर्डिंग शुरू करें","mr":"रेकॉर्डिंग सुरू करा","ta":"பதிவு செய்யத் தொடங்கு","te":"రికార్డింగ్ ప్రారంభించు","bn":"রেকর্ডিং শুরু করুন"},"Stop recording":{"hi":"रिकॉर्डिंग रोकें","mr":"रेकॉर्डिंग थांबवा","ta":"பதிவை நிறுத்து","te":"రికార్డింగ్ ఆపు","bn":"রেকর্ডিং বন্ধ করুন"},"Recording":{"hi":"रिकॉर्डिंग","mr":"रेकॉर्डिंग","ta":"பதிவு செய்கிறது","te":"రికార్డింగ్","bn":"রেকর্ডিং"},"Record the current stream to a WebM file from the system tray.":{"hi":"सिस्टम ट्रे से मौजूदा स्ट्रीम को WebM फ़ाइल में रिकॉर्ड करें।","mr":"सिस्टम ट्रेमधून सध्याची स्ट्रीम WebM फाइलमध्ये रेकॉर्ड करा.","ta":"தற்போதைய ஸ்ட்ரீமை சிஸ்டம் டிரேயிலிருந்து WebM கோப்பாக பதிவு செய்.","te":"ప్రస్తుత స్ట్రీమ్‌ను సిస్టమ్ ట్రే నుండి WebM ఫైల్‌గా రికార్డ్ చేయండి.","bn":"সিস্টেম ট্রে থেকে বর্তমান স্ট্রিম WebM ফাইলে রেকর্ড করুন।"},"Open recordings folder":{"hi":"रिकॉर्डिंग फ़ोल्डर खोलें","mr":"रेकॉर्डिंग फोल्डर उघडा","ta":"பதிவுகள் கோப்புறையைத் திற","te":"రికార్డింగ్‌ల ఫోల్డర్ తెరవండి","bn":"রেকর্ডিং ফোল্ডার খুলুন"},"Last channel":{"hi":"पिछला चैनल","mr":"मागील वाहिनी","ta":"கடைசி சேனல்","te":"చివరి ఛానెల్","bn":"শেষ চ্যানেল"},"Recent channels":{"hi":"हाल के चैनल","mr":"अलीकडील वाहिन्या","ta":"சமீபத்திய சேனல்கள்","te":"ఇటీవలి ఛానెల్‌లు","bn":"সাম্প্রতিক চ্যানেল"},"Minimize player":{"hi":"प्लेयर छोटा करें","mr":"प्लेयर लहान करा","ta":"பிளேயரைச் சிறிதாக்கு","te":"ప్లేయర్‌ను చిన్నది చేయి","bn":"প্লেয়ার ছোট করুন"},"Close mini player":{"hi":"मिनी प्लेयर बंद करें","mr":"मिनी प्लेयर बंद करा","ta":"மினி பிளேயரை மூடு","te":"మినీ ప్లేయర్ మూసివేయి","bn":"মিনি প্লেয়ার বন্ধ করুন"},"Play or pause":{"hi":"चलाएँ या रोकें","mr":"प्ले किंवा थांबवा","ta":"இயக்கு அல்லது இடைநிறுத்து","te":"ప్లే లేదా పాజ్","bn":"চালান বা থামান"},"Previous channel":{"hi":"पिछला चैनल","mr":"मागील वाहिनी","ta":"முந்தைய சேனல்","te":"మునుపటి ఛానెల్","bn":"আগের চ্যানেল"},"Next channel":{"hi":"अगला चैनल","mr":"पुढील वाहिनी","ta":"அடுத்த சேனல்","te":"తదుపరి ఛానెల్","bn":"পরের চ্যানেল"},"Mute or unmute":{"hi":"आवाज़ बंद/चालू करें","mr":"आवाज बंद/चालू करा","ta":"ஒலியை முடக்கு/இயக்கு","te":"మ్యూట్ లేదా అన్‌మ్యూట్","bn":"শব্দ বন্ধ/চালু করুন"},"Video quality":{"hi":"वीडियो गुणवत्ता","mr":"व्हिडिओ गुणवत्ता","ta":"வீடியோ தரம்","te":"వీడియో నాణ్యత","bn":"ভিডিও গুণমান"},"Audio track":{"hi":"ऑडियो ट्रैक","mr":"ऑडिओ ट्रॅक","ta":"ஒலி டிராக்","te":"ఆడియో ట్రాక్","bn":"অডিও ট্র্যাক"},"Subtitles":{"hi":"सबटाइटल","mr":"उपशीर्षके","ta":"வசன வரிகள்","te":"సబ్‌టైటిల్స్","bn":"সাবটাইটেল"},"Aspect ratio":{"hi":"आस्पेक्ट अनुपात","mr":"आस्पेक्ट गुणोत्तर","ta":"விகிதம்","te":"ఆస్పెక్ట్ నిష్పత్తి","bn":"আসপেক্ট অনুপাত"},"Sleep timer":{"hi":"स्लीप टाइमर","mr":"स्लीप टायमर","ta":"தூக்க டைமர்","te":"స్లీప్ టైమర్","bn":"স্লিপ টাইমার"},"Fullscreen":{"hi":"फुलस्क्रीन","mr":"फुलस्क्रीन","ta":"முழுத்திரை","te":"ఫుల్‌స్క్రీన్","bn":"ফুলস্ক্রিন"},"Retry stream":{"hi":"स्ट्रीम फिर आज़माएँ","mr":"स्ट्रीम पुन्हा प्रयत्न","ta":"ஸ்ட்ரீமை மீண்டும் முயற்சி","te":"స్ట్రీమ్ మళ్లీ ప్రయత్నించు","bn":"স্ট্রিম আবার চেষ্টা করুন"},"Player volume":{"hi":"प्लेयर वॉल्यूम","mr":"प्लेयर व्हॉल्यूम","ta":"பிளேயர் ஒலி அளவு","te":"ప్లేయర్ వాల్యూమ్","bn":"প্লেয়ার ভলিউম"},"Muted":{"hi":"म्यूट","mr":"म्यूट","ta":"ஒலி முடக்கப்பட்டது","te":"మ్యూట్","bn":"মিউট"},"Unmuted":{"hi":"आवाज़ चालू","mr":"आवाज चालू","ta":"ஒலி இயக்கத்தில்","te":"అన్‌మ్యూట్","bn":"শব্দ চালু"},"Paused":{"hi":"रुका हुआ","mr":"थांबले","ta":"இடைநிறுத்தப்பட்டது","te":"పాజ్ అయింది","bn":"বিরত"},"Playing":{"hi":"चल रहा है","mr":"सुरू आहे","ta":"இயங்குகிறது","te":"ప్లే అవుతోంది","bn":"চলছে"},"Live stream - seeking is not available":{"hi":"लाइव स्ट्रीम - सीक उपलब्ध नहीं है","mr":"लाइव्ह स्ट्रीम - सीक उपलब्ध नाही","ta":"நேரலை ஸ்ட்ரீம் - தேடல் கிடைக்கவில்லை","te":"లైవ్ స్ట్రీమ్ - సీక్ అందుబాటులో లేదు","bn":"লাইভ স্ট্রিম - সিক উপলব্ধ নয়"},"StreamBox sources":{"hi":"StreamBox स्रोत","mr":"StreamBox स्रोत","ta":"StreamBox மூலங்கள்","te":"StreamBox మూలాలు","bn":"StreamBox সূত্র"},"Choose active sources · add, edit links or remove":{"hi":"सक्रिय स्रोत चुनें · लिंक जोड़ें, बदलें या हटाएँ","mr":"सक्रिय स्रोत निवडा · लिंक जोडा, बदला किंवा काढा","ta":"செயலில் உள்ள மூலங்களைத் தேர்வு செய் · இணைப்புகளைச் சேர், திருத்து அல்லது நீக்கு","te":"యాక్టివ్ మూలాలను ఎంచుకోండి · లింక్‌లు జోడించండి, సవరించండి లేదా తీసివేయండి","bn":"সক্রিয় সূত্র বাছুন · লিংক যোগ, সম্পাদনা বা মুছুন"},"Free TV playlist link":{"hi":"फ्री टीवी प्लेलिस्ट लिंक","mr":"फ्री टीव्ही प्लेलिस्ट लिंक","ta":"இலவச டிவி பிளேலிஸ்ட் இணைப்பு","te":"ఫ్రీ టీవీ ప్లేలిస్ట్ లింక్","bn":"ফ্রি টিভি প্লেলিস্ট লিংক"},"Paste a StreamBox link and save it as the Main source":{"hi":"StreamBox लिंक पेस्ट करें और मुख्य स्रोत के रूप में सहेजें","mr":"StreamBox लिंक पेस्ट करा आणि मुख्य स्रोत म्हणून जतन करा","ta":"StreamBox இணைப்பை ஒட்டி முதன்மை மூலமாகச் சேமி","te":"StreamBox లింక్‌ను పేస్ట్ చేసి ప్రధాన మూలంగా సేవ్ చేయండి","bn":"StreamBox লিংক পেস্ট করে প্রধান সূত্র হিসেবে সংরক্ষণ করুন"},"Phone remote & sync":{"hi":"फोन रिमोट और सिंक","mr":"फोन रिमोट आणि सिंक","ta":"ஃபோன் ரிமோட் மற்றும் ஒத்திசைவு","te":"ఫోన్ రిమోట్ & సింక్","bn":"ফোন রিমোট ও সিঙ্ক"},"Playback & buffer":{"hi":"प्लेबैक और बफ़र","mr":"प्लेबॅक आणि बफर","ta":"பிளேபேக் மற்றும் இடையகம்","te":"ప్లేబ్యాక్ & బఫర్","bn":"প্লেব্যাক ও বাফার"},"Quality, subtitles, aspect, auto-reconnect, buffer size and PiP":{"hi":"गुणवत्ता, सबटाइटल, आस्पेक्ट, ऑटो-रीकनेक्ट, बफ़र आकार और PiP","mr":"गुणवत्ता, उपशीर्षके, आस्पेक्ट, ऑटो-रीकनेक्ट, बफर आकार आणि PiP","ta":"தரம், வசன வரிகள், விகிதம், தானியங்கி மறுஇணைப்பு, இடையக அளவு மற்றும் PiP","te":"నాణ్యత, సబ్‌టైటిల్స్, ఆస్పెక్ట్, ఆటో-రీకనెక్ట్, బఫర్ పరిమాణం & PiP","bn":"গুণমান, সাবটাইটেল, আসপেক্ট, অটো-রিকানেক্ট, বাফার আকার ও PiP"},"TV Guide & Reminders":{"hi":"टीवी गाइड और रिमाइंडर","mr":"टीव्ही गाइड आणि स्मरण","ta":"டிவி கைடு மற்றும் நினைவூட்டல்கள்","te":"టీవీ గైడ్ & రిమైండర్‌లు","bn":"টিভি গাইড ও রিমাইন্ডার"},"EPG timeline grid, programme search, reminders and catch-up":{"hi":"EPG टाइमलाइन ग्रिड, कार्यक्रम खोज, रिमाइंडर और कैच-अप","mr":"EPG टाइमलाइन ग्रिड, कार्यक्रम शोध, स्मरण आणि कॅच-अप","ta":"EPG காலவரிசை கட்டம், நிகழ்ச்சித் தேடல், நினைவூட்டல்கள் மற்றும் கேட்ச்-அப்","te":"EPG టైమ్‌లైన్ గ్రిడ్, కార్యక్రమ శోధన, రిమైండర్‌లు & క్యాచ్-అప్","bn":"EPG টাইমলাইন গ্রিড, অনুষ্ঠান অনুসন্ধান, রিমাইন্ডার ও ক্যাচ-আপ"},"Source health":{"hi":"स्रोत स्वास्थ्य","mr":"स्रोत स्थिती","ta":"மூல ஆரோக்கியம்","te":"మూలాల ఆరోగ్యం","bn":"সূত্রের স্বাস্থ্য"},"Latency, channel counts, last success and expired ID detection":{"hi":"लेटेंसी, चैनल संख्या, अंतिम सफलता और समाप्त ID पहचान","mr":"लेटन्सी, वाहिनी संख्या, शेवटचे यश आणि कालबाह्य ID ओळख","ta":"தாமதம், சேனல் எண்ணிக்கை, கடைசி வெற்றி மற்றும் காலாவதியான ID கண்டறிதல்","te":"లేటెన్సీ, ఛానెల్ సంఖ్యలు, చివరి విజయం & గడువు ముగిసిన ID గుర్తింపు","bn":"লেটেন্সি, চ্যানেল সংখ্যা, শেষ সাফল্য ও মেয়াদোত্তীর্ণ ID শনাক্তকরণ"},"Channel languages":{"hi":"चैनल भाषाएँ","mr":"वाहिनी भाषा","ta":"சேனல் மொழிகள்","te":"ఛానెల్ భాషలు","bn":"চ্যানেল ভাষা"},"Multi-select channel languages":{"hi":"कई चैनल भाषाएँ चुनें","mr":"अनेक वाहिनी भाषा निवडा","ta":"பல சேனல் மொழிகளைத் தேர்வு செய்","te":"బహుళ ఛానెల్ భాషలను ఎంచుకోండి","bn":"একাধিক চ্যানেল ভাষা বাছুন"},"Appearance":{"hi":"दिखावट","mr":"दिसणे","ta":"தோற்றம்","te":"రూపం","bn":"চেহারা"},"Fonts, theme and liquid glass":{"hi":"फ़ॉन्ट, थीम और लिक्विड ग्लास","mr":"फॉन्ट, थीम आणि लिक्विड ग्लास","ta":"எழுத்துரு, தீம் மற்றும் லிக்விட் கிளாஸ்","te":"ఫాంట్లు, థీమ్ & లిక్విడ్ గ్లాస్","bn":"ফন্ট, থিম ও লিকুইড গ্লাস"},"Refresh StreamBox":{"hi":"StreamBox रीफ़्रेश करें","mr":"StreamBox रिफ्रेश करा","ta":"StreamBox புதுப்பி","te":"StreamBox రిఫ్రెష్ చేయి","bn":"StreamBox রিফ্রেশ করুন"},"Fetch fresh links without losing working sources":{"hi":"काम करने वाले स्रोत खोए बिना नए लिंक लाएँ","mr":"कार्यरत स्रोत न गमावता नवीन लिंक आणा","ta":"செயல்படும் மூலங்களை இழக்காமல் புதிய இணைப்புகளைப் பெறு","te":"పనిచేసే మూలాలను కోల్పోకుండా కొత్త లింక్‌లను తీసుకురండి","bn":"কাজ করা সূত্র না হারিয়ে নতুন লিংক আনুন"},"Startup screen":{"hi":"शुरुआती स्क्रीन","mr":"सुरुवाती स्क्रीन","ta":"தொடக்கத் திரை","te":"ప్రారంభ స్క్రీన్","bn":"শুরুর পর্দা"},"Choose where the app opens":{"hi":"ऐप कहाँ खुले, चुनें","mr":"अॅप कुठे उघडेल ते निवडा","ta":"செயலி எங்கு திறக்க வேண்டும் எனத் தேர்வு செய்","te":"యాప్ ఎక్కడ తెరవాలో ఎంచుకోండి","bn":"অ্যাপ কোথায় খুলবে বাছুন"},"Clear favourites":{"hi":"पसंदीदा साफ़ करें","mr":"आवडते साफ करा","ta":"பிடித்தவைகளை அழி","te":"ఇష్టమైనవి తొలగించు","bn":"পছন্দের মুছুন"},"Remove every saved channel":{"hi":"सहेजे गए सभी चैनल हटाएँ","mr":"जतन केलेल्या सर्व वाहिन्या काढा","ta":"சேமித்த அனைத்து சேனல்களையும் நீக்கு","te":"సేవ్ చేసిన అన్ని ఛానెల్‌లను తీసివేయి","bn":"সংরক্ষিত সব চ্যানেল সরান"},"Clear recently watched":{"hi":"हाल में देखे गए साफ़ करें","mr":"अलीकडे पाहिलेले साफ करा","ta":"சமீபத்தில் பார்த்ததை அழி","te":"ఇటీవల చూసినవి తొలగించు","bn":"সাম্প্রতিক দেখা মুছুন"},"Return source, language and category to defaults":{"hi":"स्रोत, भाषा और श्रेणी डिफ़ॉल्ट पर लौटाएँ","mr":"स्रोत, भाषा आणि श्रेणी डीफॉल्टवर परत आणा","ta":"மூலம், மொழி, வகையை இயல்புநிலைக்கு மீட்டமை","te":"మూలం, భాష, వర్గాన్ని డిఫాల్ట్‌కు తిరిగి తీసుకురండి","bn":"সূত্র, ভাষা ও বিভাগ ডিফল্টে ফেরান"},"Check for updates":{"hi":"अपडेट जाँचें","mr":"अपडेट तपासा","ta":"புதுப்பிப்புகளைச் சரிபார்","te":"అప్‌డేట్‌ల కోసం తనిఖీ చేయి","bn":"আপডেট পরীক্ষা করুন"},"About Lucifer AstraX":{"hi":"Lucifer AstraX के बारे में","mr":"Lucifer AstraX बद्दल","ta":"Lucifer AstraX பற்றி","te":"Lucifer AstraX గురించి","bn":"Lucifer AstraX সম্পর্কে"},"StreamBox, browsing and appearance":{"hi":"StreamBox, ब्राउज़िंग और दिखावट","mr":"StreamBox, ब्राउझिंग आणि दिसणे","ta":"StreamBox, உலாவல் மற்றும் தோற்றம்","te":"StreamBox, బ్రౌజింగ్ & రూపం","bn":"StreamBox, ব্রাউজিং ও চেহারা"},"General":{"hi":"सामान्य","mr":"सामान्य","ta":"பொது","te":"సాధారణం","bn":"সাধারণ"},"Library":{"hi":"लाइब्रेरी","mr":"लायब्ररी","ta":"நூலகம்","te":"లైబ్రరీ","bn":"লাইব্রেরি"},"About":{"hi":"जानकारी","mr":"माहिती","ta":"பற்றி","te":"గురించి","bn":"সম্পর্কে"},"Sources refreshed":{"hi":"स्रोत रीफ़्रेश हुए","mr":"स्रोत रिफ्रेश झाले","ta":"மூலங்கள் புதுப்பிக்கப்பட்டன","te":"మూలాలు రిఫ్రెష్ అయ్యాయి","bn":"সূত্র রিফ্রেশ হয়েছে"},"Filters reset":{"hi":"फ़िल्टर रीसेट हुए","mr":"फिल्टर रिसेट झाले","ta":"வடிகட்டிகள் மீட்டமைக்கப்பட்டன","te":"ఫిల్టర్‌లు రీసెట్ అయ్యాయి","bn":"ফিল্টার রিসেট হয়েছে"},"Added to favourites":{"hi":"पसंदीदा में जोड़ा गया","mr":"आवडत्यांत जोडले","ta":"பிடித்தவையில் சேர்க்கப்பட்டது","te":"ఇష్టమైనవాటికి జోడించబడింది","bn":"পছন্দে যোগ হয়েছে"},"Removed from favourites":{"hi":"पसंदीदा से हटाया गया","mr":"आवडत्यांतून काढले","ta":"பிடித்தவையிலிருந்து நீக்கப்பட்டது","te":"ఇష్టమైనవాటి నుండి తీసివేయబడింది","bn":"পছন্দ থেকে সরানো হয়েছে"},"Profile switched":{"hi":"प्रोफ़ाइल बदल गई","mr":"प्रोफाइल बदलले","ta":"சுயவிவரம் மாற்றப்பட்டது","te":"ప్రొఫైల్ మార్చబడింది","bn":"প্রোফাইল বদলানো হয়েছে"},"Enter a name first":{"hi":"पहले नाम दर्ज करें","mr":"आधी नाव टाका","ta":"முதலில் பெயரை உள்ளிடவும்","te":"ముందు పేరు నమోదు చేయండి","bn":"আগে নাম দিন"},"No results match your search and filters.":{"hi":"आपकी खोज और फ़िल्टर से कोई नतीजा नहीं मिला।","mr":"तुमचा शोध आणि फिल्टरशी जुळणारा निकाल नाही.","ta":"உங்கள் தேடல் மற்றும் வடிகட்டிகளுடன் பொருந்தும் முடிவுகள் இல்லை.","te":"మీ శోధన మరియు ఫిల్టర్‌లకు సరిపోయే ఫలితాలు లేవు.","bn":"আপনার অনুসন্ধান ও ফিল্টারের সঙ্গে মিলছে এমন ফলাফল নেই।"},"Try a shorter keyword or reset a filter.":{"hi":"छोटा कीवर्ड आज़माएँ या फ़िल्टर रीसेट करें।","mr":"लहान कीवर्ड वापरा किंवा फिल्टर रीसेट करा.","ta":"சிறிய சொல்லை முயற்சிக்கவும் அல்லது வடிகட்டியை மீட்டமைக்கவும்.","te":"చిన్న కీవర్డ్ ప్రయత్నించండి లేదా ఫిల్టర్ రీసెట్ చేయండి.","bn":"ছোট কীওয়ার্ড চেষ্টা করুন বা ফিল্টার রিসেট করুন।"},"Nothing here yet":{"hi":"यहाँ अभी कुछ नहीं है","mr":"इथे अजून काही नाही","ta":"இங்கே இன்னும் எதுவும் இல்லை","te":"ఇక్కడ ఇంకా ఏమీ లేదు","bn":"এখানে এখনো কিছু নেই"},"Continue watching":{"hi":"देखना जारी रखें","mr":"पाहणे सुरू ठेवा","ta":"பார்ப்பதைத் தொடர்","te":"చూడటం కొనసాగించండి","bn":"দেখা চালিয়ে যান"},"Recently watched":{"hi":"हाल में देखा","mr":"अलीकडे पाहिलेले","ta":"சமீபத்தில் பார்த்தது","te":"ఇటీవల చూసినవి","bn":"সাম্প্রতিক দেখা"},"Your favourites":{"hi":"आपके पसंदीदा","mr":"तुमचे आवडते","ta":"உங்கள் பிடித்தவை","te":"మీ ఇష్టమైనవి","bn":"আপনার পছন্দের"},"Loading StreamBox sources…":{"hi":"StreamBox स्रोत लोड हो रहे हैं…","mr":"StreamBox स्रोत लोड होत आहेत…","ta":"StreamBox மூலங்கள் ஏற்றப்படுகின்றன…","te":"StreamBox మూలాలు లోడ్ అవుతున్నాయి…","bn":"StreamBox সূত্র লোড হচ্ছে…"},"No catalogue loaded. Pull down to retry.":{"hi":"कोई कैटलॉग लोड नहीं हुआ। दोबारा कोशिश के लिए नीचे खींचें।","mr":"कॅटलॉग लोड झाला नाही. पुन्हा प्रयत्नासाठी खाली ओढा.","ta":"பட்டியல் ஏற்றப்படவில்லை. மீண்டும் முயற்சிக்க கீழே இழுக்கவும்.","te":"కేటలాగ్ లోడ్ కాలేదు. మళ్లీ ప్రయత్నించడానికి కిందకి లాగండి.","bn":"ক্যাটালগ লোড হয়নি। আবার চেষ্টা করতে নিচে টানুন।"},"Refreshing StreamBox sources…":{"hi":"StreamBox स्रोत रीफ़्रेश हो रहे हैं…","mr":"StreamBox स्रोत रिफ्रेश होत आहेत…","ta":"StreamBox மூலங்கள் புதுப்பிக்கப்படுகின்றன…","te":"StreamBox మూలాలు రిఫ్రెష్ అవుతున్నాయి…","bn":"StreamBox সূত্র রিফ্রেশ হচ্ছে…"},"Active":{"hi":"सक्रिय","mr":"सक्रिय","ta":"செயலில்","te":"యాక్టివ్","bn":"সক্রিয়"},"Current":{"hi":"वर्तमान","mr":"सध्याचे","ta":"தற்போதைய","te":"ప్రస్తుత","bn":"বর্তমান"},"Create profile":{"hi":"प्रोफ़ाइल बनाएँ","mr":"प्रोफाइल तयार करा","ta":"சுயவிவரத்தை உருவாக்கு","te":"ప్రొఫైల్ సృష్టించు","bn":"প্রোফাইল তৈরি করুন"},"Profile kind":{"hi":"प्रोफ़ाइल प्रकार","mr":"प्रोफाइल प्रकार","ta":"சுயவிவர வகை","te":"ప్రొఫైల్ రకం","bn":"প্রোফাইলের ধরন"},"Copy current favourites & folders":{"hi":"वर्तमान पसंदीदा और फ़ोल्डर कॉपी करें","mr":"सध्याचे आवडते आणि फोल्डर कॉपी करा","ta":"தற்போதைய பிடித்தவை மற்றும் கோப்புறைகளை நகலெடு","te":"ప్రస్తుత ఇష్టమైనవి & ఫోల్డర్‌లను కాపీ చేయి","bn":"বর্তমান পছন্দ ও ফোল্ডার কপি করুন"},"Delete profile":{"hi":"प्रोफ़ाइल हटाएँ","mr":"प्रोफाइल हटवा","ta":"சுயவிவரத்தை நீக்கு","te":"ప్రొఫైల్ తొలగించు","bn":"প্রোফাইল মুছুন"},"Delete this profile?":{"hi":"यह प्रोफ़ाइल हटाएँ?","mr":"ही प्रोफाइल हटवायची?","ta":"இந்த சுயவிவரத்தை நீக்கவா?","te":"ఈ ప్రొఫైల్‌ను తొలగించాలా?","bn":"এই প্রোফাইল মুছবেন?"},"Set / change PIN":{"hi":"पिन सेट/बदलें","mr":"पिन सेट/बदला","ta":"பின் அமை/மாற்று","te":"పిన్ సెట్/మార్చు","bn":"পিন সেট/বদলান"},"4-digit PIN":{"hi":"4 अंकों का पिन","mr":"4 अंकी पिन","ta":"4 இலக்க பின்","te":"4 అంకెల పిన్","bn":"৪ সংখ্যার পিন"},"Confirm PIN":{"hi":"पिन दोबारा लिखें","mr":"पिन पुन्हा टाका","ta":"பின்னை உறுதி செய்","te":"పిన్ నిర్ధారించు","bn":"পিন নিশ্চিত করুন"},"PINs do not match":{"hi":"पिन मेल नहीं खाते","mr":"पिन जुळत नाहीत","ta":"பின்கள் பொருந்தவில்லை","te":"పిన్‌లు సరిపోలలేదు","bn":"পিন মিলছে না"},"PIN must be 4 digits":{"hi":"पिन 4 अंकों का होना चाहिए","mr":"पिन 4 अंकी असावा","ta":"பின் 4 இலக்கங்களாக இருக்க வேண்டும்","te":"పిన్ 4 అంకెలు ఉండాలి","bn":"পিন ৪ সংখ্যার হতে হবে"},"PIN required to open this profile":{"hi":"इस प्रोफ़ाइल को खोलने के लिए पिन ज़रूरी है","mr":"ही प्रोफाइल उघडण्यासाठी पिन आवश्यक","ta":"இந்த சுயவிவரத்தைத் திறக்க பின் தேவை","te":"ఈ ప్రొఫైల్ తెరవడానికి పిన్ అవసరం","bn":"এই প্রোফাইল খুলতে পিন প্রয়োজন"},"PIN required to leave Kids Mode":{"hi":"किड्स मोड छोड़ने के लिए पिन ज़रूरी है","mr":"किड्स मोड सोडण्यासाठी पिन आवश्यक","ta":"குழந்தைகள் பயன்முறையை விட்டு வெளியேற பின் தேவை","te":"కిడ్స్ మోడ్ నుండి నిష్క్రమించడానికి పిన్ అవసరం","bn":"কিডস মোড ছাড়তে পিন প্রয়োজন"},"Blocked by Parental Lock":{"hi":"पेरेंटल लॉक से ब्लॉक","mr":"पालक लॉकने ब्लॉक","ta":"பெற்றோர் பூட்டால் தடுக்கப்பட்டது","te":"పేరెంటల్ లాక్ ద్వారా బ్లాక్","bn":"অভিভাবক লক দ্বারা ব্লক"},"Parent PIN required":{"hi":"पेरेंट पिन ज़रूरी","mr":"पालक पिन आवश्यक","ta":"பெற்றோர் பின் தேவை","te":"పేరెంట్ పిన్ అవసరం","bn":"অভিভাবক পিন প্রয়োজন"},"Enable Parental Lock":{"hi":"पेरेंटल लॉक चालू करें","mr":"पालक लॉक सुरू करा","ta":"பெற்றோர் பூட்டை இயக்கு","te":"పేరెంటల్ లాక్ ప్రారంభించు","bn":"অভিভাবক লক চালু করুন"},"Lock adult categories":{"hi":"वयस्क श्रेणियाँ लॉक करें","mr":"प्रौढ श्रेणी लॉक करा","ta":"வயதுவந்தோர் வகைகளைப் பூட்டு","te":"వయోజన వర్గాలను లాక్ చేయి","bn":"প্রাপ্তবয়স্ক বিভাগ লক করুন"},"Adults":{"hi":"वयस्क","mr":"प्रौढ","ta":"வயதுவந்தோர்","te":"వయోజనులు","bn":"প্রাপ্তবয়স্ক"},"For children: adult categories, locked categories and locked sources are hidden; leaving Kids Mode asks for the parent PIN.":{"hi":"बच्चों के लिए: वयस्क श्रेणियाँ, लॉक श्रेणियाँ और लॉक स्रोत छिपे रहते हैं; किड्स मोड छोड़ने पर पेरेंट पिन पूछा जाता है।","mr":"मुलांसाठी: प्रौढ श्रेणी, लॉक श्रेणी आणि लॉक स्रोत लपलेले असतात; किड्स मोड सोडताना पालक पिन विचारला जातो.","ta":"குழந்தைகளுக்கு: வயதுவந்தோர் வகைகள், பூட்டிய வகைகள், பூட்டிய மூலங்கள் மறைக்கப்படும்; குழந்தைகள் பயன்முறையை விட்டு வெளியேறும்போது பெற்றோர் பின் கேட்கப்படும்.","te":"పిల్లల కోసం: వయోజన వర్గాలు, లాక్ చేసిన వర్గాలు, లాక్ చేసిన మూలాలు దాచబడతాయి; కిడ్స్ మోడ్ నుండి నిష్క్రమించేటప్పుడు పేరెంట్ పిన్ అడుగుతుంది.","bn":"শিশুদের জন্য: প্রাপ্তবয়স্ক বিভাগ, লক বিভাগ ও লক সূত্র লুকানো থাকে; কিডস মোড ছাড়লে অভিভাবক পিন চাওয়া হয়।"},"New profile name":{"hi":"नई प्रोफ़ाइल का नाम","mr":"नवीन प्रोफाइलचे नाव","ta":"புதிய சுயவிவரப் பெயர்","te":"కొత్త ప్రొఫైల్ పేరు","bn":"নতুন প্রোফাইলের নাম"},"Channel number":{"hi":"चैनल नंबर","mr":"वाहिनी क्रमांक","ta":"சேனல் எண்","te":"ఛానెల్ నంబర్","bn":"চ্যানেল নম্বর"},"No channel at this number":{"hi":"इस नंबर पर कोई चैनल नहीं","mr":"या क्रमांकावर वाहिनी नाही","ta":"இந்த எண்ணில் சேனல் இல்லை","te":"ఈ నంబర్‌లో ఛానెల్ లేదు","bn":"এই নম্বরে কোনো চ্যানেল নেই"},"Voice search is not available on this device":{"hi":"इस डिवाइस पर वॉइस सर्च उपलब्ध नहीं है","mr":"या डिव्हाइसवर व्हॉइस सर्च उपलब्ध नाही","ta":"இந்தச் சாதனத்தில் குரல் தேடல் கிடைக்கவில்லை","te":"ఈ పరికరంలో వాయిస్ శోధన అందుబాటులో లేదు","bn":"এই ডিভাইসে ভয়েস অনুসন্ধান উপলব্ধ নয়"},"Listening… speak now":{"hi":"सुन रहे हैं… अब बोलें","mr":"ऐकत आहे… आता बोला","ta":"கேட்கிறது… இப்போது பேசுங்கள்","te":"వినుతోంది… ఇప్పుడు మాట్లాడండి","bn":"শুনছি… এখন বলুন"},"Recording started":{"hi":"रिकॉर्डिंग शुरू","mr":"रेकॉर्डिंग सुरू","ta":"பதிவு தொடங்கியது","te":"రికార్డింగ్ ప్రారంభమైంది","bn":"রেকর্ডিং শুরু"},"Recording stopped":{"hi":"रिकॉर्डिंग बंद","mr":"रेकॉर्डिंग थांबली","ta":"பதிவு நிறுத்தப்பட்டது","te":"రికార్డింగ్ ఆగింది","bn":"রেকর্ডিং বন্ধ"},"Recording failed":{"hi":"रिकॉर्डिंग विफल","mr":"रेकॉर्डिंग अयशस्वी","ta":"பதிவு தோல்வி","te":"రికార్డింగ్ విఫలమైంది","bn":"রেকর্ডিং ব্যর্থ"},"Capture":{"hi":"कैप्चर","mr":"कॅप्चर","ta":"பதிவு","te":"క్యాప్చర్","bn":"ক্যাপচার"},"Recent":{"hi":"हाल का","mr":"अलीकडील","ta":"சமீபத்திய","te":"ఇటీవలి","bn":"সাম্প্রতিক"},"Recents":{"hi":"हाल के","mr":"अलीकडील","ta":"சமீபத்தியவை","te":"ఇటీవలివి","bn":"সাম্প্রতিক"},"Restore":{"hi":"वापस लाएँ","mr":"परत आणा","ta":"மீட்டமை","te":"పునరుద్ధరించు","bn":"ফিরিয়ে আনুন"},"Exit mini player":{"hi":"मिनी प्लेयर बंद करें","mr":"मिनी प्लेयर बंद करा","ta":"மினி பிளேயரை வெளியேறு","te":"మినీ ప్లేయర్ నుండి నిష్క్రమించు","bn":"মিনি প্লেয়ার বন্ধ করুন"},"Shortcut help":{"hi":"शॉर्टकट मदद","mr":"शॉर्टकट मदत","ta":"குறுக்குவழி உதவி","te":"షార్ట్‌కట్ సహాయం","bn":"শর্টকাট সাহায্য"},"Open videos folder":{"hi":"वीडियो फ़ोल्डर खोलें","mr":"व्हिडिओ फोल्डर उघडा","ta":"வீடியோ கோப்புறையைத் திற","te":"వీడియోల ఫోల్డర్ తెరవండి","bn":"ভিডিও ফোল্ডার খুলুন"},"Saved":{"hi":"सहेजा गया","mr":"जतन केले","ta":"சேமிக்கப்பட்டது","te":"సేవ్ చేయబడింది","bn":"সংরক্ষিত"},"channels":{"hi":"चैनल","mr":"वाहिन्या","ta":"சேனல்கள்","te":"ఛానెల్స్","bn":"চ্যানেল"},"programmes":{"hi":"कार्यक्रम","mr":"कार्यक्रम","ta":"நிகழ்ச்சிகள்","te":"కార్యక్రమాలు","bn":"অনুষ্ঠান"},"videos":{"hi":"वीडियो","mr":"व्हिडिओ","ta":"வீடியோக்கள்","te":"వీడియోలు","bn":"ভিডিও"},"results":{"hi":"नतीजे","mr":"निकाल","ta":"முடிவுகள்","te":"ఫలితాలు","bn":"ফলাফল"},"sources":{"hi":"स्रोत","mr":"स्रोत","ta":"மூலங்கள்","te":"మూలాలు","bn":"সূত্র"},"languages":{"hi":"भाषाएँ","mr":"भाषा","ta":"மொழிகள்","te":"భాషలు","bn":"ভাষা"},"folders":{"hi":"फ़ोल्डर","mr":"फोल्डर","ta":"கோப்புறைகள்","te":"ఫోల్డర్‌లు","bn":"ফোল্ডার"},"groups":{"hi":"समूह","mr":"गट","ta":"குழுக்கள்","te":"గ్రూపులు","bn":"গ্রুপ"},"reminders":{"hi":"रिमाइंडर","mr":"स्मरण","ta":"நினைவூட்டல்கள்","te":"రిమైండర్‌లు","bn":"রিমাইন্ডার"},"hidden":{"hi":"छिपे","mr":"लपलेले","ta":"மறைக்கப்பட்டவை","te":"దాచినవి","bn":"লুকানো"},"ranked":{"hi":"क्रमबद्ध","mr":"क्रमांकित","ta":"வரிசைப்படுத்தப்பட்டவை","te":"క్రమబద్ధీకరించినవి","bn":"ক্রমবদ্ধ"},"favourite":{"hi":"पसंदीदा","mr":"आवडते","ta":"பிடித்த","te":"ఇష్టమైన","bn":"প্রিয়"},"Name":{"hi":"नाम","mr":"नाव","ta":"பெயர்","te":"పేరు","bn":"নাম"},"Personal, Family or Kids":{"hi":"व्यक्तिगत, परिवार या बच्चे","mr":"वैयक्तिक, कुटुंब किंवा मुले","ta":"தனிப்பட்ட, குடும்பம் அல்லது குழந்தைகள்","te":"వ్యక్తిగత, కుటుంబం లేదా పిల్లలు","bn":"ব্যক্তিগত, পরিবার বা শিশু"},"None":{"hi":"कोई नहीं","mr":"काही नाही","ta":"எதுவுமில்லை","te":"ఏదీ లేదు","bn":"কিছু নেই"},"adult, locked categories and locked sources are hidden.":{"hi":"वयस्क, लॉक श्रेणियाँ और लॉक स्रोत छिपे हैं।","mr":"प्रौढ, लॉक श्रेणी आणि लॉक स्रोत लपलेले आहेत.","ta":"வயதுவந்தோர், பூட்டிய வகைகள் மற்றும் பூட்டிய மூலங்கள் மறைக்கப்பட்டுள்ளன.","te":"వయోజన, లాక్ చేసిన వర్గాలు మరియు లాక్ చేసిన మూలాలు దాచబడ్డాయి.","bn":"প্রাপ্তবয়স্ক, লক বিভাগ ও লক সূত্র লুকানো আছে।"},"Use Kids Mode now":{"hi":"अभी किड्स मोड चालू करें","mr":"आता किड्स मोड सुरू करा","ta":"இப்போது குழந்தைகள் பயன்முறையைப் பயன்படுத்து","te":"ఇప్పుడే కిడ్స్ మోడ్ వాడండి","bn":"এখনই কিডস মোড ব্যবহার করুন"},"Set a 4-digit parent PIN first":{"hi":"पहले 4 अंकों का पेरेंट पिन सेट करें","mr":"आधी 4 अंकी पालक पिन सेट करा","ta":"முதலில் 4 இலக்க பெற்றோர் பின்னை அமைக்கவும்","te":"ముందు 4 అంకెల పేరెంట్ పిన్ సెట్ చేయండి","bn":"আগে ৪ সংখ্যার অভিভাবক পিন সেট করুন"},"Extra TV / Movies / Hot categories are treated as adult":{"hi":"Extra TV / Movies / Hot श्रेणियाँ वयस्क मानी जाती हैं","mr":"Extra TV / Movies / Hot श्रेणी प्रौढ मानल्या जातात","ta":"Extra TV / Movies / Hot வகைகள் வயதுவந்தோராகக் கருதப்படும்","te":"Extra TV / Movies / Hot వర్గాలు వయోజనంగా పరిగణించబడతాయి","bn":"Extra TV / Movies / Hot বিভাগ প্রাপ্তবয়স্ক হিসেবে ধরা হয়"},"Hide chosen channel / VOD categories in Kids Mode":{"hi":"किड्स मोड में चुनी हुई चैनल / VOD श्रेणियाँ छिपाएँ","mr":"किड्स मोडमध्ये निवडलेल्या वाहिनी / VOD श्रेणी लपवा","ta":"குழந்தைகள் பயன்முறையில் தேர்ந்த சேனல் / VOD வகைகளை மறை","te":"కిడ్స్ మోడ్‌లో ఎంచుకున్న ఛానెల్ / VOD వర్గాలను దాచు","bn":"কিডস মোডে বাছাই করা চ্যানেল / VOD বিভাগ লুকান"},"Hide channels from chosen StreamBox / Free TV sources in Kids Mode":{"hi":"किड्स मोड में चुने हुए StreamBox / Free TV स्रोतों के चैनल छिपाएँ","mr":"किड्स मोडमध्ये निवडलेल्या StreamBox / Free TV स्रोतांच्या वाहिन्या लपवा","ta":"குழந்தைகள் பயன்முறையில் தேர்ந்த StreamBox / Free TV மூலங்களின் சேனல்களை மறை","te":"కిడ్స్ మోడ్‌లో ఎంచుకున్న StreamBox / Free TV మూలాల ఛానెల్‌లను దాచు","bn":"কিডস মোডে বাছাই করা StreamBox / Free TV সূত্রের চ্যানেল লুকান"},"Profile created":{"hi":"प्रोफ़ाइल बन गई","mr":"प्रोफाइल तयार झाली","ta":"சுயவிவரம் உருவாக்கப்பட்டது","te":"ప్రొఫైల్ సృష్టించబడింది","bn":"প্রোফাইল তৈরি হয়েছে"},"Profile deleted":{"hi":"प्रोफ़ाइल हट गई","mr":"प्रोफाइल हटवली","ta":"சுயவிவரம் நீக்கப்பட்டது","te":"ప్రొఫైల్ తొలగించబడింది","bn":"প্রোফাইল মুছে ফেলা হয়েছে"},"Menus and controls are translated immediately. Channel names, programme titles and feeds stay in their original language.":{"hi":"मेन्यू और नियंत्रण तुरंत अनुवादित होते हैं। चैनल नाम, कार्यक्रम शीर्षक और फ़ीड अपनी मूल भाषा में रहते हैं।","mr":"मेनू आणि नियंत्रणे लगेच अनुवादित होतात. वाहिन्यांची नावे, कार्यक्रम शीर्षके आणि फीड मूळ भाषेत राहतात.","ta":"மெனுக்கள் மற்றும் கட்டுப்பாடுகள் உடனே மொழிபெயர்க்கப்படும். சேனல் பெயர்கள், நிகழ்ச்சி தலைப்புகள் மற்றும் ஊட்டங்கள் மூல மொழியிலேயே இருக்கும்.","te":"మెనూలు మరియు నియంత్రణలు వెంటనే అనువదించబడతాయి. ఛానెల్ పేర్లు, కార్యక్రమ శీర్షికలు మరియు ఫీడ్‌లు అసలు భాషలోనే ఉంటాయి.","bn":"মেনু ও নিয়ন্ত্রণ সঙ্গে সঙ্গে অনূদিত হয়। চ্যানেলের নাম, অনুষ্ঠানের শিরোনাম ও ফিড মূল ভাষাতেই থাকে।"},"No channels available":{"hi":"कोई चैनल उपलब्ध नहीं","mr":"कोणतीही वाहिनी उपलब्ध नाही","ta":"சேனல்கள் எதுவும் இல்லை","te":"ఛానెల్‌లు అందుబాటులో లేవు","bn":"কোনো চ্যানেল নেই"},"No previous channel":{"hi":"पिछला कोई चैनल नहीं","mr":"मागील वाहिनी नाही","ta":"முந்தைய சேனல் இல்லை","te":"మునుపటి ఛానెల్ లేదు","bn":"আগের কোনো চ্যানেল নেই"},"OK to tune":{"hi":"चलाने के लिए OK दबाएँ","mr":"चालू करण्यासाठी OK दाबा","ta":"இயக்க OK அழுத்தவும்","te":"ప్లే చేయడానికి OK నొక్కండి","bn":"চালাতে OK চাপুন"},"Mini player is not available for this stream":{"hi":"इस स्ट्रीम के लिए मिनी प्लेयर उपलब्ध नहीं है","mr":"या स्ट्रीमसाठी मिनी प्लेयर उपलब्ध नाही","ta":"இந்த ஸ்ட்ரீமுக்கு மினி பிளேயர் கிடைக்கவில்லை","te":"ఈ స్ట్రీమ్‌కు మినీ ప్లేయర్ అందుబాటులో లేదు","bn":"এই স্ট্রিমে মিনি প্লেয়ার উপলব্ধ নয়"},"Open a channel to use the mini player":{"hi":"मिनी प्लेयर के लिए चैनल खोलें","mr":"मिनी प्लेयरसाठी वाहिनी उघडा","ta":"மினி பிளேயருக்கு ஒரு சேனலைத் திற","te":"మినీ ప్లేయర్ కోసం ఛానెల్ తెరవండి","bn":"মিনি প্লেয়ারের জন্য একটি চ্যানেল খুলুন"},"Mini player is not available":{"hi":"मिनी प्लेयर उपलब्ध नहीं है","mr":"मिनी प्लेयर उपलब्ध नाही","ta":"மினி பிளேயர் கிடைக்கவில்லை","te":"మినీ ప్లేయర్ అందుబాటులో లేదు","bn":"মিনি প্লেয়ার উপলব্ধ নয়"},"Only on Windows desktop":{"hi":"केवल Windows डेस्कटॉप पर","mr":"फक्त Windows डेस्कटॉपवर","ta":"Windows டெஸ்க்டாப்பில் மட்டும்","te":"Windows డెస్క్‌టాప్‌లో మాత్రమే","bn":"শুধু Windows ডেস্কটপে"},"Open a channel to use Picture-in-Picture":{"hi":"पिक्चर-इन-पिक्चर के लिए चैनल खोलें","mr":"पिक्चर-इन-पिक्चरसाठी वाहिनी उघडा","ta":"பிக்சர்-இன்-பிக்சருக்கு சேனலைத் திற","te":"పిక్చర్-ఇన్-పిక్చర్ కోసం ఛానెల్ తెరవండి","bn":"পিকচার-ইন-পিকচারের জন্য চ্যানেল খুলুন"},"Picture-in-Picture is not available for this stream":{"hi":"इस स्ट्रीम के लिए पिक्चर-इन-पिक्चर उपलब्ध नहीं है","mr":"या स्ट्रीमसाठी पिक्चर-इन-पिक्चर उपलब्ध नाही","ta":"இந்த ஸ்ட்ரீமுக்கு பிக்சர்-இன்-பிக்சர் கிடைக்கவில்லை","te":"ఈ స్ట్రీమ్‌కు పిక్చర్-ఇన్-పిక్చర్ అందుబాటులో లేదు","bn":"এই স্ট্রিমে পিকচার-ইন-পিকচার উপলব্ধ নয়"},"Picture-in-Picture is not available":{"hi":"पिक्चर-इन-पिक्चर उपलब्ध नहीं है","mr":"पिक्चर-इन-पिक्चर उपलब्ध नाही","ta":"பிக்சர்-இன்-பிக்சர் கிடைக்கவில்லை","te":"పిక్చర్-ఇన్-పిక్చర్ అందుబాటులో లేదు","bn":"পিকচার-ইন-পিকচার উপলব্ধ নয়"},"Recording is only available on Windows desktop":{"hi":"रिकॉर्डिंग केवल Windows डेस्कटॉप पर उपलब्ध है","mr":"रेकॉर्डिंग फक्त Windows डेस्कटॉपवर उपलब्ध आहे","ta":"பதிவு Windows டெஸ்க்டாப்பில் மட்டுமே","te":"రికార్డింగ్ Windows డెస్క్‌టాప్‌లో మాత్రమే","bn":"রেকর্ডিং শুধু Windows ডেস্কটপে"},"Open a channel to start recording":{"hi":"रिकॉर्डिंग शुरू करने के लिए चैनल खोलें","mr":"रेकॉर्डिंग सुरू करण्यासाठी वाहिनी उघडा","ta":"பதிவு தொடங்க சேனலைத் திற","te":"రికార్డింగ్ ప్రారంభించడానికి ఛానెల్ తెరవండి","bn":"রেকর্ডিং শুরু করতে চ্যানেল খুলুন"},"Recording is not supported for this stream":{"hi":"इस स्ट्रीम के लिए रिकॉर्डिंग समर्थित नहीं है","mr":"या स्ट्रीमसाठी रेकॉर्डिंग समर्थित नाही","ta":"இந்த ஸ்ட்ரீமுக்கு பதிவு ஆதரிக்கப்படவில்லை","te":"ఈ స్ట్రీమ్‌కు రికార్డింగ్ మద్దతు లేదు","bn":"এই স্ট্রিমে রেকর্ডিং সমর্থিত নয়"},"Recording saved":{"hi":"रिकॉर्डिंग सहेजी गई","mr":"रेकॉर्डिंग जतन झाली","ta":"பதிவு சேமிக்கப்பட்டது","te":"రికార్డింగ్ సేవ్ అయింది","bn":"রেকর্ডিং সংরক্ষিত হয়েছে"},"Windows desktop shortcuts — they do not fire while typing in a text field.":{"hi":"Windows डेस्कटॉप शॉर्टकट — टेक्स्ट फ़ील्ड में टाइप करते समय ये काम नहीं करते।","mr":"Windows डेस्कटॉप शॉर्टकट — मजकूर फील्डमध्ये टाइप करताना ते चालत नाहीत.","ta":"Windows டெஸ்க்டாப் குறுக்குவழிகள் — உரை புலத்தில் தட்டச்சு செய்யும்போது செயல்படாது.","te":"Windows డెస్క్‌టాప్ షార్ట్‌కట్‌లు — టెక్స్ట్ ఫీల్డ్‌లో టైప్ చేస్తున్నప్పుడు పనిచేయవు.","bn":"Windows ডেস্কটপ শর্টকাট — টেক্সট ফিল্ডে টাইপ করার সময় কাজ করে না।"},"Pick a channel to tune immediately.":{"hi":"तुरंत चलाने के लिए चैनल चुनें।","mr":"लगेच चालू करण्यासाठी वाहिनी निवडा.","ta":"உடனே இயக்க சேனலைத் தேர்ந்தெடுக்கவும்.","te":"వెంటనే ప్లే చేయడానికి ఛానెల్ ఎంచుకోండి.","bn":"সঙ্গে সঙ্গে চালাতে চ্যানেল বাছুন।"},"No recent channels yet.":{"hi":"अभी कोई हाल का चैनल नहीं।","mr":"अजून अलीकडील वाहिनी नाही.","ta":"இன்னும் சமீபத்திய சேனல்கள் இல்லை.","te":"ఇంకా ఇటీవలి ఛానెల్‌లు లేవు.","bn":"এখনো সাম্প্রতিক চ্যানেল নেই।"},"Watching now":{"hi":"अभी चल रहा है","mr":"आता सुरू आहे","ta":"இப்போது இயங்குகிறது","te":"ఇప్పుడు ప్లే అవుతోంది","bn":"এখন চলছে"},"Press OK to tune · Ch+ / Ch− or digits anywhere on Home":{"hi":"चलाने के लिए OK दबाएँ · होम पर कहीं भी Ch+ / Ch− या अंक दबाएँ","mr":"चालू करण्यासाठी OK दाबा · होमवर कुठेही Ch+ / Ch− किंवा अंक दाबा","ta":"இயக்க OK அழுத்தவும் · முகப்பில் எங்கும் Ch+ / Ch− அல்லது எண்கள் அழுத்தவும்","te":"ప్లే చేయడానికి OK నొక్కండి · హోమ్‌లో ఎక్కడైనా Ch+ / Ch− లేదా అంకెలు నొక్కండి","bn":"চালাতে OK চাপুন · হোমে যেকোনো জায়গায় Ch+ / Ch− বা অঙ্ক চাপুন"},"See all":{"hi":"सभी देखें","mr":"सर्व पहा","ta":"அனைத்தையும் பார்","te":"అన్నీ చూడండి","bn":"সব দেখুন"},"Voice search is only available on Android TV":{"hi":"वॉइस सर्च केवल Android TV पर उपलब्ध है","mr":"व्हॉइस सर्च फक्त Android TV वर उपलब्ध आहे","ta":"குரல் தேடல் Android TV இல் மட்டுமே","te":"వాయిస్ శోధన Android TV లో మాత్రమే","bn":"ভয়েস অনুসন্ধান শুধু Android TV-তে"},"Tune the features for this device. Android TV decoder and Watch Next options are stored with this installation.":{"hi":"इस डिवाइस की सुविधाएँ सेट करें। Android TV डिकोडर और Watch Next विकल्प इस इंस्टॉलेशन के साथ सहेजे जाते हैं।","mr":"या डिव्हाइसची वैशिष्ट्ये सेट करा. Android TV डिकोडर आणि Watch Next पर्याय या इन्स्टॉलेशनसोबत जतन होतात.","ta":"இந்தச் சாதனத்தின் அம்சங்களை அமைக்கவும். Android TV டிகோடர் மற்றும் Watch Next விருப்பங்கள் இந்த நிறுவலுடன் சேமிக்கப்படும்.","te":"ఈ పరికరం ఫీచర్‌లను సర్దుబాటు చేయండి. Android TV డీకోడర్ మరియు Watch Next ఎంపికలు ఈ ఇన్‌స్టాలేషన్‌తో సేవ్ అవుతాయి.","bn":"এই ডিভাইসের ফিচার সেট করুন। Android TV ডিকোডার ও Watch Next অপশন এই ইনস্টলেশনের সঙ্গে সংরক্ষিত থাকে।"},"Sync Watch Next now":{"hi":"अभी Watch Next सिंक करें","mr":"आता Watch Next सिंक करा","ta":"இப்போது Watch Next ஒத்திசை","te":"ఇప్పుడే Watch Next సింక్ చేయి","bn":"এখনই Watch Next সিঙ্ক করুন"},"Refresh the Android TV home screen with current favourites and recents.":{"hi":"मौजूदा पसंदीदा और हाल के चैनलों से Android TV होम स्क्रीन रीफ़्रेश करें।","mr":"सध्याचे आवडते आणि अलीकडील वाहिन्यांसह Android TV होम स्क्रीन रिफ्रेश करा.","ta":"தற்போதைய பிடித்தவை மற்றும் சமீபத்தியவற்றுடன் Android TV முகப்புத் திரையைப் புதுப்பி.","te":"ప్రస్తుత ఇష్టమైనవి మరియు ఇటీవలివాటితో Android TV హోమ్ స్క్రీన్‌ను రిఫ్రెష్ చేయండి.","bn":"বর্তমান পছন্দ ও সাম্প্রতিক দিয়ে Android TV হোম স্ক্রিন রিফ্রেশ করুন।"},"Try voice search":{"hi":"वॉइस सर्च आज़माएँ","mr":"व्हॉइस सर्च वापरून पहा","ta":"குரல் தேடலை முயற்சி","te":"వాయిస్ శోధన ప్రయత్నించండి","bn":"ভয়েস অনুসন্ধান চেষ্টা করুন"},"Open Powerful Search and listen for a spoken query.":{"hi":"Powerful Search खोलें और बोली गई खोज सुनें।","mr":"Powerful Search उघडा आणि बोललेला शोध ऐका.","ta":"Powerful Search திறந்து பேசிய தேடலைக் கேட்கவும்.","te":"Powerful Search తెరిచి మాట్లాడిన శోధనను వినండి.","bn":"Powerful Search খুলে বলা অনুসন্ধান শুনুন।"},"System tray recording":{"hi":"सिस्टम ट्रे रिकॉर्डिंग","mr":"सिस्टम ट्रे रेकॉर्डिंग","ta":"சிஸ்டம் டிரே பதிவு","te":"సిస్టమ్ ట్రే రికార్డింగ్","bn":"সিস্টেম ট্রে রেকর্ডিং"},"Show the full Windows shortcut list.":{"hi":"पूरी Windows शॉर्टकट सूची दिखाएँ।","mr":"संपूर्ण Windows शॉर्टकट यादी दाखवा.","ta":"முழு Windows குறுக்குவழி பட்டியலைக் காட்டு.","te":"పూర్తి Windows షార్ట్‌కట్ జాబితాను చూపించు.","bn":"সম্পূর্ণ Windows শর্টকাট তালিকা দেখান।"},"Show recorded WebM files in Explorer.":{"hi":"रिकॉर्ड की गई WebM फ़ाइलें Explorer में दिखाएँ।","mr":"रेकॉर्ड केलेल्या WebM फाइल्स Explorer मध्ये दाखवा.","ta":"பதிவு செய்த WebM கோப்புகளை Explorer இல் காட்டு.","te":"రికార్డ్ చేసిన WebM ఫైల్‌లను Explorer లో చూపించు.","bn":"রেকর্ড করা WebM ফাইল Explorer-এ দেখান।"},"Minimize live playback into a floating video while browsing; restore with Back or the Recents card.":{"hi":"ब्राउज़ करते समय लाइव प्लेबैक को फ़्लोटिंग वीडियो में बदलें; Back या Recents कार्ड से वापस लाएँ।","mr":"ब्राउझ करताना लाइव्ह प्लेबॅक फ्लोटिंग व्हिडिओमध्ये बदला; Back किंवा Recents कार्डने परत आणा.","ta":"உலாவும்போது நேரலை பிளேபேக்கை மிதக்கும் வீடியோவாகச் சிறிதாக்கி, Back அல்லது Recents அட்டையால் மீட்டமை.","te":"బ్రౌజ్ చేస్తున్నప్పుడు లైవ్ ప్లేబ్యాక్‌ను ఫ్లోటింగ్ వీడియోగా చిన్నది చేయండి; Back లేదా Recents కార్డ్‌తో పునరుద్ధరించండి.","bn":"ব্রাউজ করার সময় লাইভ প্লেব্যাক ভাসমান ভিডিওতে ছোট করুন; Back বা Recents কার্ড দিয়ে ফিরিয়ে আনুন।"},"Ch+ / Ch−, direct number and last-channel remote keys.":{"hi":"Ch+ / Ch−, सीधा नंबर और पिछले चैनल की रिमोट कुंजियाँ।","mr":"Ch+ / Ch−, थेट क्रमांक आणि मागील वाहिनीच्या रिमोट कळा.","ta":"Ch+ / Ch−, நேரடி எண் மற்றும் கடைசி சேனல் ரிமோட் விசைகள்.","te":"Ch+ / Ch−, నేరుగా నంబర్ మరియు చివరి ఛానెల్ రిమోట్ కీలు.","bn":"Ch+ / Ch−, সরাসরি নম্বর ও শেষ চ্যানেলের রিমোট কী।"},"Ch+ / Ch− switches channels; type a channel number for direct tuning; press L / Backspace / Recall for the last channel.":{"hi":"Ch+ / Ch− चैनल बदलें; सीधे नंबर टाइप करें; पिछले चैनल के लिए L / Backspace / Recall दबाएँ।","mr":"Ch+ / Ch− वाहिनी बदला; थेट क्रमांक टाइप करा; मागील वाहिनीसाठी L / Backspace / Recall दाबा.","ta":"Ch+ / Ch− சேனலை மாற்றும்; நேரடி எண்ணை உள்ளிடவும்; கடைசி சேனலுக்கு L / Backspace / Recall அழுத்தவும்.","te":"Ch+ / Ch− ఛానెల్ మారుస్తుంది; నేరుగా నంబర్ టైప్ చేయండి; చివరి ఛానెల్ కోసం L / Backspace / Recall నొక్కండి.","bn":"Ch+ / Ch− চ্যানেল বদলায়; সরাসরি নম্বর টাইপ করুন; শেষ চ্যানেলের জন্য L / Backspace / Recall চাপুন।"},"Seek 10 seconds":{"hi":"10 सेकंड आगे/पीछे","mr":"10 सेकंद पुढे/मागे","ta":"10 வினாடி தேடு","te":"10 సెకన్లు సీక్","bn":"১০ সেকেন্ড সিক"},"Volume":{"hi":"वॉल्यूम","mr":"व्हॉल्यूम","ta":"ஒலி அளவு","te":"వాల్యూమ్","bn":"ভলিউম"},"Start / stop recording":{"hi":"रिकॉर्डिंग शुरू / बंद करें","mr":"रेकॉर्डिंग सुरू / थांबवा","ta":"பதிவு தொடங்கு / நிறுத்து","te":"రికార్డింగ్ ప్రారంభించు / ఆపు","bn":"রেকর্ডিং শুরু / বন্ধ"},"Previous / next channel":{"hi":"पिछला / अगला चैनल","mr":"मागील / पुढील वाहिनी","ta":"முந்தைய / அடுத்த சேனல்","te":"మునుపటి / తదుపరి ఛానెల్","bn":"আগের / পরের চ্যানেল"},"Type a channel number, OK to tune":{"hi":"चैनल नंबर टाइप करें, चलाने के लिए OK","mr":"वाहिनी क्रमांक टाइप करा, चालू करण्यासाठी OK","ta":"சேனல் எண்ணை உள்ளிடவும், இயக்க OK","te":"ఛానెల్ నంబర్ టైప్ చేయండి, ప్లే చేయడానికి OK","bn":"চ্যানেল নম্বর টাইপ করুন, চালাতে OK"},"Back / restore from mini player":{"hi":"वापस / मिनी प्लेयर से बहाल करें","mr":"मागे / मिनी प्लेयरमधून पुनर्स्थापित करा","ta":"பின்செல் / மினி பிளேயரிலிருந்து மீட்டமை","te":"వెనుకకు / మినీ ప్లేయర్ నుండి పునరుద్ధరించు","bn":"ফিরে যান / মিনি প্লেয়ার থেকে ফেরান"},"Home, Browse, Favourites, Search, Settings":{"hi":"होम, ब्राउज़, पसंदीदा, खोज, सेटिंग्स","mr":"होम, ब्राउझ, आवडते, शोध, सेटिंग्ज","ta":"முகப்பு, உலாவு, பிடித்தவை, தேடு, அமைப்புகள்","te":"హోమ్, బ్రౌజ్, ఇష్టమైనవి, శోధన, సెట్టింగ్‌లు","bn":"হোম, ব্রাউজ, পছন্দের, অনুসন্ধান, সেটিংস"},"Profiles & Kids Mode":{"hi":"प्रोफ़ाइल और किड्स मोड","mr":"प्रोफाइल आणि किड्स मोड","ta":"சுயவிவரங்கள் மற்றும் குழந்தைகள் பயன்முறை","te":"ప్రొఫైల్స్ & కిడ్స్ మోడ్","bn":"প্রোফাইল ও কিডস মোড"},"Separate favourites, folders and history per profile":{"hi":"हर प्रोफ़ाइल के लिए अलग पसंदीदा, फ़ोल्डर और इतिहास","mr":"प्रत्येक प्रोफाइलसाठी स्वतंत्र आवडते, फोल्डर आणि इतिहास","ta":"ஒவ்வொரு சுயவிவரத்திற்கும் தனி பிடித்தவை, கோப்புறைகள் மற்றும் வரலாறு","te":"ప్రతి ప్రొఫైల్‌కు వేర్వేరు ఇష్టమైనవి, ఫోల్డర్‌లు మరియు చరిత్ర","bn":"প্রতিটি প্রোফাইলের আলাদা পছন্দ, ফোল্ডার ও ইতিহাস"},"+ Profile":{"hi":"+ प्रोफ़ाइल","mr":"+ प्रोफाइल","ta":"+ சுயவிவரம்","te":"+ ప్రొఫైల్","bn":"+ প্রোফাইল"},"Create & use Kids Mode":{"hi":"किड्स मोड बनाएँ और चालू करें","mr":"किड्स मोड तयार करून सुरू करा","ta":"குழந்தைகள் பயன்முறையை உருவாக்கிப் பயன்படுத்து","te":"కిడ్స్ మోడ్ సృష్టించి వాడండి","bn":"কিডস মোড তৈরি করে চালু করুন"},"Parental lock & PIN":{"hi":"पेरेंटल लॉक और पिन","mr":"पालक लॉक आणि पिन","ta":"பெற்றோர் பூட்டு மற்றும் பின்","te":"పేరెంటల్ లాక్ & పిన్","bn":"অভিভাবক লক ও পিন"},"Locked in Kids Mode":{"hi":"किड्स मोड में लॉक","mr":"किड्स मोडमध्ये लॉक","ta":"குழந்தைகள் பயன்முறையில் பூட்டப்பட்டது","te":"కిడ్స్ మోడ్‌లో లాక్","bn":"কিডস মোডে লক"},"Adult content":{"hi":"वयस्क सामग्री","mr":"प्रौढ सामग्री","ta":"வயதுவந்தோர் உள்ளடக்கம்","te":"వయోజన కంటెంట్","bn":"প্রাপ্তবয়স্ক কনটেন্ট"},"Kids (restricted profile)":{"hi":"बच्चे (प्रतिबंधित प्रोफ़ाइल)","mr":"मुले (प्रतिबंधित प्रोफाइल)","ta":"குழந்தைகள் (கட்டுப்படுத்தப்பட்ட சுயவிவரம்)","te":"పిల్లలు (నియంత్రిత ప్రొఫైల్)","bn":"শিশু (সীমাবদ্ধ প্রোফাইল)"},"Personal, Family or Kids — separate favourites, folders and history. Non-Kids profiles copy the current favourites.":{"hi":"व्यक्तिगत, परिवार या बच्चे — अलग पसंदीदा, फ़ोल्डर और इतिहास। गैर-किड्स प्रोफ़ाइल मौजूदा पसंदीदा कॉपी करती हैं।","mr":"वैयक्तिक, कुटुंब किंवा मुले — स्वतंत्र आवडते, फोल्डर आणि इतिहास. नॉन-किड्स प्रोफाइल सध्याचे आवडते कॉपी करतात.","ta":"தனிப்பட்ட, குடும்பம் அல்லது குழந்தைகள் — தனி பிடித்தவை, கோப்புறைகள், வரலாறு. குழந்தைகள் அல்லாத சுயவிவரங்கள் தற்போதைய பிடித்தவைகளை நகலெடுக்கும்.","te":"వ్యక్తిగత, కుటుంబం లేదా పిల్లలు — వేర్వేరు ఇష్టమైనవి, ఫోల్డర్‌లు, చరిత్ర. నాన్-కిడ్స్ ప్రొఫైల్‌లు ప్రస్తుత ఇష్టమైనవాటిని కాపీ చేస్తాయి.","bn":"ব্যক্তিগত, পরিবার বা শিশু — আলাদা পছন্দ, ফোল্ডার ও ইতিহাস। নন-কিডস প্রোফাইল বর্তমান পছন্দ কপি করে।"},"PROFILES":{"hi":"प्रोफ़ाइल","mr":"प्रोफाइल","ta":"சுயவிவரங்கள்","te":"ప్రొఫైల్స్","bn":"প্রোফাইল"},"PARENTAL LOCK":{"hi":"पेरेंटल लॉक","mr":"पालक लॉक","ta":"பெற்றோர் பூட்டு","te":"పేరెంటల్ లాక్","bn":"অভিভাবক লক"},"SECURITY":{"hi":"सुरक्षा","mr":"सुरक्षा","ta":"பாதுகாப்பு","te":"భద్రత","bn":"নিরাপত্তা"},"KIDS MODE RESTRICTIONS":{"hi":"किड्स मोड प्रतिबंध","mr":"किड्स मोड निर्बंध","ta":"குழந்தைகள் பயன்முறை கட்டுப்பாடுகள்","te":"కిడ్స్ మోడ్ పరిమితులు","bn":"কিডস মোড সীমাবদ্ধতা"},"HOW IT WORKS":{"hi":"यह कैसे काम करता है","mr":"हे कसे काम करते","ta":"இது எவ்வாறு செயல்படுகிறது","te":"ఇది ఎలా పనిచేస్తుంది","bn":"এটি কীভাবে কাজ করে"},"LIBRARY":{"hi":"लाइब्रेरी","mr":"लायब्ररी","ta":"நூலகம்","te":"లైబ్రరీ","bn":"লাইব্রেরি"},"GENERAL":{"hi":"सामान्य","mr":"सामान्य","ta":"பொது","te":"సాధారణం","bn":"সাধারণ"},"ABOUT":{"hi":"जानकारी","mr":"माहिती","ta":"பற்றி","te":"గురించి","bn":"সম্পর্কে"},"Parental lock enabled":{"hi":"पेरेंटल लॉक चालू है","mr":"पालक लॉक सुरू आहे","ta":"பெற்றோர் பூட்டு இயக்கத்தில் உள்ளது","te":"పేరెంటల్ లాక్ ప్రారంభమైంది","bn":"অভিভাবক লক চালু আছে"},"Parental lock is off":{"hi":"पेरेंटल लॉक बंद है","mr":"पालक लॉक बंद आहे","ta":"பெற்றோர் பூட்டு அணைப்பில் உள்ளது","te":"పేరెంటల్ లాక్ ఆఫ్‌లో ఉంది","bn":"অভিভাবক লক বন্ধ আছে"},"Leaving Kids Mode and opening restricted channels/settings asks for this PIN.":{"hi":"किड्स मोड छोड़ने और प्रतिबंधित चैनल/सेटिंग्स खोलने पर यह पिन पूछा जाता है।","mr":"किड्स मोड सोडताना आणि प्रतिबंधित वाहिन्या/सेटिंग्ज उघडताना हा पिन विचारला जातो.","ta":"குழந்தைகள் பயன்முறையை விட்டு வெளியேறி கட்டுப்படுத்தப்பட்ட சேனல்/அமைப்புகளைத் திறக்கும்போது இந்தப் பின் கேட்கப்படும்.","te":"కిడ్స్ మోడ్ నుండి నిష్క్రమించి నియంత్రిత ఛానెల్‌లు/సెట్టింగ్‌లు తెరిచినప్పుడు ఈ పిన్ అడుగుతుంది.","bn":"কিডস মোড ছেড়ে সীমাবদ্ধ চ্যানেল/সেটিংস খুললে এই পিন চাওয়া হয়।"},"Create a PIN first, then choose which adult content, categories and sources are hidden in Kids Mode.":{"hi":"पहले पिन बनाएँ, फिर चुनें कि किड्स मोड में कौन-सी वयस्क सामग्री, श्रेणियाँ और स्रोत छिपे रहें।","mr":"आधी पिन तयार करा, मग किड्स मोडमध्ये कोणती प्रौढ सामग्री, श्रेणी आणि स्रोत लपवायचे ते निवडा.","ta":"முதலில் பின் உருவாக்கி, குழந்தைகள் பயன்முறையில் எந்த வயதுவந்தோர் உள்ளடக்கம், வகைகள், மூலங்கள் மறைய வேண்டும் எனத் தேர்வு செய்யவும்.","te":"ముందు పిన్ సృష్టించి, కిడ్స్ మోడ్‌లో ఏ వయోజన కంటెంట్, వర్గాలు, మూలాలు దాచాలో ఎంచుకోండి.","bn":"আগে পিন তৈরি করুন, তারপর বাছুন কিডস মোডে কোন প্রাপ্তবয়স্ক কনটেন্ট, বিভাগ ও সূত্র লুকানো থাকবে।"},"Require PIN to leave Kids Mode and open blocked items":{"hi":"किड्स मोड छोड़ने और ब्लॉक आइटम खोलने के लिए पिन ज़रूरी","mr":"किड्स मोड सोडण्यासाठी आणि ब्लॉक आयटम उघडण्यासाठी पिन आवश्यक","ta":"குழந்தைகள் பயன்முறையை விட்டு வெளியேறி தடுக்கப்பட்டவற்றைத் திறக்க பின் தேவை","te":"కిడ్స్ మోడ్ నుండి నిష్క్రమించి బ్లాక్ చేసినవి తెరవడానికి పిన్ అవసరం","bn":"কিডস মোড ছেড়ে ব্লক আইটেম খুলতে পিন প্রয়োজন"},"Remove parent PIN":{"hi":"पेरेंट पिन हटाएँ","mr":"पालक पिन काढा","ta":"பெற்றோர் பின்னை நீக்கு","te":"పేరెంట్ పిన్ తొలగించు","bn":"অভিভাবক পিন সরান"},"Delete the PIN and turn parental lock off":{"hi":"पिन हटाएँ और पेरेंटल लॉक बंद करें","mr":"पिन काढा आणि पालक लॉक बंद करा","ta":"பின்னை நீக்கி பெற்றோர் பூட்டை அணை","te":"పిన్ తొలగించి పేరెంటల్ లాక్ ఆఫ్ చేయి","bn":"পিন মুছে অভিভাবক লক বন্ধ করুন"},"Extra TV / Movies / Hot and 18+ adult categories are hidden":{"hi":"Extra TV / Movies / Hot और 18+ वयस्क श्रेणियाँ छिपी रहती हैं","mr":"Extra TV / Movies / Hot आणि 18+ प्रौढ श्रेणी लपलेल्या असतात","ta":"Extra TV / Movies / Hot மற்றும் 18+ வயதுவந்தோர் வகைகள் மறைக்கப்படும்","te":"Extra TV / Movies / Hot మరియు 18+ వయోజన వర్గాలు దాచబడతాయి","bn":"Extra TV / Movies / Hot ও 18+ প্রাপ্তবয়স্ক বিভাগ লুকানো থাকে"},"Kids Mode hides adult categories plus the categories and sources locked here. The PIN is asked when leaving Kids Mode, opening a blocked channel or managing profiles. Favourites folders, custom groups, hide/reorder and UI language stay available inside the profile.":{"hi":"किड्स मोड वयस्क श्रेणियाँ और यहाँ लॉक की गई श्रेणियाँ व स्रोत छिपाता है। किड्स मोड छोड़ने, ब्लॉक चैनल खोलने या प्रोफ़ाइल प्रबंधित करने पर पिन पूछा जाता है। पसंदीदा फ़ोल्डर, समूह, छिपाना/क्रम और UI भाषा प्रोफ़ाइल में उपलब्ध रहते हैं।","mr":"किड्स मोड प्रौढ श्रेणी तसेच येथे लॉक केलेल्या श्रेणी आणि स्रोत लपवतो. किड्स मोड सोडताना, ब्लॉक वाहिनी उघडताना किंवा प्रोफाइल व्यवस्थापित करताना पिन विचारला जातो. आवडते फोल्डर, गट, लपवा/क्रम आणि UI भाषा प्रोफाइलमध्ये उपलब्ध राहते.","ta":"குழந்தைகள் பயன்முறை வயதுவந்தோர் வகைகளையும் இங்கு பூட்டிய வகைகள், மூலங்களையும் மறைக்கும். வெளியேறும்போது, தடுக்கப்பட்ட சேனலைத் திறக்கும்போது அல்லது சுயவிவரங்களை நிர்வகிக்கும்போது பின் கேட்கப்படும். பிடித்தவை கோப்புறைகள், குழுக்கள், மறை/வரிசை மற்றும் UI மொழி சுயவிவரத்தில் கிடைக்கும்.","te":"కిడ్స్ మోడ్ వయోజన వర్గాలతో పాటు ఇక్కడ లాక్ చేసిన వర్గాలు, మూలాలను దాచుతుంది. నిష్క్రమించేటప్పుడు, బ్లాక్ ఛానెల్ తెరిచేటప్పుడు లేదా ప్రొఫైల్‌లను నిర్వహించేటప్పుడు పిన్ అడుగుతుంది. ఇష్టమైన ఫోల్డర్‌లు, గ్రూపులు, దాచు/క్రమం మరియు UI భాష ప్రొఫైల్‌లో అందుబాటులో ఉంటాయి.","bn":"কিডস মোড প্রাপ্তবয়স্ক বিভাগ এবং এখানে লক করা বিভাগ ও সূত্র লুকায়। কিডস মোড ছাড়া, ব্লক চ্যানেল খোলা বা প্রোফাইল পরিচালনার সময় পিন চাওয়া হয়। পছন্দের ফোল্ডার, গ্রুপ, লুকানো/ক্রম ও UI ভাষা প্রোফাইলে পাওয়া যায়।"},"Create profiles or switch the active profile":{"hi":"प्रोफ़ाइल बनाएँ या सक्रिय प्रोफ़ाइल बदलें","mr":"प्रोफाइल तयार करा किंवा सक्रिय प्रोफाइल बदला","ta":"சுயவிவரங்களை உருவாக்கு அல்லது செயலில் உள்ளதை மாற்று","te":"ప్రొఫైల్‌లు సృష్టించండి లేదా యాక్టివ్ ప్రొఫైల్ మార్చండి","bn":"প্রোফাইল তৈরি করুন বা সক্রিয় প্রোফাইল বদলান"},"PIN, adult categories and blocked sources":{"hi":"पिन, वयस्क श्रेणियाँ और ब्लॉक स्रोत","mr":"पिन, प्रौढ श्रेणी आणि ब्लॉक स्रोत","ta":"பின், வயதுவந்தோர் வகைகள் மற்றும் தடுக்கப்பட்ட மூலங்கள்","te":"పిన్, వయోజన వర్గాలు మరియు బ్లాక్ చేసిన మూలాలు","bn":"পিন, প্রাপ্তবয়স্ক বিভাগ ও ব্লক সূত্র"},"Who is watching? Kids Mode, PIN lock, locked categories and sources":{"hi":"कौन देख रहा है? किड्स मोड, पिन लॉक, लॉक श्रेणियाँ और स्रोत","mr":"कोण पाहत आहे? किड्स मोड, पिन लॉक, लॉक श्रेणी आणि स्रोत","ta":"யார் பார்க்கிறார்கள்? குழந்தைகள் பயன்முறை, பின் பூட்டு, பூட்டிய வகைகள் மற்றும் மூலங்கள்","te":"ఎవరు చూస్తున్నారు? కిడ్స్ మోడ్, పిన్ లాక్, లాక్ చేసిన వర్గాలు మరియు మూలాలు","bn":"কে দেখছেন? কিডস মোড, পিন লক, লক বিভাগ ও সূত্র"},"Quick zapping, voice search, Watch Next, decoder, mini player, PiP, shortcuts and recording":{"hi":"तेज़ ज़ैपिंग, वॉइस सर्च, Watch Next, डिकोडर, मिनी प्लेयर, PiP, शॉर्टकट और रिकॉर्डिंग","mr":"जलद झॅपिंग, व्हॉइस सर्च, Watch Next, डिकोडर, मिनी प्लेयर, PiP, शॉर्टकट आणि रेकॉर्डिंग","ta":"விரைவு ஜாபிங், குரல் தேடல், Watch Next, டிகோடர், மினி பிளேயர், PiP, குறுக்குவழிகள் மற்றும் பதிவு","te":"వేగవంతమైన జాపింగ్, వాయిస్ శోధన, Watch Next, డీకోడర్, మినీ ప్లేయర్, PiP, షార్ట్‌కట్‌లు మరియు రికార్డింగ్","bn":"দ্রুত জ্যাপিং, ভয়েস অনুসন্ধান, Watch Next, ডিকোডার, মিনি প্লেয়ার, PiP, শর্টকাট ও রেকর্ডিং"},"categories":{"hi":"श्रेणियाँ","mr":"श्रेणी","ta":"வகைகள்","te":"వర్గాలు","bn":"বিভাগ"},"Watch Live":{"hi":"लाइव देखें","mr":"लाइव्ह पहा","ta":"நேரலையைப் பார்","te":"లైవ్ చూడండి","bn":"লাইভ দেখুন"},"Live now":{"hi":"अभी लाइव","mr":"आता लाइव्ह","ta":"இப்போது நேரலை","te":"ఇప్పుడు లైవ్","bn":"এখন লাইভ"},"LIVE":{"hi":"लाइव","mr":"लाइव्ह","ta":"நேரலை","te":"లైవ్","bn":"লাইভ"},"Free TV":{"hi":"फ्री टीवी","mr":"फ्री टीव्ही","ta":"இலவச டிவி","te":"ఫ్రీ టీవీ","bn":"ফ্রি টিভি"},"View All":{"hi":"सभी देखें","mr":"सर्व पहा","ta":"அனைத்தையும் பார்","te":"అన్నీ చూడండి","bn":"সব দেখুন"},"Home categories":{"hi":"होम श्रेणियाँ","mr":"होम श्रेणी","ta":"முகப்பு வகைகள்","te":"హోమ్ వర్గాలు","bn":"হোম বিভাগ"},"Watch channel":{"hi":"चैनल देखें","mr":"वाहिनी पहा","ta":"சேனலைப் பார்","te":"ఛానెల్ చూడండి","bn":"চ্যানেল দেখুন"},"Play catch-up":{"hi":"कैच-अप चलाएँ","mr":"कॅच-अप प्ले करा","ta":"கேட்ச்-அப் இயக்கு","te":"క్యాచ్-అప్ ప్లే చేయి","bn":"ক্যাচ-আপ চালান"},"Programme":{"hi":"कार्यक्रम","mr":"कार्यक्रम","ta":"நிகழ்ச்சி","te":"కార్యక్రమం","bn":"অনুষ্ঠান"}};
+
+/* ------------------------------------------------------------------ *
+ *  Multi-language UI (English / हिन्दी / मराठी / தமிழ் / తెలుగు / বাংলা),
+ *  Profiles with separate favourites/history, Kids Mode and Parental Lock.
+ *  Injected after the Powerful Search / Library section.
+ * ------------------------------------------------------------------ */
+
+/* ============================ i18n ============================ */
+var FAM_LANG_KEY = 'vistaar.desktop.uiLang.v1'
+var FAM_LANGS = [
+  { id: 'en', label: 'English', native: 'English' },
+  { id: 'hi', label: 'Hindi', native: 'हिन्दी' },
+  { id: 'mr', label: 'Marathi', native: 'मराठी' },
+  { id: 'ta', label: 'Tamil', native: 'தமிழ்' },
+  { id: 'te', label: 'Telugu', native: 'తెలుగు' },
+  { id: 'bn', label: 'Bengali', native: 'বাংলা' },
+]
+var famI18nLang = 'en'
+try {
+  var famSavedLang = localStorage.getItem(FAM_LANG_KEY) || 'en'
+  if (FAM_LANGS.some(function (l) { return l.id === famSavedLang })) famI18nLang = famSavedLang
+} catch (e) { /* ignore */ }
+var FAM_I18N_TABLE = (typeof LUCIFER_I18N_ENTRIES !== 'undefined' && LUCIFER_I18N_ENTRIES) ? LUCIFER_I18N_ENTRIES : {}
+
+function famTrDynamic(s) {
+  if (famI18nLang === 'en') return s
+  var unitMap = { channel: 'channels', channels: 'channels', programme: 'programmes', programmes: 'programmes', video: 'videos', videos: 'videos', result: 'results', results: 'results', source: 'sources', sources: 'sources', language: 'languages', languages: 'languages', folder: 'folders', folders: 'folders', group: 'groups', groups: 'groups', reminder: 'reminders', reminders: 'reminders', favourite: 'favourite', favourites: 'favourite', hidden: 'hidden', ranked: 'ranked' }
+  function word(k) {
+    var key = unitMap[String(k || '').toLowerCase()] || String(k || '').toLowerCase()
+    var row = FAM_I18N_TABLE[key]
+    return (row && row[famI18nLang]) ? row[famI18nLang] : k
+  }
+  var out = String(s)
+  out = out.replace(/(\d[\d,]*)\s+(favourite\s+)?(channels?|programmes?|videos?|results?|sources?|languages?|folders?|groups?|reminders?)\b/gi, function (m, num, fav, unit) {
+    return num + ' ' + (fav ? word('favourite') + ' ' : '') + word(unit)
+  })
+  out = out.replace(/(\d[\d,]*)\s+(hidden|ranked)\b/gi, function (m, num, unit) { return num + ' ' + word(unit) })
+  return out
+}
+function famTr(raw) {
+  if (famI18nLang === 'en' || raw == null) return raw
+  var s = String(raw)
+  if (!/\S/.test(s)) return s
+  var lead = (s.match(/^\s*/) || [''])[0]
+  var trail = (s.match(/\s*$/) || [''])[0]
+  var core = s.trim()
+  var row = FAM_I18N_TABLE[core]
+  var out = (row && row[famI18nLang]) ? row[famI18nLang] : famTrDynamic(core)
+  if (out === core) {
+    if (core.indexOf('·') >= 0) {
+      var parts = core.split('·')
+      var changed = false
+      for (var i = 0; i < parts.length; i++) {
+        var seg = famTr(parts[i])
+        if (seg !== parts[i]) { parts[i] = seg; changed = true }
+      }
+      if (changed) out = parts.join('·')
+    } else if (core.indexOf(': ') >= 0) {
+      var pos = core.indexOf(': ')
+      var left = famTr(core.slice(0, pos))
+      var right = famTr(core.slice(pos + 2))
+      out = left + ': ' + right
+    }
+  }
+  return lead + out + trail
+}
+var famI18nAttrs = ['placeholder', 'title', 'aria-label']
+function famTrTextNode(node) {
+  var raw = node.nodeValue
+  if (raw == null || !/\S/.test(raw)) return
+  var p = node.parentNode
+  if (!p) return
+  var tag = p.nodeName ? String(p.nodeName).toUpperCase() : ''
+  if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'NOSCRIPT') return
+  var out = node.__vsI18nOut
+  if (out !== undefined && raw !== out) {
+    node.__vsI18nSrc = raw
+    out = undefined
+  }
+  if (node.__vsI18nSrc === undefined) node.__vsI18nSrc = raw
+  if (out === undefined) out = famTr(node.__vsI18nSrc)
+  node.__vsI18nOut = out
+  if (out !== raw) node.nodeValue = out
+}
+function famTrAttrs(el) {
+  for (var i = 0; i < famI18nAttrs.length; i++) {
+    var name = famI18nAttrs[i]
+    var cur = el.getAttribute(name)
+    if (cur == null) continue
+    var cache = el.__vsI18nAttrs || (el.__vsI18nAttrs = {})
+    var rec = cache[name]
+    if (!rec || (rec.out !== undefined && rec.out !== cur)) rec = { src: cur }
+    var out = famTr(rec.src)
+    rec.out = out
+    cache[name] = rec
+    if (out !== cur) el.setAttribute(name, out)
+  }
+}
+function famI18nWalk(node) {
+  if (!node) return
+  if (node.nodeType === 3) { famTrTextNode(node); return }
+  if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return
+  if (node.nodeType === 1) {
+    var tag = String(node.tagName || '').toUpperCase()
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'NOSCRIPT') return
+    famTrAttrs(node)
+  }
+  for (var c = node.firstChild; c; c = c.nextSibling) famI18nWalk(c)
+}
+function famI18nApply(root) {
+  var node = root || document.body
+  if (!node) return
+  var start = node.nodeType === 1 ? node : node
+  if (node.nodeType === 3) { famTrTextNode(node); return }
+  if (node.nodeType === 1) {
+    var tag = String(node.tagName || '').toUpperCase()
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA') return
+    famTrAttrs(node)
+  }
+  for (var c = node.firstChild; c; c = c.nextSibling) famI18nWalk(c)
+}
+var famI18nPending = []
+var famI18nTimer = 0
+function famI18nFlush() {
+  famI18nTimer = 0
+  var jobs = famI18nPending
+  famI18nPending = []
+  for (var i = 0; i < jobs.length; i++) {
+    try { famI18nApply(jobs[i]) } catch (e) { /* ignore */ }
+  }
+}
+function famI18nQueue(node) {
+  if (!node) return
+  famI18nPending.push(node)
+  if (famI18nPending.length > 60) famI18nPending.shift()
+  if (!famI18nTimer) famI18nTimer = setTimeout(famI18nFlush, 35)
+}
+function famI18nSetLang(lang) {
+  if (!FAM_LANGS.some(function (l) { return l.id === lang })) lang = 'en'
+  famI18nLang = lang
+  try { localStorage.setItem(FAM_LANG_KEY, lang) } catch (e) { /* ignore */ }
+  try { document.documentElement.setAttribute('lang', lang === 'en' ? 'en' : lang) } catch (e) { /* ignore */ }
+  famI18nApply(document.body || document.documentElement)
+  try { document.dispatchEvent(new CustomEvent('lucifer-lang-change', { detail: { lang: lang } })) } catch (e) { /* ignore */ }
+  try { if (window.__luciferFamily) window.__luciferFamily.refreshSettingsRows() } catch (e) { /* ignore */ }
+  try { if (window.__luciferTvPro && window.__luciferTvPro.refreshSettingsRows) window.__luciferTvPro.refreshSettingsRows() } catch (e) { /* ignore */ }
+  return lang
+}
+function famLangName(id) {
+  for (var i = 0; i < FAM_LANGS.length; i++) if (FAM_LANGS[i].id === id) return FAM_LANGS[i].native
+  return 'English'
+}
+function famInstallI18nObserver() {
+  try {
+    var obs = new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var m = muts[i]
+        if (m.type === 'characterData') {
+          famI18nQueue(m.target.parentNode)
+        } else if (m.type === 'childList') {
+          for (var j = 0; j < m.addedNodes.length; j++) famI18nQueue(m.addedNodes[j])
+        }
+      }
+    })
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true })
+  } catch (e) { /* ignore */ }
+  try { if (document.body) famI18nApply(document.body) } catch (e) { /* ignore */ }
+  setTimeout(function () { try { famI18nApply(document.body) } catch (e) { /* ignore */ } }, 350)
+}
+
+/* ============================ profiles + parental lock ============================ */
+var FAM_KEY = 'vistaar.desktop.profiles.v1'
+var FAM_COMPILED_KEYS = ['favs', 'favOrder', 'favNames', 'recent', 'queries', 'liveByGenre']
+var FAM_ADULT_RE = /(^|[^a-z])(adult|xxx|18\+|18plus|porn|erotic|playboy|brazzers|hentai|nude|sex|sensual|bold|hot)([^a-z]|$)/i
+var famStore = null
+var famCurrentScreen = null
+var famScreenRoot = null
+var famAllowOnce = {}
+var famUnlocked = false
+var famFocusKey = ''
+
+function famNewId(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }
+function famHash(salt, pin) {
+  var h = 2166136261 >>> 0
+  var s = String(salt || 'lucifer') + '|' + String(pin == null ? '' : pin)
+  for (var r = 0; r < 3; r++) {
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0 }
+    s = String(h) + s
+  }
+  var h2 = Math.imul(h ^ 0x9e3779b9, 2654435761) >>> 0
+  return ('00000000' + h.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8)
+}
+function famCaptureCompiled() {
+  var out = {}
+  for (var i = 0; i < FAM_COMPILED_KEYS.length; i++) {
+    var k = FAM_COMPILED_KEYS[i]
+    try { var v = localStorage.getItem(k); if (v != null) out[k] = String(v) } catch (e) { /* ignore */ }
+  }
+  return out
+}
+function famApplyCompiled(data) {
+  for (var i = 0; i < FAM_COMPILED_KEYS.length; i++) {
+    var k = FAM_COMPILED_KEYS[i]
+    try {
+      if (data && data[k] != null) localStorage.setItem(k, String(data[k]))
+      else localStorage.removeItem(k)
+    } catch (e) { /* ignore */ }
+  }
+}
+function famCaptureLibrary() {
+  try { if (window.__luciferLibrary && typeof window.__luciferLibrary.store === 'function') return window.__luciferLibrary.store() } catch (e) { /* ignore */ }
+  return { folders: [], groups: [], hidden: [], order: [] }
+}
+function famEmptyLibrary() { return { folders: [], groups: [], hidden: [], order: [] } }
+function famUserDataCompiled() {
+  // Only capture user favourites/history, not feed cache helpers.
+  return famCaptureCompiled()
+}
+function famMakeProfile(id, name, kind, copyState) {
+  var p = { id: id, name: String(name || 'Profile').slice(0, 32), kind: kind === 'kids' ? 'kids' : (kind === 'family' ? 'family' : 'personal'), avatar: '', compiled: {}, library: famEmptyLibrary() }
+  p.avatar = p.kind === 'kids' ? '🧒' : (p.kind === 'family' ? '👨‍👩‍👧' : '🙂')
+  if (copyState) {
+    p.compiled = famCaptureCompiled()
+    p.library = famCaptureLibrary()
+  }
+  return p
+}
+function famSanitize(raw) {
+  var d = {
+    activeId: 'p_default', pinHash: '', pinSalt: '', parentalEnabled: false, lockAdult: true,
+    lockedCategories: [], lockedSources: [], profiles: [],
+  }
+  if (!raw || typeof raw !== 'object') return null
+  if (Array.isArray(raw.profiles)) {
+    raw.profiles.forEach(function (p) {
+      if (!p || !p.id) return
+      var kind = p.kind === 'kids' ? 'kids' : (p.kind === 'family' ? 'family' : 'personal')
+      var lib = p.library && typeof p.library === 'object' ? p.library : famEmptyLibrary()
+      var prof = {
+        id: String(p.id), name: String(p.name || 'Profile').slice(0, 32), kind: kind,
+        avatar: String(p.avatar || (kind === 'kids' ? '🧒' : kind === 'family' ? '👨‍👩‍👧' : '🙂')),
+        compiled: (p.compiled && typeof p.compiled === 'object') ? p.compiled : {},
+        library: {
+          folders: Array.isArray(lib.folders) ? lib.folders : [],
+          groups: Array.isArray(lib.groups) ? lib.groups : [],
+          hidden: Array.isArray(lib.hidden) ? lib.hidden.map(String) : [],
+          order: Array.isArray(lib.order) ? lib.order.map(String) : [],
+        },
+      }
+      d.profiles.push(prof)
+    })
+  }
+  if (!d.profiles.length) return null
+  d.activeId = d.profiles.some(function (p) { return p.id === raw.activeId }) ? raw.activeId : d.profiles[0].id
+  d.pinHash = typeof raw.pinHash === 'string' ? raw.pinHash.slice(0, 64) : ''
+  d.pinSalt = typeof raw.pinSalt === 'string' ? raw.pinSalt.slice(0, 64) : ''
+  d.parentalEnabled = !!raw.parentalEnabled
+  d.lockAdult = raw.lockAdult !== false
+  d.lockedCategories = Array.isArray(raw.lockedCategories) ? raw.lockedCategories.map(function (c) { return String(c) }) : []
+  d.lockedSources = Array.isArray(raw.lockedSources) ? raw.lockedSources.map(function (c) { return String(c) }) : []
+  return d
+}
+function famInitStore() {
+  var raw = null
+  try { raw = JSON.parse(localStorage.getItem(FAM_KEY) || 'null') } catch (e) { raw = null }
+  famStore = famSanitize(raw)
+  if (!famStore) {
+    // Migrate the current library and compiled favourites into the first profile.
+    famStore = {
+      activeId: 'p_default', pinHash: '', pinSalt: '', parentalEnabled: false, lockAdult: true,
+      lockedCategories: [], lockedSources: [], profiles: [famMakeProfile('p_default', 'Personal', 'personal', true)],
+    }
+    famSaveStore()
+  }
+}
+function famSaveStore() {
+  try { localStorage.setItem(FAM_KEY, JSON.stringify(famStore)) } catch (e) { /* ignore */ }
+}
+function famActiveProfile() {
+  if (!famStore) return null
+  for (var i = 0; i < famStore.profiles.length; i++) if (famStore.profiles[i].id === famStore.activeId) return famStore.profiles[i]
+  return famStore.profiles[0] || null
+}
+function famActiveKind() { var p = famActiveProfile(); return p ? p.kind : 'personal' }
+function famIsKids() { return famActiveKind() === 'kids' }
+function famHasPin() { return !!(famStore && famStore.pinHash) }
+function famVerifyPin(pin) { return !!(famStore && famStore.pinHash && famHash(famStore.pinSalt, pin) === famStore.pinHash) }
+function famSetPin(pin) {
+  var salt = famNewId('s')
+  famStore.pinSalt = salt
+  famStore.pinHash = famHash(salt, pin)
+  famStore.parentalEnabled = true
+  famSaveStore()
+}
+function famIsBlockedParts(parts) {
+  if (!famStore || famActiveKind() !== 'kids' || !parts) return false
+  var cat = String(parts.category || '').trim().toLowerCase()
+  var name = String(parts.name || '')
+  if (famStore.lockAdult !== false && FAM_ADULT_RE.test(String(parts.category || '') + ' ' + name)) return true
+  for (var i = 0; i < famStore.lockedCategories.length; i++) if (String(famStore.lockedCategories[i]).toLowerCase() === cat) return true
+  var src = parts.sources || []
+  for (var j = 0; j < famStore.lockedSources.length; j++) if (src.indexOf(String(famStore.lockedSources[j])) >= 0) return true
+  return false
+}
+function famBlockedMetaIds() {
+  var out = {}
+  try {
+    if (!famIsKids()) return out
+    var metas = scBuildMetas().metas
+    for (var i = 0; i < metas.length; i++) if (metas[i].blocked) out[metas[i].id] = 1
+  } catch (e) { /* ignore */ }
+  return out
+}
+function famApplyDom() {
+  try {
+    document.documentElement.classList.toggle('vs-kids-mode', famIsKids())
+    if (famIsKids()) {
+      var rows = $$('.set-main .srow')
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i]
+        if (r.hasAttribute('data-vs-family-row') || r.hasAttribute('data-vs-language-row') || r.hasAttribute('data-vs-tvpro-row')) continue
+        var txt = String(r.textContent || '')
+        if (/(StreamBox sources|Free TV playlist|Free TV playlist link|Refresh StreamBox|Clear favourites|Clear recently|Source health|Phone remote|Playback & buffer)/i.test(txt)) r.style.display = 'none'
+      }
+    } else {
+      var hiddenRows = $$('.set-main .srow')
+      for (var h = 0; h < hiddenRows.length; h++) {
+        if (hiddenRows[h].getAttribute('data-vs-fam-hidden') === '1') { hiddenRows[h].style.display = ''; hiddenRows[h].removeAttribute('data-vs-fam-hidden') }
+      }
+    }
+    if (famIsKids()) {
+      var rows2 = $$('.set-main .srow')
+      for (var k = 0; k < rows2.length; k++) {
+        if (rows2[k].getAttribute('data-vs-family-row') || rows2[k].getAttribute('data-vs-language-row') || rows2[k].getAttribute('data-vs-tvpro-row')) continue
+        if (rows2[k].style.display === 'none') rows2[k].setAttribute('data-vs-fam-hidden', '1')
+      }
+    }
+    if (typeof slApplyDomHiddenOrder === 'function') slApplyDomHiddenOrder(true)
+  } catch (e) { /* ignore */ }
+}
+
+/* ---------- modal helpers (reuse the library modal shell) ---------- */
+function famCloseRestore() { try { if (window.__v && window.__v.focus) { var f = document.querySelector('.screen .focus') || document.querySelector('.screen [data-f]'); if (f) window.__v.focus(f) } } catch (e) { /* ignore */ } }
+function famModalFocus(dlg, selector) {
+  setTimeout(function () {
+    try {
+      var el = (selector && dlg.querySelector(selector)) || dlg.querySelector('[data-f]')
+      if (el && window.__v && window.__v.focus) window.__v.focus(el)
+    } catch (e) { /* ignore */ }
+  }, 40)
+}
+function famPromptText(title, subtitle, initial, maxLen, onSave) {
+  slOpenModal(function (dlg) {
+    var value = String(initial || '')
+    maxLen = maxLen || 32
+    dlg.innerHTML =
+      '<h3>' + scEsc(famTr(title)) + '</h3>' +
+      '<div class="vs-lib-dlgsub">' + scEsc(famTr(subtitle || '')) + '</div>' +
+      '<input class="vs-lib-dlginput" id="famTextInput" type="text" maxlength="' + maxLen + '" autocomplete="off" spellcheck="false" placeholder="' + scEsc(famTr('Name')) + '">' +
+      slOskHtml('famtext') +
+      '<div class="vs-lib-dlgactions"><div class="vs-lib-btn" data-f role="button" id="famTextCancel">' + scEsc(famTr('Cancel')) + '</div><div class="vs-lib-btn primary" data-f role="button" id="famTextSave">' + scEsc(famTr('Save')) + '</div></div>'
+    var input = dlg.querySelector('#famTextInput')
+    input.value = value
+    function sync() { if (input.value !== value) input.value = value; try { famI18nApply(dlg) } catch (e) { /* ignore */ } }
+    function save() {
+      var v = String(value || '').trim()
+      if (!v) { toast(famTr('Enter a name first')); return }
+      slCloseModal(false); onSave(v.slice(0, maxLen))
+    }
+    input.addEventListener('input', function () { value = input.value })
+    input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); save() } ev.stopPropagation() })
+    dlg.querySelector('#famTextCancel').addEventListener('click', function () { slCloseModal() })
+    dlg.querySelector('#famTextSave').addEventListener('click', save)
+    $$('[data-slk]', dlg).forEach(function (key) {
+      key.addEventListener('click', function (ev) {
+        ev.preventDefault(); ev.stopPropagation()
+        var k = key.getAttribute('data-slk')
+        if (k === 'space') value += ' '
+        else if (k === 'del') value = value.slice(0, -1)
+        else if (k === 'clear') value = ''
+        else value += k
+        value = String(value).slice(0, maxLen); sync()
+      })
+    })
+    try { famI18nApply(dlg) } catch (e) { /* ignore */ }
+    if (isTV) famModalFocus(dlg, '.vs-lib-osk [data-f]')
+    else setTimeout(function () { try { input.focus(); input.select() } catch (e) { /* ignore */ } }, 40)
+  })
+}
+function famPromptPin(title, subtitle, onOk) {
+  slOpenModal(function (dlg) {
+    var value = ''
+    dlg.innerHTML =
+      '<h3>' + scEsc(famTr(title || 'Enter parent PIN')) + '</h3>' +
+      '<div class="vs-lib-dlgsub">' + scEsc(famTr(subtitle || '')) + '</div>' +
+      '<div class="vs-fam-pinbox" id="famPinBox">····</div>' +
+      '<div class="vs-fam-pad">' +
+        ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(function (d) { return '<div class="vs-fam-padkey" data-f role="button" data-fampad="' + d + '">' + d + '</div>' }).join('') +
+        '<div class="vs-fam-padkey wide" data-f role="button" data-fampad="clear">' + scEsc(famTr('Clear')) + '</div>' +
+        '<div class="vs-fam-padkey" data-f role="button" data-fampad="0">0</div>' +
+        '<div class="vs-fam-padkey wide" data-f role="button" data-fampad="del">⌫</div>' +
+      '</div>' +
+      '<div class="vs-lib-dlgactions"><div class="vs-lib-btn" data-f role="button" id="famPinCancel">' + scEsc(famTr('Cancel')) + '</div><div class="vs-lib-btn primary" data-f role="button" id="famPinOk">' + scEsc(famTr('OK')) + '</div></div>'
+    var box = dlg.querySelector('#famPinBox')
+    function sync() { box.textContent = (value + '····').slice(0, 4).replace(/[0-9]/g, '●') }
+    function submit() {
+      if (value.length !== 4) { toast(famTr('PIN must be 4 digits')); return }
+      var pin = value
+      slCloseModal(false)
+      onOk(pin)
+    }
+    function press(k) {
+      if (k === 'clear') value = ''
+      else if (k === 'del') value = value.slice(0, -1)
+      else if (/^[0-9]$/.test(k) && value.length < 4) value += k
+      sync()
+    }
+    $$('[data-fampad]', dlg).forEach(function (b) { b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); press(b.getAttribute('data-fampad')) }) })
+    dlg.querySelector('#famPinCancel').addEventListener('click', function () { slCloseModal() })
+    dlg.querySelector('#famPinOk').addEventListener('click', submit)
+    var keyHandler = function (ev) {
+      if (!slModal) { document.removeEventListener('keydown', keyHandler, true); return }
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); slCloseModal(); return }
+      if (ev.key === 'Enter') { ev.preventDefault(); ev.stopImmediatePropagation(); submit(); return }
+      if (ev.key === 'Backspace') { ev.preventDefault(); ev.stopImmediatePropagation(); press('del'); return }
+      if (ev.key === 'Delete') { ev.preventDefault(); ev.stopImmediatePropagation(); press('clear'); return }
+      if (/^[0-9]$/.test(ev.key)) { ev.preventDefault(); ev.stopImmediatePropagation(); press(ev.key) }
+    }
+    document.addEventListener('keydown', keyHandler, true)
+    if (slModal) slModal.__cleanup = function () { document.removeEventListener('keydown', keyHandler, true) }
+    try { famI18nApply(dlg) } catch (e) { /* ignore */ }
+    famModalFocus(dlg, '[data-fampad="1"]')
+  })
+}
+function famConfirm(title, subtitle, okLabel, onOk) {
+  slOpenModal(function (dlg) {
+    dlg.innerHTML =
+      '<h3>' + scEsc(famTr(title)) + '</h3>' +
+      '<div class="vs-lib-dlgsub">' + scEsc(famTr(subtitle || '')) + '</div>' +
+      '<div class="vs-lib-dlgactions"><div class="vs-lib-btn" data-f role="button" id="famConfirmCancel">' + scEsc(famTr('Cancel')) + '</div><div class="vs-lib-btn primary" data-f role="button" id="famConfirmOk">' + scEsc(famTr(okLabel || 'OK')) + '</div></div>'
+    dlg.querySelector('#famConfirmCancel').addEventListener('click', function () { slCloseModal() })
+    dlg.querySelector('#famConfirmOk').addEventListener('click', function () { slCloseModal(false); onOk() })
+    try { famI18nApply(dlg) } catch (e) { /* ignore */ }
+    famModalFocus(dlg, '#famConfirmOk')
+  })
+}
+function famRequirePin(title, subtitle, onOk) {
+  if (!famHasPin()) { onOk(); return }
+  famPromptPin(title, subtitle, function (pin) {
+    if (!famVerifyPin(pin)) { toast(famTr('Incorrect PIN')); setTimeout(function () { famRequirePin(title, subtitle, onOk) }, 260); return }
+    onOk()
+  })
+}
+function famPromptNewPin(onDone) {
+  famPromptPin('Set PIN', 'Set a 4-digit parent PIN', function (pin1) {
+    famPromptPin('Confirm PIN', '', function (pin2) {
+      if (pin1 !== pin2) { toast(famTr('PINs do not match')); setTimeout(function () { famPromptNewPin(onDone) }, 260); return }
+      famSetPin(pin1); toast(famTr('PIN set'))
+      if (onDone) onDone()
+    })
+  })
+}
+function famSetupPinFlow(onDone) {
+  if (famHasPin()) famRequirePin('Enter parent PIN', '', function () { famPromptNewPin(onDone) })
+  else famPromptNewPin(onDone)
+}
+
+/* ---------- profile switching ---------- */
+function famSwitchProfile(id) {
+  var target = null
+  for (var i = 0; i < famStore.profiles.length; i++) if (famStore.profiles[i].id === id) target = famStore.profiles[i]
+  if (!target || target.id === famStore.activeId) return
+  var fromKids = famActiveKind() === 'kids' && target.kind !== 'kids'
+  if (fromKids && famHasPin()) {
+    famRequirePin('PIN required to leave Kids Mode', '', function () { famDoSwitch(id) })
+    return
+  }
+  famDoSwitch(id)
+}
+function famDoSwitch(id) {
+  var cur = famActiveProfile()
+  var target = null
+  for (var i = 0; i < famStore.profiles.length; i++) if (famStore.profiles[i].id === id) target = famStore.profiles[i]
+  if (!target) return
+  if (cur) { cur.compiled = famCaptureCompiled(); cur.library = famCaptureLibrary() }
+  famStore.activeId = target.id
+  famSaveStore()
+  famApplyCompiled(target.compiled || {})
+  try { if (window.__luciferLibrary && typeof window.__luciferLibrary.replace === 'function') window.__luciferLibrary.replace(target.library || famEmptyLibrary()) } catch (e) { /* ignore */ }
+  toast(famTr('Profile switched') + ': ' + target.name)
+  setTimeout(function () { try { location.reload() } catch (e) { /* ignore */ } }, 140)
+}
+function famCreateProfile(name, kind, copyCurrent) {
+  var cur = famActiveProfile()
+  if (cur) { cur.compiled = famCaptureCompiled(); cur.library = famCaptureLibrary() }
+  var p = famMakeProfile(famNewId('p'), name, kind, false)
+  if (copyCurrent && kind !== 'kids') { p.compiled = famCaptureCompiled(); p.library = famCaptureLibrary() }
+  else { p.compiled = {}; p.library = famEmptyLibrary() }
+  famStore.profiles.push(p); famSaveStore()
+  return p
+}
+function famDeleteProfile(id) {
+  if (id === famStore.activeId) return false
+  if (famStore.profiles.length <= 1) return false
+  famStore.profiles = famStore.profiles.filter(function (p) { return p.id !== id })
+  famSaveStore(); return true
+}
+function famKindLabel(kind) {
+  if (kind === 'kids') return famTr('Kids')
+  if (kind === 'family') return famTr('Family')
+  return famTr('Personal')
+}
+function famSummary() {
+  var p = famActiveProfile(); if (!p) return ''
+  var kind = famKindLabel(p.kind)
+  var parts = p.name === kind ? [p.name] : [p.name, kind]
+  if (p.kind === 'kids') parts.push(famTr('Kids Mode active'))
+  else if (famStore.parentalEnabled) parts.push(famTr('Parental lock') + ' ' + famTr('On'))
+  return parts.join(' · ')
+}
+
+/* ---------- multi-select category / source picker ---------- */
+function famMultiPick(title, subtitle, options, selected, onDone) {
+  slOpenModal(function (dlg) {
+    var chosen = {}
+    ;(selected || []).forEach(function (v) { chosen[v] = true })
+    function render(focusVal) {
+      var html = '<h3>' + scEsc(famTr(title)) + '</h3><div class="vs-lib-dlgsub">' + scEsc(famTr(subtitle || '')) + '</div><div class="vs-fam-mpicklist">'
+      for (var i = 0; i < options.length; i++) {
+        var o = options[i]
+        html += '<div class="vs-fam-mpickrow' + (chosen[o.value] ? ' on' : '') + '" data-f role="button" data-fammp="' + scEsc(o.value) + '">' +
+          '<span class="vs-fam-tick">' + (chosen[o.value] ? '✓' : '○') + '</span><span class="vs-fam-mpickname">' + scEsc(o.label) + '</span>' +
+          (o.hint ? '<span class="vs-fam-mpickhint">' + scEsc(o.hint) + '</span>' : '') + '</div>'
+      }
+      html += '</div><div class="vs-lib-dlgactions"><div class="vs-lib-btn" data-f role="button" id="famMpCancel">' + scEsc(famTr('Cancel')) + '</div><div class="vs-lib-btn primary" data-f role="button" id="famMpDone">' + scEsc(famTr('Done')) + '</div></div>'
+      dlg.innerHTML = html
+      $$('[data-fammp]', dlg).forEach(function (row) {
+        row.addEventListener('click', function (ev) {
+          ev.preventDefault(); ev.stopPropagation()
+          var v = row.getAttribute('data-fammp')
+          if (chosen[v]) delete chosen[v]; else chosen[v] = true
+          render(v)
+        })
+      })
+      dlg.querySelector('#famMpCancel').addEventListener('click', function () { slCloseModal() })
+      dlg.querySelector('#famMpDone').addEventListener('click', function () {
+        var out = options.filter(function (o) { return chosen[o.value] }).map(function (o) { return o.value })
+        slCloseModal(false); onDone(out)
+      })
+      try { famI18nApply(dlg) } catch (e) { /* ignore */ }
+      famModalFocus(dlg, focusVal != null ? '[data-fammp="' + String(focusVal).replace(/"/g, '\\"') + '"]' : '.vs-fam-mpickrow')
+    }
+    render(null)
+  })
+}
+
+/* ---------- family screen ---------- */
+function famEnsureStyle() {
+  try { if (typeof scEnsureStyle === 'function') scEnsureStyle() } catch (e) { /* ignore */ }
+  if (document.getElementById('vs-fam-style')) return
+  var st = document.createElement('style')
+  st.id = 'vs-fam-style'
+  st.textContent = [
+    '.vs-fam-profiles{display:flex;gap:16px;flex-wrap:wrap;margin:4px 0 16px}',
+    '.vs-family-screen,.vs-language-screen{background:radial-gradient(1200px 620px at 14% -10%,rgba(56,232,255,.13),rgba(7,8,10,0) 60%),radial-gradient(900px 500px at 92% 108%,rgba(245,184,61,.10),rgba(7,8,10,0) 62%),#07080a!important;overflow:hidden!important;padding:0!important}',
+    '.vs-fam-scroll,.vs-lang-scroll{position:absolute;left:54px;right:54px;top:128px;bottom:0;overflow-y:auto;padding:4px 6px 50px 2px}',
+    '.vs-fam-card{width:248px;min-height:164px;border-radius:24px;background:var(--surface2);border:1px solid var(--hair);padding:18px;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:6px;position:relative}',
+    '.vs-fam-card.focus,.vs-fam-card:hover{background:#fff;color:#0a0d12;border-color:#fff}',
+    '.vs-fam-card.on{border:2px solid #38e8ff;background:rgba(56,232,255,.13)}',
+    '.vs-fam-card.on.focus{background:#fff;color:#0a0d12}',
+    '.vs-fam-avatar{font-size:40px;line-height:1}',
+    '.vs-fam-name{font-size:24px;font-weight:700}',
+    '.vs-fam-sub{font-size:14px;color:var(--muted)}',
+    '.vs-fam-card.focus .vs-fam-sub{color:#414957}',
+    '.vs-fam-badge{position:absolute;right:14px;top:14px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:5px 10px;border-radius:12px;background:rgba(56,232,255,.2);color:#9ceeff}',
+    '.vs-fam-sec{margin-top:22px;background:var(--surface2);border:1px solid var(--hair);border-radius:22px;padding:18px 20px}',
+    '.vs-fam-sec h2{margin:0 0 4px;font-size:24px;font-weight:700}',
+    '.vs-fam-sec .vs-fam-desc{font-size:15px;color:var(--text2);line-height:1.45;margin-bottom:10px}',
+    '.vs-fam-row{display:flex;align-items:center;gap:14px;min-height:62px;padding:8px 12px;border-radius:16px;border:1px solid transparent;cursor:pointer;box-sizing:border-box}',
+    '.vs-fam-row.focus,.vs-fam-row:hover{background:#fff;color:#0a0d12}',
+    '.vs-fam-row.focus .vs-fam-rowdesc,.vs-fam-row:hover .vs-fam-rowdesc{color:#414957}',
+    '.vs-fam-rowmain{flex:1;min-width:0}',
+    '.vs-fam-rowlabel{font-size:19px;font-weight:650}',
+    '.vs-fam-rowdesc{font-size:14px;color:var(--muted);margin-top:2px}',
+    '.vs-fam-rowval{font-size:14px;color:var(--text2);white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-fam-toggle{width:58px;height:32px;border-radius:16px;background:rgba(255,255,255,.16);position:relative;flex:none;box-sizing:border-box}',
+    '.vs-fam-toggle.on{background:#38e8ff}',
+    '.vs-fam-toggle:after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}',
+    '.vs-fam-toggle.on:after{left:30px}',
+    '.vs-fam-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}',
+    '.vs-fam-kidsbtn{background:linear-gradient(135deg,#f5b83d,#ff8a5c)!important;color:#15100a!important}',
+    '.vs-fam-pinbox{height:64px;line-height:64px;text-align:center;font-size:34px;letter-spacing:.35em;border-radius:16px;background:var(--fill);border:1px solid var(--hair);margin:8px 0 14px;color:#38e8ff}',
+    '.vs-fam-pad{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:4px 0 16px}',
+    '.vs-fam-padkey{width:76px;height:50px;line-height:50px;text-align:center;border-radius:14px;background:var(--fill);border:1px solid var(--hair);font-size:22px;font-weight:700;cursor:pointer}',
+    '.vs-fam-padkey.wide{width:110px;font-size:16px}',
+    '.vs-fam-padkey.focus,.vs-fam-padkey:hover{background:#fff;color:#0a0d12}',
+    '.vs-fam-mpicklist{max-height:480px;overflow-y:auto;margin:6px 0 12px;padding-right:4px}',
+    '.vs-fam-mpickrow{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 12px;border-radius:12px;cursor:pointer;font-size:19px}',
+    '.vs-fam-mpickrow.focus,.vs-fam-mpickrow:hover{background:#fff;color:#0a0d12}',
+    '.vs-fam-mpickrow.on .vs-fam-tick{color:#38e8ff}',
+    '.vs-fam-mpickrow.focus .vs-fam-tick{color:#0a7f99}',
+    '.vs-fam-tick{width:26px;font-size:22px;font-weight:700;flex:none;text-align:center}',
+    '.vs-fam-mpickname{flex:1;min-width:0}',
+    '.vs-fam-mpickhint{font-size:13px;color:var(--muted)}',
+    '.vs-fam-banner{border-radius:18px;padding:14px 18px;margin-bottom:18px;font-size:16px;font-weight:600;background:rgba(245,184,61,.16);border:1px solid rgba(245,184,61,.5);color:#ffe2a3}',
+    '.vs-lang-card{display:flex;align-items:center;gap:18px;width:100%;min-height:78px;padding:12px 22px;margin-bottom:12px;border-radius:20px;background:var(--surface2);border:1px solid var(--hair);cursor:pointer;box-sizing:border-box}',
+    '.vs-lang-card.focus,.vs-lang-card:hover{background:#fff;color:#0a0d12}',
+    '.vs-lang-card.on{border:2px solid #38e8ff;background:rgba(56,232,255,.12)}',
+    '.vs-lang-native{font-size:28px;font-weight:700;flex:1}',
+    '.vs-lang-en{font-size:16px;color:var(--muted)}',
+    '.vs-lang-card.focus .vs-lang-en{color:#414957}',
+    '.vs-lang-tick{font-size:24px;font-weight:800;color:#38e8ff}',
+    'html.vs-kids-mode .vs-fam-card:not(.on):not([data-famact="add"]){opacity:.85}',
+  ].join('\n')
+  document.head.appendChild(st)
+}
+function famRenderScreen() {
+  if (!famScreenRoot) return
+  var p = famActiveProfile(); if (!p) return
+  var content = famScreenRoot.querySelector('.vs-fam-content')
+  if (!content) return
+  var kids = famIsKids()
+  var profilesHtml = ''
+  famStore.profiles.forEach(function (pr) {
+    var active = pr.id === famStore.activeId
+    var counts = []
+    if (pr.library) {
+      var favCount = (pr.library.folders || []).length
+      if (favCount) counts.push(favCount + ' ' + famTr(favCount === 1 ? 'folder' : 'folders'))
+    }
+    profilesHtml += '<div class="vs-fam-card' + (active ? ' on' : '') + '" data-f role="button" data-famact="switch" data-famkey="p_' + scEsc(pr.id) + '" data-famid="' + scEsc(pr.id) + '">' +
+      (active ? '<div class="vs-fam-badge">' + scEsc(famTr('Active')) + '</div>' : '') +
+      '<div class="vs-fam-avatar">' + scEsc(pr.avatar || '🙂') + '</div>' +
+      '<div class="vs-fam-name">' + scEsc(pr.name) + '</div>' +
+      '<div class="vs-fam-sub">' + scEsc(famKindLabel(pr.kind)) + (active && pr.kind === 'kids' ? ' · ' + scEsc(famTr('Kids Mode active')) : '') + '</div></div>'
+  })
+  profilesHtml += '<div class="vs-fam-card" data-f role="button" data-famact="add" data-famkey="add">' +
+    '<div class="vs-fam-avatar">＋</div><div class="vs-fam-name">' + scEsc(famTr('Add profile')) + '</div>' +
+    '<div class="vs-fam-sub">' + scEsc(famTr('Personal, Family or Kids')) + '</div></div>'
+  var catCount = 0, srcCount = 0
+  catCount = famStore.lockedCategories.length
+  srcCount = famStore.lockedSources.length
+  var srcNames = {}
+  try { scSourceList().forEach(function (s) { srcNames[s.id] = s.name }) } catch (e) { /* ignore */ }
+  var lockCatsLabel = catCount ? famStore.lockedCategories.slice(0, 4).join(', ') + (catCount > 4 ? ' +' + (catCount - 4) : '') : famTr('None')
+  var lockSrcLabel = srcCount ? famStore.lockedSources.map(function (id) { return srcNames[id] || id }).slice(0, 4).join(', ') + (srcCount > 4 ? ' +' + (srcCount - 4) : '') : famTr('None')
+  var html =
+    (kids ? '<div class="vs-fam-banner">' + scEsc(famTr('Kids Mode active')) + ' — ' + scEsc(famTr('adult, locked categories and locked sources are hidden.')) + '</div>' : '') +
+    '<div class="vs-fam-profiles">' + profilesHtml + '</div>' +
+    '<div class="vs-fam-actions">' +
+      '<div class="vs-lib-btn" data-f role="button" data-famact="rename" data-famkey="rename">' + scEsc(famTr('Rename')) + '</div>' +
+      (famStore.profiles.length > 1 ? '<div class="vs-lib-btn danger" data-f role="button" data-famact="delete" data-famkey="delete">' + scEsc(famTr('Delete profile')) + '</div>' : '') +
+      '<div class="vs-lib-btn primary vs-fam-kidsbtn" data-f role="button" data-famact="kids" data-famkey="kids">' + scEsc(kids ? famTr('Switch profile') : famTr('Use Kids Mode now')) + '</div>' +
+    '</div>' +
+    '<div class="vs-fam-sec"><h2>' + scEsc(famTr('Parental lock')) + '</h2>' +
+      '<div class="vs-fam-desc">' + scEsc(famTr('For children: adult categories, locked categories and locked sources are hidden; leaving Kids Mode asks for the parent PIN.')) + '</div>' +
+      '<div class="vs-fam-row" data-f role="button" data-famact="toggle-parental" data-famkey="parental"><div class="vs-fam-rowmain"><div class="vs-fam-rowlabel">' + scEsc(famTr('Enable Parental Lock')) + '</div><div class="vs-fam-rowdesc">' + scEsc(famHasPin() ? famTr('PIN set') : famTr('Set a 4-digit parent PIN first')) + '</div></div><div class="vs-fam-toggle' + (famStore.parentalEnabled ? ' on' : '') + '" data-famkey="parental-t"></div></div>' +
+      '<div class="vs-fam-row" data-f role="button" data-famact="pin" data-famkey="pin"><div class="vs-fam-rowmain"><div class="vs-fam-rowlabel">' + scEsc(famHasPin() ? famTr('Change PIN') : famTr('Set PIN')) + '</div><div class="vs-fam-rowdesc">' + scEsc(famTr('4-digit PIN')) + '</div></div><div class="vs-fam-rowval">' + scEsc(famHasPin() ? famTr('PIN set') : '') + '</div></div>' +
+      '<div class="vs-fam-row" data-f role="button" data-famact="toggle-adult" data-famkey="adult"><div class="vs-fam-rowmain"><div class="vs-fam-rowlabel">' + scEsc(famTr('Block adult content')) + '</div><div class="vs-fam-rowdesc">' + scEsc(famTr('Extra TV / Movies / Hot categories are treated as adult')) + '</div></div><div class="vs-fam-toggle' + (famStore.lockAdult !== false ? ' on' : '') + '"></div></div>' +
+      '<div class="vs-fam-row" data-f role="button" data-famact="cats" data-famkey="cats"><div class="vs-fam-rowmain"><div class="vs-fam-rowlabel">' + scEsc(famTr('Locked categories')) + '</div><div class="vs-fam-rowdesc">' + scEsc(famTr('Hide chosen channel / VOD categories in Kids Mode')) + '</div></div><div class="vs-fam-rowval">' + scEsc(lockCatsLabel) + '</div></div>' +
+      '<div class="vs-fam-row" data-f role="button" data-famact="sources" data-famkey="sources"><div class="vs-fam-rowmain"><div class="vs-fam-rowlabel">' + scEsc(famTr('Locked sources')) + '</div><div class="vs-fam-rowdesc">' + scEsc(famTr('Hide channels from chosen StreamBox / Free TV sources in Kids Mode')) + '</div></div><div class="vs-fam-rowval">' + scEsc(lockSrcLabel) + '</div></div>' +
+    '</div>'
+  content.innerHTML = html
+  try { famI18nApply(content) } catch (e) { /* ignore */ }
+  try { var api = window.__vistaarSourceApi; if (api && api.scope) api.scope(content) } catch (e) { /* ignore */ }
+  var want = famFocusKey
+  famFocusKey = ''
+  setTimeout(function () {
+    try {
+      var f = null
+      if (want) f = content.querySelector('[data-famkey="' + want.replace(/"/g, '\\"') + '"]')
+      if (!f) f = content.querySelector('.vs-fam-card.on') || content.querySelector('[data-f]')
+      if (f && window.__v && window.__v.focus) window.__v.focus(f)
+    } catch (e) { /* ignore */ }
+  }, 30)
+}
+function famActivate(el, target) {
+  var ev = { preventDefault: function () {}, stopPropagation: function () {} }
+  try { el.dispatchEvent(new CustomEvent('fam-activate', { bubbles: false, detail: target })) } catch (e) { /* ignore */ }
+  var act = target.getAttribute('data-famact')
+  var id = target.getAttribute('data-famid') || ''
+  famFocusKey = target.getAttribute('data-famkey') || ''
+  if (act === 'switch') { famSwitchProfile(id); return }
+  if (act === 'add') {
+    famPromptText('New profile name', 'Personal, Family or Kids profile — separate favourites, folders and history.', '', 24, function (name) {
+      slOpenModal(function (dlg) {
+        var opts = [['personal', 'Personal', 'One viewer · own favourites and history'], ['family', 'Family', 'Shared living-room profile · own favourites and history'], ['kids', 'Kids', 'Restricted profile · adult/locked categories & sources hidden']]
+        dlg.innerHTML = '<h3>' + scEsc(famTr('Profile kind')) + '</h3><div class="vs-lib-dlgsub">' + scEsc(name) + '</div>' +
+          opts.map(function (o) { return '<div class="vs-fam-mpickrow" data-f role="button" data-famkind="' + o[0] + '"><span class="vs-fam-tick">›</span><span class="vs-fam-mpickname">' + scEsc(famTr(o[1])) + '</span><span class="vs-fam-mpickhint">' + scEsc(famTr(o[2])) + '</span></div>' }).join('') +
+          '<div class="vs-lib-dlgactions"><div class="vs-lib-btn" data-f role="button" id="famKindCancel">' + scEsc(famTr('Cancel')) + '</div></div>'
+        $$('[data-famkind]', dlg).forEach(function (row) {
+          row.addEventListener('click', function (ev2) {
+            ev2.preventDefault(); ev2.stopPropagation()
+            var kind = row.getAttribute('data-famkind')
+            slCloseModal(false)
+            famCreateProfile(name, kind, kind !== 'kids')
+            toast(famTr('Profile created') + ': ' + name)
+            famRenderScreen()
+          })
+        })
+        dlg.querySelector('#famKindCancel').addEventListener('click', function () { slCloseModal() })
+        try { famI18nApply(dlg) } catch (e2) { /* ignore */ }
+        famModalFocus(dlg, '[data-famkind]')
+      })
+    })
+    return
+  }
+  if (act === 'rename') {
+    var cur = famActiveProfile(); if (!cur) return
+    famPromptText('Profile name', '', cur.name, 24, function (name) { cur.name = name; famSaveStore(); famRenderScreen(); toast(famTr('Saved')) })
+    return
+  }
+  if (act === 'delete') {
+    var ap = famActiveProfile(); if (!ap) return
+    famConfirm('Delete this profile?', ap.name, 'Delete profile', function () {
+      if (famDeleteProfile(ap.id)) { toast(famTr('Profile deleted')); famRenderScreen() }
+    })
+    return
+  }
+  if (act === 'kids') {
+    if (famIsKids()) {
+      // focus the next non-kids profile
+      var nonKids = famStore.profiles.filter(function (x) { return x.kind !== 'kids' })
+      if (nonKids.length) { famRequirePin('Select profile', '', function () { famRenderScreen() }); }
+      famFocusKey = 'p_' + (nonKids[0] ? nonKids[0].id : '')
+      famRenderScreen()
+      return
+    }
+    var kidsP = null
+    for (var i = 0; i < famStore.profiles.length; i++) if (famStore.profiles[i].kind === 'kids') kidsP = famStore.profiles[i]
+    if (!kidsP) kidsP = famCreateProfile('Kids', 'kids', false)
+    famDoSwitch(kidsP.id)
+    return
+  }
+  if (act === 'toggle-parental') {
+    if (!famHasPin()) { famSetupPinFlow(function () { famStore.parentalEnabled = true; famSaveStore(); famRenderScreen(); famApplyDom() }); return }
+    famStore.parentalEnabled = !famStore.parentalEnabled; famSaveStore(); famRenderScreen()
+    return
+  }
+  if (act === 'pin') { famSetupPinFlow(function () { famRenderScreen() }); return }
+  if (act === 'toggle-adult') { famStore.lockAdult = famStore.lockAdult === false; famSaveStore(); famRenderScreen(); famApplyDom(); return }
+  if (act === 'cats') {
+    var counts = {}
+    try { scBuildMetas().metas.forEach(function (m) { counts[m.category] = (counts[m.category] || 0) + 1 }) } catch (e) { /* ignore */ }
+    var cats = Object.keys(counts).sort(function (a, b) { return a.localeCompare(b) })
+    var opts = cats.map(function (c) { return { value: c, label: c, hint: counts[c] + ' ' + famTr('channels') } })
+    famMultiPick('Locked categories', 'Channels and VOD in these categories are hidden in Kids Mode.', opts, famStore.lockedCategories, function (picked) {
+      famStore.lockedCategories = picked; famSaveStore(); famRenderScreen(); famApplyDom()
+    })
+    return
+  }
+  if (act === 'sources') {
+    var slist = []
+    try { slist = scSourceList() } catch (e) { slist = [] }
+    var opts2 = slist.map(function (s) { return { value: s.id, label: s.name, hint: s.id } })
+    famMultiPick('Locked sources', 'Channels and VOD from these sources are hidden in Kids Mode.', opts2, famStore.lockedSources, function (picked) {
+      famStore.lockedSources = picked; famSaveStore(); famRenderScreen(); famApplyDom()
+    })
+    return
+  }
+}
+function famBindScreen(root) {
+  root.addEventListener('click', function (ev) {
+    var t = ev.target
+    while (t && t !== root) {
+      if (t.getAttribute && t.getAttribute('data-famact')) { ev.preventDefault(); ev.stopPropagation(); famActivate(t, t); return }
+      t = t.parentNode
+    }
+  })
+  root.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      var f = document.querySelector('.screen.vs-family-screen .focus')
+      if (f && f.getAttribute('data-famact')) { ev.preventDefault(); famActivate(f, f) }
+    }
+  })
+}
+function famOpenSettings() {
+  var go = function () { try { window.__v.App.go('vsfamily') } catch (e) { /* ignore */ } }
+  if (famHasPin()) famRequirePin('Parent PIN required', '', function () { famUnlocked = true; go() })
+  else { famUnlocked = true; go() }
+}
+function familyScreen() {
+  famEnsureStyle()
+  slCloseModal(false)
+  famScreenRoot = document.createElement('div')
+  famScreenRoot.className = 'screen vs-family-screen'
+  famScreenRoot.innerHTML =
+    '<div class="vs-lib-head">' +
+      '<div class="vs-lib-back" data-f role="button" id="famBack">' + svgIcon('M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z', 22) + ' ' + scEsc(famTr('Back')) + '</div>' +
+      '<div class="vs-lib-title">' + scEsc(famTr('Profiles & Parental Lock')) + '</div><div class="spacer"></div>' +
+    '</div>' +
+    '<div class="vs-fam-scroll"><div class="vs-fam-content"></div></div>'
+  famBindScreen(famScreenRoot)
+  famScreenRoot.querySelector('#famBack').addEventListener('click', function () { try { window.__v.App.go('settings') } catch (e) { /* ignore */ } })
+  return {
+    el: famScreenRoot,
+    mount: function () {
+      famRenderScreen()
+      try { famI18nApply(famScreenRoot) } catch (e) { /* ignore */ }
+    },
+    unmount: function () { slCloseModal(false); famScreenRoot = null },
+    onBack: function () {
+      if (slModal) { slCloseModal(); return true }
+      try { window.__v.App.go('settings') } catch (e) { /* ignore */ }
+      return true
+    },
+    onKey: function () { return false },
+  }
+}
+
+/* ---------- language screen ---------- */
+function languageScreen() {
+  famEnsureStyle()
+  slCloseModal(false)
+  var root = document.createElement('div')
+  root.className = 'screen vs-language-screen'
+  root.innerHTML =
+    '<div class="vs-lib-head">' +
+      '<div class="vs-lib-back" data-f role="button" id="langBack">' + svgIcon('M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z', 22) + ' ' + scEsc(famTr('Back')) + '</div>' +
+      '<div class="vs-lib-title">' + scEsc(famTr('UI Language')) + '</div><div class="spacer"></div>' +
+    '</div>' +
+    '<div class="vs-lang-scroll">' +
+      '<div class="vs-fam-desc" style="font-size:17px;color:var(--text2);margin:2px 0 18px">' + scEsc(famTr('Choose the language for menus, dialogs and new feature screens.')) + '</div>' +
+      FAM_LANGS.map(function (l) {
+        var on = l.id === famI18nLang
+        return '<div class="vs-lang-card' + (on ? ' on' : '') + '" data-f role="button" data-lang="' + l.id + '">' +
+          '<div class="vs-lang-native">' + scEsc(l.native) + '</div><div class="vs-lang-en">' + scEsc(l.label) + '</div>' +
+          '<div class="vs-lang-tick">' + (on ? '✓' : '') + '</div></div>'
+      }).join('') +
+      '<div style="margin-top:18px;font-size:15px;color:var(--muted);line-height:1.5">' + scEsc(famTr('Menus and controls are translated immediately. Channel names, programme titles and feeds stay in their original language.')) + '</div>' +
+    '</div>'
+  $$('[data-lang]', root).forEach(function (card) {
+    card.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation()
+      var id = card.getAttribute('data-lang')
+      famI18nSetLang(id)
+      try { if (window.__v && window.__v.App) window.__v.App.go('vslanguage') } catch (e) { /* ignore */ }
+    })
+  })
+  // TV-style Enter on the focused language card.
+  root.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return
+    var f = root.querySelector('.focus[data-lang]')
+    if (f) f.click()
+  })
+  root.querySelector('#langBack').addEventListener('click', function () { try { window.__v.App.go('settings') } catch (e) { /* ignore */ } })
+  return {
+    el: root,
+    mount: function () {
+      setTimeout(function () { try { var f = root.querySelector('.vs-lang-card.on') || root.querySelector('.vs-lang-card'); if (f && window.__v && window.__v.focus) window.__v.focus(f) } catch (e) { /* ignore */ } }, 40)
+    },
+    unmount: function () {},
+    onBack: function () { try { window.__v.App.go('settings') } catch (e) { /* ignore */ } return true },
+    onKey: function () { return false },
+  }
+}
+
+/* ---------- Settings rows ---------- */
+function famEnsureSettingsRows() {
+  famEnsureStyle()
+  var main = $('.set-main')
+  if (!main) return
+  if ($('.screen.vs-family-screen, .screen.vs-language-screen, .screen.vs-appearance-screen')) return
+  var title = String((main.querySelector('h1') || {}).textContent || '').trim()
+  if (title !== 'Library') return
+  var rowsHost = main.lastElementChild
+  if (!rowsHost) return
+  var anchor = rowsHost.querySelector('[data-vs-playback-row]') || rowsHost.querySelector('[data-vs-health-row]') || rowsHost.querySelector('.srow')
+  if (!anchor) return
+  var row = rowsHost.querySelector('[data-vs-family-row]')
+  if (!row) {
+    row = anchor.cloneNode(true)
+    row.setAttribute('data-vs-family-row', '1')
+    row.setAttribute('data-f', '')
+    row.classList.remove('focus', 'on')
+    ;['data-vs-playback-row', 'data-vs-health-row', 'data-vs-epg-row', 'data-vs-remote-row', 'data-vistaar-sources', 'data-vs-tvpro-row'].forEach(function (a) { row.removeAttribute(a) })
+    var label = row.querySelector('.lb'); var desc = row.querySelector('.ds'); var value = ensureRowValue(row, false)
+    if (label) label.textContent = 'Profiles & Parental Lock'
+    if (desc) desc.textContent = 'Who is watching? Kids Mode, PIN lock, locked categories and sources'
+    value.textContent = famSummary()
+    row.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); famOpenSettings() })
+    anchor.parentNode.insertBefore(row, anchor.nextSibling)
+  } else {
+    var v = ensureRowValue(row, false)
+    var next = famSummary()
+    if (v.textContent !== next) v.textContent = next
+  }
+  var lrow = rowsHost.querySelector('[data-vs-language-row]')
+  if (!lrow) {
+    lrow = anchor.cloneNode(true)
+    lrow.setAttribute('data-vs-language-row', '1')
+    lrow.setAttribute('data-f', '')
+    lrow.classList.remove('focus', 'on')
+    ;['data-vs-playback-row', 'data-vs-health-row', 'data-vs-epg-row', 'data-vs-remote-row', 'data-vistaar-sources', 'data-vs-family-row', 'data-vs-tvpro-row'].forEach(function (a) { lrow.removeAttribute(a) })
+    var ll = lrow.querySelector('.lb'); var ld = lrow.querySelector('.ds'); var lv = ensureRowValue(lrow, false)
+    if (ll) ll.textContent = 'UI Language'
+    if (ld) ld.textContent = 'Choose the language for menus, dialogs and new feature screens.'
+    lv.textContent = famLangName(famI18nLang)
+    lrow.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); try { window.__v.App.go('vslanguage') } catch (e) { /* ignore */ } })
+    row.parentNode.insertBefore(lrow, row.nextSibling)
+  } else {
+    var lv2 = ensureRowValue(lrow, false)
+    var ln = famLangName(famI18nLang)
+    if (lv2.textContent !== ln) lv2.textContent = ln
+  }
+  try { famI18nApply(row) } catch (e) { /* ignore */ }
+  try { famI18nApply(lrow) } catch (e) { /* ignore */ }
+}
+function famRefreshSettingsRows() {
+  try { famEnsureSettingsRows() } catch (e) { /* ignore */ }
+}
+
+/* ---------- playback guard + DOM apply ---------- */
+function famInstallGuard() {
+  var app = window.__v && window.__v.App
+  if (!app || app.__vsFamilyGuard) return
+  var orig = app.go
+  app.go = function (name, params) {
+    if (name === 'player' && params && params.id) {
+      var id = String(params.id)
+      var blocked = false
+      try {
+        if (famIsKids()) {
+          var metas = scBuildMetas().metas
+          for (var i = 0; i < metas.length; i++) if (metas[i].id === id && metas[i].blocked) { blocked = true; break }
+        }
+      } catch (e) { /* ignore */ }
+      if (blocked && !famAllowOnce[id]) {
+        famRequirePin('Blocked by Parental Lock', 'PIN required to watch this channel', function () {
+          famAllowOnce[id] = Date.now()
+          try { orig.call(app, name, params) } catch (e) { /* ignore */ }
+        })
+        return
+      }
+    }
+    return orig.apply(this, arguments)
+  }
+  app.__vsFamilyGuard = true
+}
+var famSourceApiWrapped = false
+function famTick() {
+  try { famApplyDom() } catch (e) { /* ignore */ }
+  try {
+    var api = window.__vistaarSourceApi
+    if (api && typeof api.open === 'function' && !api.__vsFamilyWrapped) {
+      var origOpen = api.open
+      api.open = function (after) {
+        if (famIsKids()) {
+          famRequirePin('Parent PIN required', '', function () { origOpen.call(api, after) })
+          return
+        }
+        return origOpen.call(api, after)
+      }
+      api.__vsFamilyWrapped = true
+    }
+  } catch (e) { /* ignore */ }
+}
+
+/* ---------- init + registration ---------- */
+famInitStore()
+famInstallI18nObserver()
+try { document.documentElement.setAttribute('lang', famI18nLang === 'en' ? 'en' : famI18nLang) } catch (e) { /* ignore */ }
+try {
+  whenApp(function () {
+    var app = window.__v && window.__v.App
+    if (!app) return
+    if (!app.__vsFamilyRegistered) {
+      app.register('vsfamily', familyScreen)
+      app.register('vslanguage', languageScreen)
+      app.__vsFamilyRegistered = true
+    }
+    famInstallGuard()
+  })
+} catch (e) { /* ignore */ }
+setInterval(function () { try { famTick() } catch (e) { /* ignore */ } }, 1300)
+setTimeout(famTick, 500)
+
+window.__luciferI18n = {
+  lang: function () { return famI18nLang },
+  langs: FAM_LANGS.slice(),
+  t: famTr,
+  setLang: famI18nSetLang,
+  apply: famI18nApply,
+  onChange: function (cb) {
+    if (typeof cb !== 'function') return function () {}
+    var handler = function (ev) { try { cb((ev && ev.detail && ev.detail.lang) || famI18nLang) } catch (e) { /* ignore */ } }
+    document.addEventListener('lucifer-lang-change', handler)
+    return function () { document.removeEventListener('lucifer-lang-change', handler) }
+  },
+}
+
+window.__luciferFamily = {
+  store: function () { return JSON.parse(JSON.stringify(famStore)) },
+  active: function () { var p = famActiveProfile(); return p ? { id: p.id, name: p.name, kind: p.kind, avatar: p.avatar } : null },
+  isKids: famIsKids,
+  hasPin: famHasPin,
+  verifyPin: famVerifyPin,
+  setPin: function (pin) { famSetPin(String(pin)); return true },
+  clearPin: function () { famStore.pinHash = ''; famStore.pinSalt = ''; famStore.parentalEnabled = false; famSaveStore(); return true },
+  isBlockedParts: famIsBlockedParts,
+  blockedMetaIds: famBlockedMetaIds,
+  switchProfile: famSwitchProfile,
+  createProfile: function (name, kind, copy) { var p = famCreateProfile(name, kind, !!copy); famRenderScreen(); return p.id },
+  deleteProfile: function (id) { var ok = famDeleteProfile(id); famRenderScreen(); return ok },
+  setParental: function (next) { famStore.parentalEnabled = !!next; famSaveStore(); famRenderScreen() },
+  setLockAdult: function (next) { famStore.lockAdult = !!next; famSaveStore(); famRenderScreen(); famApplyDom() },
+  setLockedCategories: function (arr) { famStore.lockedCategories = (arr || []).map(String); famSaveStore(); famRenderScreen(); famApplyDom() },
+  setLockedSources: function (arr) { famStore.lockedSources = (arr || []).map(String); famSaveStore(); famRenderScreen(); famApplyDom() },
+  openFamily: famOpenSettings,
+  applyDom: famApplyDom,
+  ensureSettingsRows: famEnsureSettingsRows,
+  refreshSettingsRows: famRefreshSettingsRows,
+  _test: {
+    summary: famSummary,
+    openPin: function (title, cb) { famPromptPin(title || 'Enter parent PIN', '', cb) },
+    pinSetDirect: function (pin) { famSetPin(pin); return famStore.pinHash },
+  },
+}
+
+  /* LUCIFER_FAMILY_END */
+
+  /* LUCIFER_TVPRO_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  TV / Desktop Pro controls:
+ *  - Quick channel zapping (Ch+/Ch-, direct channel number, last recall)
+ *  - Recents strip + floating TV mini player
+ *  - Android TV voice search, Watch Next config, decoder/tunneling prefs
+ *  - Windows always-on-top mini player, PiP, multi-window, shortcuts,
+ *    system-tray recording
+ * ------------------------------------------------------------------ */
+var TVPRO_KEY = 'vistaar.desktop.tvpro.v1'
+var TVPRO_RECENTS_KEY = 'vistaar.desktop.tvpro.recents.v1'
+try { if (typeof FAM_COMPILED_KEYS !== 'undefined' && FAM_COMPILED_KEYS.indexOf(TVPRO_RECENTS_KEY) < 0) FAM_COMPILED_KEYS.push(TVPRO_RECENTS_KEY) } catch (e) { /* ignore */ }
+
+var tpPrefs = {
+  quickZap: true, recents: true, voice: true, watchNext: true,
+  decoder: 'auto', tunneled: false, shortcuts: true, mini: true, recordTray: true,
+}
+try {
+  var tpRaw = JSON.parse(localStorage.getItem(TVPRO_KEY) || '{}')
+  if (tpRaw && typeof tpRaw === 'object') {
+    if (typeof tpRaw.quickZap === 'boolean') tpPrefs.quickZap = tpRaw.quickZap
+    if (typeof tpRaw.recents === 'boolean') tpPrefs.recents = tpRaw.recents
+    if (typeof tpRaw.voice === 'boolean') tpPrefs.voice = tpRaw.voice
+    if (typeof tpRaw.watchNext === 'boolean') tpPrefs.watchNext = tpRaw.watchNext
+    if (tpRaw.decoder === 'auto' || tpRaw.decoder === 'hw' || tpRaw.decoder === 'sw') tpPrefs.decoder = tpRaw.decoder
+    if (typeof tpRaw.tunneled === 'boolean') tpPrefs.tunneled = tpRaw.tunneled
+    if (typeof tpRaw.shortcuts === 'boolean') tpPrefs.shortcuts = tpRaw.shortcuts
+    if (typeof tpRaw.mini === 'boolean') tpPrefs.mini = tpRaw.mini
+    if (typeof tpRaw.recordTray === 'boolean') tpPrefs.recordTray = tpRaw.recordTray
+  }
+} catch (e) { /* ignore */ }
+function tpSavePrefs() { try { localStorage.setItem(TVPRO_KEY, JSON.stringify(tpPrefs)) } catch (e) { /* ignore */ } }
+function tpIsAndroidTV() { return !!(window.AndroidTV && typeof window.AndroidTV === 'object') }
+function tpIsDesktop() { return !!(window.vistaarDesktop && window.vistaarDesktop.isDesktop) }
+function tpIsTVWeb() { return typeof isTV !== 'undefined' && isTV }
+var tpvT = function (s) { try { return famTr(s) } catch (e) { return s } }
+
+/* ---------------- recents ---------------- */
+function tpReadRecents() {
+  try {
+    var a = JSON.parse(localStorage.getItem(TVPRO_RECENTS_KEY) || '[]')
+    return Array.isArray(a) ? a.map(String).slice(0, 16) : []
+  } catch (e) { return [] }
+}
+var tpRecents = tpReadRecents()
+function tpSaveRecents() { try { localStorage.setItem(TVPRO_RECENTS_KEY, JSON.stringify(tpRecents.slice(0, 16))) } catch (e) { /* ignore */ } tpWatchNextDirty = true; tpRecentsDirty = true }
+function tpAddRecent(id) {
+  id = String(id || '')
+  if (!id) return
+  var next = [id]
+  for (var i = 0; i < tpRecents.length; i++) if (tpRecents[i] !== id && next.length < 14) next.push(tpRecents[i])
+  tpRecents = next
+  tpSaveRecents()
+}
+function tpMetaMap() {
+  var out = {}
+  try { scBuildMetas().metas.forEach(function (m) { out[m.id] = m }) } catch (e) { /* ignore */ }
+  return out
+}
+function tpCurrentMeta() {
+  try {
+    var app = window.__v && window.__v.App
+    if (!app) return null
+    var id = app.name === 'player' && app.params ? app.params.id : tpCurrentId
+    return id ? (tpMetaMap()[String(id)] || null) : null
+  } catch (e) { return null }
+}
+var tpRecentsDirty = true
+
+/* ---------------- channel list / tuning ---------------- */
+var tpCurrentId = ''
+var tpLastId = ''
+var tpNumBuffer = ''
+var tpNumTimer = 0
+var tpOsdTimer = 0
+var tpOsdEl = null
+var tpTrackSig = ''
+
+function tpLiveMetas() {
+  var d
+  try { d = scBuildMetas() } catch (e) { return [] }
+  var byId = {}
+  d.metas.forEach(function (m) { byId[m.id] = m })
+  var ids = d.metas.filter(function (m) { return !m.vod && !m.hidden && !m.blocked }).map(function (m) { return m.id })
+  try { ids = slSortIds(ids) } catch (e) { /* ignore */ }
+  var out = []
+  ids.forEach(function (id) { if (byId[id]) out.push(byId[id]) })
+  return out
+}
+function tpFindMeta(id) {
+  if (!id) return null
+  try { return scBuildMetas().metas.find(function (m) { return m.id === String(id) }) || null } catch (e) { return null }
+}
+function tpPlayMeta(meta, opts) {
+  if (!meta || meta.blocked || meta.hidden || !window.__v || !window.__v.App) return false
+  var app = window.__v.App
+  var list = tpLiveMetas()
+  var chs = list.map(function (m) { return m.ch })
+  if (chs.indexOf(meta.ch) < 0) chs.unshift(meta.ch)
+  tpDestroyMini()
+  try {
+    app.go('player', { id: meta.id, chs: chs, list: 'jio', from: (opts && opts.from) || { name: app.name === 'player' ? 'home' : app.name, params: {} } })
+  } catch (e) { return false }
+  return true
+}
+function tpTune(meta, reason) {
+  if (!meta) return false
+  var prev = tpCurrentId
+  try {
+    var app = window.__v && window.__v.App
+    if (app && app.name === 'player' && app.params && app.params.id) prev = String(app.params.id)
+  } catch (e) { /* ignore */ }
+  if (prev && prev !== meta.id) tpLastId = prev
+  tpAddRecent(meta.id)
+  tpCurrentId = meta.id
+  var ok = tpPlayMeta(meta)
+  if (ok) tpShowOsd(meta, reason || 'zap')
+  else tpShowOsdText(tpvT('Blocked by Parental Lock'), meta.name, '')
+  return ok
+}
+function tpZapStep(dir) {
+  var list = tpLiveMetas()
+  if (!list.length) { tpShowOsdText('—', tpvT('No channels available'), ''); return }
+  var cur = tpCurrentId
+  try {
+    var app = window.__v && window.__v.App
+    if (app && app.name === 'player' && app.params && app.params.id) cur = String(app.params.id)
+  } catch (e) { /* ignore */ }
+  var idx = -1
+  for (var i = 0; i < list.length; i++) if (list[i].id === cur) { idx = i; break }
+  var next = idx < 0 ? (dir < 0 ? list.length - 1 : 0) : (idx + dir + list.length) % list.length
+  tpTune(list[next], dir < 0 ? 'prev' : 'next')
+}
+function tpRecallLast() {
+  if (!tpLastId) { toast(tpvT('No previous channel')); return }
+  var meta = tpFindMeta(tpLastId)
+  if (!meta || meta.hidden || meta.blocked) { tpLastId = ''; toast(tpvT('No previous channel')); return }
+  var from = tpCurrentId
+  tpLastId = ''
+  if (tpTune(meta, 'last') && from) tpLastId = from
+}
+function tpCommitNumber() {
+  clearTimeout(tpNumTimer); tpNumTimer = 0
+  var raw = tpNumBuffer; tpNumBuffer = ''
+  if (!raw) return
+  var n = Number(raw)
+  var list = tpLiveMetas()
+  if (!n || n < 1 || n > list.length) {
+    tpShowOsdText(raw, tpvT('No channel at this number'), list.length + ' ' + tpvT('channels'))
+    tpOsdTimer = setTimeout(tpHideOsd, 1800)
+    return
+  }
+  tpTune(list[n - 1], 'number')
+}
+function tpDigit(d) {
+  if (tpNumBuffer.length >= 4) tpNumBuffer = ''
+  tpNumBuffer += String(d)
+  clearTimeout(tpNumTimer)
+  var preview = ''
+  var n = Number(tpNumBuffer)
+  var list = tpLiveMetas()
+  if (n >= 1 && n <= list.length) preview = list[n - 1].name
+  tpShowOsdText(tpNumBuffer, preview || tpvT('Channel number'), preview ? tpvT('OK to tune') : (list.length ? tpvT('No channel at this number') : ''))
+  tpNumTimer = setTimeout(tpCommitNumber, 1500)
+}
+
+/* ---------------- zapping OSD ---------------- */
+function tpEnsureOsd() {
+  if (tpOsdEl && document.body && document.body.contains(tpOsdEl)) return tpOsdEl
+  tpOsdEl = document.createElement('div')
+  tpOsdEl.className = 'vs-zap-osd'
+  tpOsdEl.style.display = 'none'
+  document.body.appendChild(tpOsdEl)
+  return tpOsdEl
+}
+function tpShowOsd(meta, reason) {
+  var list = tpLiveMetas()
+  var num = ''
+  for (var i = 0; i < list.length; i++) if (list[i].id === meta.id) { num = String(i + 1); break }
+  var hint = list.length ? (tpLastId && tpLastId !== meta.id ? tpvT('Last channel') + ': ' + ((tpFindMeta(tpLastId) || {}).name || '') : '') : ''
+  tpShowOsdText(num || 'LIVE', meta.name, (meta.category || '') + (meta.quality ? '  ·  ' + meta.quality : '') + (reason === 'last' ? '  ·  ' + tpvT('Last channel') : ''), hint)
+  clearTimeout(tpOsdTimer)
+  tpOsdTimer = setTimeout(tpHideOsd, 2800)
+}
+function tpShowOsdText(big, title, sub, hint) {
+  var el = tpEnsureOsd()
+  el.innerHTML =
+    '<div class="vs-zap-num">' + scEsc(big) + '</div>' +
+    '<div class="vs-zap-main"><div class="vs-zap-title">' + scEsc(title || '') + '</div>' +
+      '<div class="vs-zap-sub">' + scEsc(sub || '') + '</div>' +
+      (hint ? '<div class="vs-zap-hint">' + scEsc(hint) + '</div>' : '') +
+    '</div><div class="vs-zap-tag">CH</div>'
+  el.style.display = 'flex'
+  el.style.opacity = '1'
+  clearTimeout(tpOsdTimer)
+}
+function tpHideOsd() {
+  if (tpOsdEl) tpOsdEl.style.display = 'none'
+}
+
+/* ---------------- TV mini player (floating native video) ---------------- */
+var tpMini = null
+function tpMiniState() { return tpMini ? { id: tpMini.id, name: tpMini.meta ? tpMini.meta.name : '' } : null }
+function tpDestroyMini() {
+  if (!tpMini) return
+  try { if (tpMini.video) { tpMini.video.pause(); tpMini.video.removeAttribute('src'); try { tpMini.video.load() } catch (e) { /* ignore */ } } } catch (e) { /* ignore */ }
+  try { if (tpMini.wrap && tpMini.wrap.parentNode) tpMini.wrap.parentNode.removeChild(tpMini.wrap) } catch (e) { /* ignore */ }
+  tpMini = null
+  tpRecentsDirty = true
+}
+function tpFindMiniUrl(meta) {
+  return new Promise(function (resolve) {
+    var ch = meta && meta.ch ? meta.ch : {}
+    var url = String(ch.url || '')
+    if (url && !/\.mpd(\?|$)/i.test(url) && !/\.mpd/i.test(url.split('?')[0])) { resolve(url); return }
+    try {
+      if (window.__v && typeof window.__v.resolve === 'function') {
+        Promise.resolve(window.__v.resolve(ch)).then(function (res) {
+          var p = res && res.play
+          var u = String((p && p.url) || '')
+          if (u && !/\.mpd(\?|$)/i.test(u) && !/\.mpd/i.test(u.split('?')[0])) resolve(u)
+          else resolve('')
+        }).catch(function () { resolve('') })
+        return
+      }
+    } catch (e) { /* ignore */ }
+    resolve('')
+  })
+}
+function tpStartMiniPlayer(meta, url) {
+  tpDestroyMini()
+  var wrap = document.createElement('div')
+  wrap.className = 'vs-mini'
+  wrap.innerHTML =
+    '<video playsinline autoplay preload="auto"></video>' +
+    '<div class="vs-mini-bar"><div class="vs-mini-dot"></div><div class="vs-mini-title">' + scEsc(meta.name || '') + '</div>' +
+      '<div class="vs-mini-btn" id="vsMiniRestore">' + scEsc(tpvT('Restore')) + '</div>' +
+      '<div class="vs-mini-btn" id="vsMiniClose">✕</div></div>'
+  document.body.appendChild(wrap)
+  var video = wrap.querySelector('video')
+  tpMini = { id: meta.id, meta: meta, wrap: wrap, video: video, url: url }
+  video.addEventListener('error', function () {
+    if (tpMini && tpMini.video === video) { toast(tpvT('Mini player is not available for this stream')); tpDestroyMini() }
+  })
+  try {
+    video.src = url
+    var pr = video.play()
+    if (pr && typeof pr.catch === 'function') pr.catch(function () { try { video.muted = true; video.play().catch(function () { /* ignore */ }) } catch (e) { /* ignore */ } })
+  } catch (e) { /* ignore */ }
+  video.addEventListener('click', function () { try { if (video.paused) video.play(); else video.pause() } catch (e) { /* ignore */ } })
+  wrap.querySelector('#vsMiniRestore').addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpRestoreMiniPlayer() })
+  wrap.querySelector('#vsMiniClose').addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpDestroyMini(); tpRecentsDirty = true })
+  tpRecentsDirty = true
+}
+function tpRestoreMiniPlayer() {
+  var mini = tpMini
+  if (!mini) return
+  var meta = mini.meta
+  tpDestroyMini()
+  if (meta) tpTune(meta, 'restore')
+}
+function tpMinimizePlayer() {
+  if (tpIsDesktop()) { tpEnterDesktopMini(); return }
+  var meta = tpCurrentMeta()
+  if (!meta) { toast(tpvT('Mini player is not available for this stream')); return }
+  var chs = tpLiveMetas().map(function (m) { return m.ch })
+  var from = null
+  try { from = window.__v.App.params && window.__v.App.params.from } catch (e) { from = null }
+  if (!from || !from.name) from = { name: 'home', params: {} }
+  if (chs.indexOf(meta.ch) < 0) chs.unshift(meta.ch)
+  tpFindMiniUrl(meta).then(function (url) {
+    if (!url) { toast(tpvT('Mini player is not available for this stream')); return }
+    try { window.__v.App.go(from.name, from.params || {}) } catch (e) { /* ignore */ }
+    tpStartMiniPlayer(meta, url)
+    tpRecentsDirty = true
+  })
+}
+
+/* ---------------- HUD buttons in compiled player ---------------- */
+var TP_ICON_MINI = 'M19 7h-8v6h8V7zm4-2H1v14h22V5zm-2 12H3V7h18v10zM7 9h4v2H7V9z'
+var TP_ICON_PIP = 'M19 11h-8v6h8v-6zm4 8V5c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.98h18v14.04z'
+var TP_ICON_REC = 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z'
+var TP_ICON_MINI_ON = 'M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14zM8 15h8v-2H8v2z'
+function tpEnsureHudButtons() {
+  if (typeof isPlayer !== 'function' || !isPlayer()) return
+  var ctl = document.querySelector('.screen.player .ctl, .screen.player .hud .ctl')
+  if (!ctl) return
+  if (!ctl.querySelector('[data-tp-hud="mini"]') && typeof pbMakeHudBtn === 'function') {
+    var miniLabel = tpIsTVWeb() ? tpvT('Mini player') : tpvT('Mini player')
+    var bMini = pbMakeHudBtn(TP_ICON_MINI, miniLabel, function () { tpMinimizePlayer() })
+    bMini.setAttribute('data-tp-hud', 'mini'); bMini.setAttribute('title', miniLabel)
+    ctl.appendChild(bMini)
+  }
+  if (tpIsDesktop() && !ctl.querySelector('[data-tp-hud="pip"]') && typeof pbMakeHudBtn === 'function') {
+    var bPip = pbMakeHudBtn(TP_ICON_PIP, tpvT('Picture-in-Picture'), function () { tpTogglePiP() })
+    bPip.setAttribute('data-tp-hud', 'pip'); ctl.appendChild(bPip)
+  }
+  if (tpIsDesktop() && !ctl.querySelector('[data-tp-hud="record"]') && typeof pbMakeHudBtn === 'function') {
+    var lbl = tpRecording ? tpvT('Stop recording') : tpvT('Start recording')
+    var bRec = pbMakeHudBtn(TP_ICON_REC, lbl, function () { tpToggleRecording() })
+    bRec.setAttribute('data-tp-hud', 'record'); bRec.classList.toggle('vs-rec-on', !!tpRecording)
+    ctl.appendChild(bRec)
+  } else if (tpIsDesktop()) {
+    var recBtn = ctl.querySelector('[data-tp-hud="record"]')
+    if (recBtn) {
+      var sp = recBtn.querySelector('.vs-pb-lbl')
+      var want = tpRecording ? tpvT('Stop recording') : tpvT('Start recording')
+      if (sp && sp.textContent !== want) sp.textContent = want
+      recBtn.classList.toggle('vs-rec-on', !!tpRecording)
+    }
+  }
+  if (tpIsTVWeb() && !ctl.querySelector('[data-tp-hud="recents"]') && typeof pbMakeHudBtn === 'function') {
+    var bRec2 = pbMakeHudBtn('M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z', tpvT('Recent channels'), function () { tpShowRecentsDialog() })
+    bRec2.setAttribute('data-tp-hud', 'recents')
+    ctl.appendChild(bRec2)
+  }
+}
+
+/* ---------------- desktop: mini mode / PiP / shortcuts / recording ---------------- */
+var tpDesktopMini = false
+var tpRecording = false
+var tpRecorder = null
+var tpRecordStream = null
+var tpRecordChannel = ''
+var tpDesktopListeners = false
+function tpApplyDesktopMiniUi(active) {
+  tpDesktopMini = !!active
+  try { document.documentElement.classList.toggle('vs-mini-mode', tpDesktopMini) } catch (e) { /* ignore */ }
+  var badge = document.getElementById('vsDesktopMiniRestore')
+  if (tpDesktopMini) {
+    if (!badge) {
+      badge = document.createElement('div')
+      badge.id = 'vsDesktopMiniRestore'
+      badge.className = 'vs-desktop-mini-restore'
+      badge.setAttribute('data-f', '')
+      badge.setAttribute('role', 'button')
+      badge.textContent = tpvT('Restore')
+      badge.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpExitDesktopMini() })
+      document.body.appendChild(badge)
+    } else badge.textContent = tpvT('Restore')
+  } else if (badge && badge.parentNode) badge.parentNode.removeChild(badge)
+}
+function tpEnterDesktopMini() {
+  if (!tpIsDesktop()) { tpMinimizePlayer(); return }
+  if (!isPlayer()) { toast(tpvT('Open a channel to use the mini player')); return }
+  Promise.resolve(window.vistaarDesktop.miniPlayerEnter()).then(function (res) {
+    tpApplyDesktopMiniUi(!res || res.active !== false)
+  }).catch(function () { toast(tpvT('Mini player is not available')); })
+}
+function tpExitDesktopMini() {
+  if (!tpIsDesktop()) return
+  Promise.resolve(window.vistaarDesktop.miniPlayerExit()).then(function () { tpApplyDesktopMiniUi(false) }).catch(function () { tpApplyDesktopMiniUi(false) })
+}
+function tpTogglePiP() {
+  if (!tpIsDesktop()) { toast(tpvT('Picture-in-Picture') + ': ' + tpvT('Only on Windows desktop')); return }
+  var video = null
+  try { video = (typeof pbPlayerVideo === 'function' && pbPlayerVideo()) || document.querySelector('.screen.player video') } catch (e) { video = null }
+  if (!video) { toast(tpvT('Open a channel to use Picture-in-Picture')); return }
+  try {
+    if (document.pictureInPictureElement) { document.exitPictureInPicture().catch(function () {}); return }
+    if (!document.pictureInPictureEnabled || typeof video.requestPictureInPicture !== 'function') { toast(tpvT('Picture-in-Picture is not available for this stream')); return }
+    video.disablePictureInPicture = false
+    var p = video.requestPictureInPicture()
+    if (p && typeof p.catch === 'function') p.catch(function () { toast(tpvT('Picture-in-Picture is not available for this stream')) })
+  } catch (e) { toast(tpvT('Picture-in-Picture is not available for this stream')) }
+}
+function tpNewWindow() {
+  if (!tpIsDesktop()) return
+  try { Promise.resolve(window.vistaarDesktop.newWindow()).catch(function () {}) } catch (e) { /* ignore */ }
+}
+function tpRecordingSummary() { return tpRecording ? (tpvT('Recording') + ': ' + tpRecordChannel) : '' }
+function tpStartRecording() {
+  if (!tpIsDesktop()) { toast(tpvT('Recording is only available on Windows desktop')); return }
+  if (tpRecording) return
+  if (!isPlayer()) { toast(tpvT('Open a channel to start recording')); return }
+  var video = null
+  try { video = (typeof pbPlayerVideo === 'function' && pbPlayerVideo()) || document.querySelector('.screen.player video') } catch (e) { video = null }
+  if (!video || typeof video.captureStream !== 'function' || typeof window.MediaRecorder !== 'function') { toast(tpvT('Recording is not supported for this stream')); return }
+  var meta = tpCurrentMeta()
+  var name = (meta && meta.name) || 'Channel'
+  var mime = ''
+  var candidates = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+  for (var i = 0; i < candidates.length; i++) {
+    try { if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break } } catch (e) { /* ignore */ }
+  }
+  try {
+    var stream = video.captureStream()
+    if (!stream) { toast(tpvT('Recording is not supported for this stream')); return }
+    var rec = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4500000 }) : new MediaRecorder(stream)
+    tpRecordStream = stream; tpRecorder = rec; tpRecordChannel = name
+    var started = false
+    rec.ondataavailable = function (ev) {
+      if (!ev.data || !ev.data.size) return
+      try {
+        ev.data.arrayBuffer().then(function (buf) {
+          if (tpRecording && window.vistaarDesktop && typeof window.vistaarDesktop.recordChunk === 'function') window.vistaarDesktop.recordChunk(new Uint8Array(buf))
+        }).catch(function () {})
+      } catch (e) { /* ignore */ }
+    }
+    rec.onerror = function () { tpStopRecording(); toast(tpvT('Recording failed')) }
+    rec.onstop = function () {
+      try { if (window.vistaarDesktop && typeof window.vistaarDesktop.recordStop === 'function') Promise.resolve(window.vistaarDesktop.recordStop()).then(function (r) { if (r && r.path) toast(tpvT('Recording saved') + ': ' + String(r.path).split(/[\\/]/).pop()) }).catch(function () {}) } catch (e) { /* ignore */ }
+    }
+    var pr = window.vistaarDesktop.recordStart({ name: name, mime: mime || 'video/webm' })
+    Promise.resolve(pr).then(function (res) {
+      if (!res || !res.ok) { try { rec.stop() } catch (e) { /* ignore */ } toast(tpvT('Recording failed') + (res && res.error ? ': ' + res.error : '')); return }
+      tpRecording = true; started = true
+      try { rec.start(1000) } catch (e) { tpRecording = false; toast(tpvT('Recording failed')); return }
+      toast(tpvT('Recording started'))
+      tpRefreshHudLabels()
+    }).catch(function () { try { rec.stop() } catch (e) { /* ignore */ } toast(tpvT('Recording failed')) })
+  } catch (e) { toast(tpvT('Recording failed')) }
+}
+function tpStopRecording(silent) {
+  if (!tpRecording) return
+  tpRecording = false
+  try { if (tpRecorder && tpRecorder.state !== 'inactive') tpRecorder.stop() } catch (e) { /* ignore */ }
+  try { if (tpRecordStream && tpRecordStream.getTracks) tpRecordStream.getTracks().forEach(function (t) { try { t.stop() } catch (e) { /* ignore */ } }) } catch (e) { /* ignore */ }
+  tpRecorder = null; tpRecordStream = null
+  tpRefreshHudLabels()
+  if (!silent) toast(tpvT('Recording stopped'))
+}
+function tpToggleRecording() { if (tpRecording) tpStopRecording(); else tpStartRecording() }
+function tpRefreshHudLabels() {
+  try {
+    var recBtn = document.querySelector('.screen.player [data-tp-hud="record"]')
+    if (recBtn) {
+      var sp = recBtn.querySelector('.vs-pb-lbl')
+      if (sp) sp.textContent = tpRecording ? tpvT('Stop recording') : tpvT('Start recording')
+      recBtn.classList.toggle('vs-rec-on', !!tpRecording)
+    }
+  } catch (e) { /* ignore */ }
+}
+function tpShowShortcuts() {
+  slOpenModal(function (dlg) {
+    var rows = [
+      ['Space', 'Play or pause'], ['← / →', 'Seek 10 seconds'], ['↑ / ↓', 'Volume'], ['M', 'Mute or unmute'],
+      ['F', 'Fullscreen'], ['P', 'Picture-in-Picture'], ['T', 'Always-on-top mini player'], ['R', 'Start / stop recording'],
+      ['PageUp / PageDown', 'Previous / next channel'], ['0–9', 'Type a channel number, OK to tune'], ['Backspace', 'Last channel'],
+      ['?', 'Shortcut help'], ['Ctrl+Shift+N', 'Open new window'], ['Ctrl+1 … Ctrl+5', 'Home, Browse, Favourites, Search, Settings'], ['Esc', 'Back / restore from mini player'],
+    ]
+    var html = '<h3>' + scEsc(tpvT('Keyboard shortcuts')) + '</h3><div class="vs-lib-dlgsub">' + scEsc(tpvT('Windows desktop shortcuts — they do not fire while typing in a text field.')) + '</div><div class="vs-fam-kslist">'
+    rows.forEach(function (r) { html += '<div class="vs-fam-ksrow"><span class="vs-fam-kskey">' + scEsc(r[0]) + '</span><span>' + scEsc(tpvT(r[1])) + '</span></div>' })
+    html += '</div><div class="vs-lib-dlgactions"><div class="vs-lib-btn primary" data-f role="button" id="tpKsClose">' + scEsc(tpvT('Close')) + '</div></div>'
+    dlg.innerHTML = html
+    dlg.querySelector('#tpKsClose').addEventListener('click', function () { slCloseModal() })
+    try { famI18nApply(dlg) } catch (e) { /* ignore */ }
+    famModalFocus(dlg, '#tpKsClose')
+  })
+}
+function tpShowRecentsDialog() {
+  var list = tpRecentsMetas()
+  slOpenModal(function (dlg) {
+    var html = '<h3>' + scEsc(tpvT('Recent channels')) + '</h3><div class="vs-lib-dlgsub">' + scEsc(tpvT('Pick a channel to tune immediately.')) + '</div><div class="vs-fam-mpicklist">'
+    if (!list.length) html += '<div class="vs-sc-empty">' + scEsc(tpvT('No recent channels yet.')) + '</div>'
+    list.forEach(function (m, idx) {
+      html += '<div class="vs-fam-mpickrow" data-f role="button" data-tp-rc="' + scEsc(m.id) + '"><span class="vs-fam-tick">' + (idx + 1) + '</span><span class="vs-fam-mpickname">' + scEsc(m.name) + '</span><span class="vs-fam-mpickhint">' + scEsc((m.category || '') + '  ' + (m.quality || '')) + '</span></div>'
+    })
+    html += '</div><div class="vs-lib-dlgactions"><div class="vs-lib-btn" data-f role="button" id="tpRcClose">' + scEsc(tpvT('Close')) + '</div></div>'
+    dlg.innerHTML = html
+    $$('[data-tp-rc]', dlg).forEach(function (row) {
+      row.addEventListener('click', function (ev) {
+        ev.preventDefault(); ev.stopPropagation()
+        var id = row.getAttribute('data-tp-rc'); slCloseModal(false)
+        var meta = tpFindMeta(id); if (meta) tpTune(meta, 'recent')
+      })
+    })
+    dlg.querySelector('#tpRcClose').addEventListener('click', function () { slCloseModal() })
+    try { famI18nApply(dlg) } catch (e) { /* ignore */ }
+    famModalFocus(dlg, '[data-tp-rc]')
+  })
+}
+
+/* ---------------- recents strip on Home ---------------- */
+var tpRecentsWrap = null
+function tpRecentsMetas() {
+  var mm = tpMetaMap()
+  var out = []
+  var seen = {}
+  tpRecents.forEach(function (id) {
+    var m = mm[id]
+    if (m && !m.vod && !m.hidden && !m.blocked && !seen[id]) { seen[id] = 1; out.push(m) }
+  })
+  if (tpMini && tpMini.id && !seen[tpMini.id]) { var cur = mm[tpMini.id]; if (cur) { seen[tpMini.id] = 1; out.unshift(cur) } }
+  return out.slice(0, 12)
+}
+function tpEnsureRecentsStrip() {
+  if (!tpPrefs.recents) {
+    if (tpRecentsWrap && tpRecentsWrap.parentNode) tpRecentsWrap.parentNode.removeChild(tpRecentsWrap)
+    tpRecentsWrap = null; return
+  }
+  var home = isHome()
+  if (!home) { tpRecentsWrap = null; return }
+  var hscroll = $('.hscroll')
+  if (!hscroll) return
+  if (document.querySelector('.dlg-bg')) return
+  var list = tpRecentsMetas()
+  var mini = tpMini ? tpMini.id : ''
+  if (!list.length) {
+    if (tpRecentsWrap && tpRecentsWrap.parentNode) tpRecentsWrap.parentNode.removeChild(tpRecentsWrap)
+    tpRecentsWrap = null; return
+  }
+  if (!tpRecentsWrap || !document.body.contains(tpRecentsWrap) || tpRecentsWrap.parentNode !== hscroll) {
+    tpRecentsWrap = document.createElement('div')
+    tpRecentsWrap.className = 'vs-recents-sec'
+    hscroll.insertBefore(tpRecentsWrap, hscroll.firstChild)
+    tpRecentsWrap.__sig = ''
+  }
+  var sig = list.map(function (m) { return m.id }).join(',') + '|' + mini + '|' + famI18nLang + '|' + JSON.stringify(tpRecents.slice(0, 4))
+  if (tpRecentsWrap.__sig === sig) return
+  tpRecentsWrap.__sig = sig
+  tpRecentsWrap.innerHTML =
+    '<div class="vs-recents-head"><span class="vs-recents-title">' + scEsc(tpvT('Recent channels')) + '</span>' +
+      (mini ? '<span class="vs-recents-watch">▶ ' + scEsc(tpvT('Watching now')) + ': ' + scEsc((tpMini.meta || {}).name || '') + '</span>' : '<span class="vs-recents-sub">' + scEsc(tpvT('Press OK to tune · Ch+ / Ch− or digits anywhere on Home')) + '</span>') +
+      '<span class="vs-recents-all" data-f role="button" id="vsRecentsAll">' + scEsc(tpvT('See all')) + '</span></div>' +
+    '<div class="vs-recents-strip">' + list.map(function (m, idx) {
+      var watching = mini && m.id === mini
+      return '<div class="vs-recent-card' + (watching ? ' watching' : '') + '" data-f role="button" data-tprc="' + scEsc(m.id) + '">' +
+        '<div class="vs-recent-num">' + (idx + 1) + '</div>' +
+        '<div class="vs-recent-main"><div class="vs-recent-name">' + scEsc(m.name) + '</div>' +
+          '<div class="vs-recent-meta">' + scEsc((m.category || '') + (m.quality ? '  ·  ' + m.quality : '') + (watching ? '  ·  ' + tpvT('Watching now') : '')) + '</div></div>' +
+        (watching ? '<div class="vs-recent-play">▶</div>' : '') + '</div>'
+    }).join('') + '</div>'
+  var allBtn = tpRecentsWrap.querySelector('#vsRecentsAll')
+  if (allBtn) allBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpShowRecentsDialog() })
+  $$('[data-tprc]', tpRecentsWrap).forEach(function (card) {
+    card.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation()
+      var id = card.getAttribute('data-tprc')
+      if (tpMini && tpMini.id === id) { tpRestoreMiniPlayer(); return }
+      var meta = tpFindMeta(id); if (meta) tpTune(meta, 'recent')
+    })
+  })
+  try { var api = window.__vistaarSourceApi; if (api && api.scope) api.scope(document) } catch (e) { /* ignore */ }
+}
+
+/* ---------------- Watch Next / Android TV ---------------- */
+var tpWatchNextDirty = true
+var tpWatchNextTimer = 0
+function tpSyncWatchNext(force) {
+  if (!tpIsAndroidTV() || !tpPrefs.watchNext) return
+  if (!window.AndroidTV || typeof window.AndroidTV.syncWatchNext !== 'function') return
+  var now = Date.now()
+  if (!force && tpWatchNextTimer && now - tpWatchNextTimer < 2500) return
+  tpWatchNextTimer = now
+  try {
+    var mm = tpMetaMap()
+    var items = []
+    var seen = {}
+    tpRecents.forEach(function (id) {
+      var m = mm[id]
+      if (m && !m.hidden && !m.blocked && !seen[id] && items.length < 10) {
+        seen[id] = 1
+        items.push({ id: m.id, name: m.name, category: m.category || '', language: m.language || '', logo: String(m.ch.logo || ''), kind: 'continue' })
+      }
+    })
+    Object.keys(mm).forEach(function (id) {
+      var m = mm[id]
+      if (m && m.fav && !m.hidden && !m.blocked && !seen[id] && items.length < 14) {
+        seen[id] = 1
+        items.push({ id: m.id, name: m.name, category: m.category || '', language: m.language || '', logo: String(m.ch.logo || ''), kind: 'watchlist' })
+      }
+    })
+    window.AndroidTV.syncWatchNext(JSON.stringify(items))
+    tpWatchNextDirty = false
+  } catch (e) { /* ignore */ }
+}
+function tpVoiceSearch() {
+  if (!tpIsAndroidTV()) { toast(tpvT('Voice search is only available on Android TV')); return }
+  if (!window.AndroidTV || typeof window.AndroidTV.startVoiceSearch !== 'function') { toast(tpvT('Voice search is not available on this device')); return }
+  try {
+    var app = window.__v && window.__v.App
+    if (app && app.name !== 'search') { app.go('search', { q: scState && scState.q || '' }); }
+    toast(tpvT('Listening… speak now'))
+    setTimeout(function () { try { window.AndroidTV.startVoiceSearch() } catch (e) { /* ignore */ } }, 260)
+  } catch (e) { /* ignore */ }
+}
+window.__luciferVoiceResult = function (text) {
+  if (!text) return
+  try {
+    var app = window.__v && window.__v.App
+    if (!app) return
+    if (app.name === 'search') {
+      scState.q = String(text).slice(0, 80)
+      var inp = document.getElementById('vsScInput')
+      if (inp) inp.value = scState.q
+      clearTimeout(scDebounce); scRunSearch(true)
+    } else {
+      app.go('search', { q: String(text).slice(0, 80), voice: true })
+    }
+  } catch (e) { /* ignore */ }
+}
+window.__luciferVoiceKey = function () { tpVoiceSearch() }
+window.__luciferWatchNextOpen = function (id) {
+  try {
+    var meta = tpFindMeta(String(id || ''))
+    if (meta) { tpTune(meta, 'watchnext'); return true }
+  } catch (e) { /* ignore */ }
+  return false
+}
+
+/* ---------------- remote / keyboard capture ---------------- */
+function tpHudPresent() { return !!(document.querySelector('.dlg-bg')) }
+function tpTypingTarget(ev) {
+  var t = ev && ev.target
+  if (t && t.tagName && /^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName)) return true
+  if (t && t.isContentEditable) return true
+  var a = document.activeElement
+  if (a && a.tagName && /^(INPUT|TEXTAREA)$/i.test(a.tagName)) return true
+  if (a && a.isContentEditable) return true
+  return false
+}
+function tpScreenKind() {
+  try {
+    var app = window.__v && window.__v.App
+    var name = app ? app.name : ''
+    if (isPlayer()) return 'player'
+    if (document.querySelector('.screen.vs-lib-screen, .screen.vs-family-screen, .screen.vs-language-screen, .screen.vs-tvpro-screen, .screen.vs-appearance-screen')) return 'overlay'
+    if (document.querySelector('.set-main')) return 'settings'
+    if (document.querySelector('.screen.disclaimer, .screen.login, .screen.language')) return 'locked'
+    if (isHome()) return 'home'
+    if (isBrowse()) return 'browse'
+    if (name === 'search') return 'search'
+    if (name === 'guide') return 'guide'
+    if (name === 'player') return 'player'
+    return 'other'
+  } catch (e) { return 'other' }
+}
+function tpCanZap() {
+  if (!tpPrefs.quickZap) return false
+  if (slModal || tpHudPresent()) return false
+  var k = tpScreenKind()
+  if (k === 'settings' || k === 'overlay' || k === 'locked') return false
+  return k === 'home' || k === 'browse' || k === 'search' || k === 'guide' || k === 'player' || k === 'other'
+}
+function tpKeyName(ev) {
+  return String(ev.key || '')
+}
+function tpHandleKeydown(ev) {
+  if (ev.__vsTpHandled) return
+  var key = tpKeyName(ev)
+  var code = Number(ev.keyCode || ev.which || 0)
+  // 1. Desktop mini-player mode: Esc / Enter restores the main window mode.
+  if (tpDesktopMini && (key === 'Escape' || key === 'Enter' || code === 461 || code === 10009)) {
+    ev.preventDefault(); ev.stopImmediatePropagation(); tpExitDesktopMini(); return
+  }
+  // 2. Back while TV mini player is active restores full playback.
+  if (tpMini && !tpDesktopMini && !slModal && !tpHudPresent() && typeof isBackEvent === 'function' && isBackEvent(ev)) {
+    ev.preventDefault(); ev.stopImmediatePropagation(); tpRestoreMiniPlayer(); return
+  }
+  // 3. Desktop keyboard shortcuts.
+  var typing = tpTypingTarget(ev)
+  if (tpIsDesktop() && tpPrefs.shortcuts && !typing && !tpHudPresent()) {
+    if (ev.ctrlKey && ev.shiftKey && (code === 78 || key === 'N' || key === 'n')) { ev.preventDefault(); ev.stopImmediatePropagation(); tpNewWindow(); return }
+    if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && code >= 49 && code <= 53) {
+      var targets = ['home', 'browse', 'favs', 'search', 'settings']
+      ev.preventDefault(); ev.stopImmediatePropagation()
+      try { window.__v.App.go(targets[code - 49]) } catch (e) { /* ignore */ }
+      return
+    }
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return
+    if (key === '?' || (ev.shiftKey && code === 191)) { ev.preventDefault(); ev.stopImmediatePropagation(); tpShowShortcuts(); return }
+    if (isPlayer()) {
+      var video = null
+      try { video = (typeof pbPlayerVideo === 'function' && pbPlayerVideo()) || document.querySelector('.screen.player video') } catch (e) { video = null }
+      if (key === ' ' || code === 32) {
+        ev.preventDefault(); ev.stopImmediatePropagation()
+        if (video) { if (video.paused) video.play().catch(function () {}); else video.pause() }
+        return
+      }
+      if (key === 'ArrowLeft' || code === 37 || key === 'ArrowRight' || code === 39) {
+        ev.preventDefault(); ev.stopImmediatePropagation()
+        if (video && isFinite(video.duration) && video.duration > 0) video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + (key === 'ArrowLeft' || code === 37 ? -10 : 10)))
+        return
+      }
+      if (key === 'ArrowUp' || code === 38 || key === 'ArrowDown' || code === 40) {
+        ev.preventDefault(); ev.stopImmediatePropagation()
+        if (video) {
+          var delta = (key === 'ArrowUp' || code === 38) ? 0.05 : -0.05
+          video.muted = false
+          video.volume = Math.max(0, Math.min(1, Math.round((video.volume + delta) * 100) / 100))
+        }
+        return
+      }
+      if (key === 'm' || key === 'M' || code === 77) {
+        ev.preventDefault(); ev.stopImmediatePropagation()
+        if (video) video.muted = !video.muted
+        return
+      }
+      if (key === 'f' || key === 'F' || code === 70) {
+        ev.preventDefault(); ev.stopImmediatePropagation()
+        try { window.vistaarDesktop.toggleFullscreen() } catch (e) { /* ignore */ }
+        return
+      }
+      if (key === 'p' || key === 'P' || code === 80) { ev.preventDefault(); ev.stopImmediatePropagation(); tpTogglePiP(); return }
+      if (key === 't' || key === 'T' || code === 84) { ev.preventDefault(); ev.stopImmediatePropagation(); if (tpDesktopMini) tpExitDesktopMini(); else tpEnterDesktopMini(); return }
+      if (key === 'r' || key === 'R' || code === 82) { ev.preventDefault(); ev.stopImmediatePropagation(); tpToggleRecording(); return }
+    }
+  } else if (tpIsDesktop() && tpPrefs.shortcuts && !typing && !tpHudPresent() && !isPlayer() && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+    if (key === '?' || (ev.shiftKey && code === 191)) { ev.preventDefault(); ev.stopImmediatePropagation(); tpShowShortcuts(); return }
+  }
+  // 5. Quick zapping (TV remotes + desktop + keyboard).
+  if (typing) return
+  if (tpNumBuffer && (code === 13 || key === 'Enter')) {
+    ev.preventDefault(); ev.stopImmediatePropagation(); tpCommitNumber(); return
+  }
+  var isChUp = code === 33 || code === 427 || key === 'PageUp'
+  var isChDown = code === 34 || code === 428 || key === 'PageDown'
+  if ((isChUp || isChDown) && tpCanZap()) {
+    ev.preventDefault(); ev.stopImmediatePropagation()
+    tpZapStep(isChUp ? -1 : 1)
+    return
+  }
+  var digit = -1
+  if (code >= 48 && code <= 57) digit = code - 48
+  else if (code >= 96 && code <= 105) digit = code - 96
+  else if (/^[0-9]$/.test(key)) digit = Number(key)
+  if (digit >= 0 && tpCanZap() && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+    if (tpPrefs.quickZap) {
+      ev.preventDefault(); ev.stopImmediatePropagation()
+      if (digit === 0 && !tpNumBuffer) { tpRecallLast(); return }
+      tpDigit(digit); return
+    }
+  }
+  var isRecall = code === 8 || code === 229 || key === 'Backspace' || key === 'l' || key === 'L'
+  if (isRecall && tpPrefs.quickZap && !tpNumBuffer && tpCanZap() && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+    ev.preventDefault(); ev.stopImmediatePropagation(); tpRecallLast(); return
+  }
+}
+function tpRemoteKey(action) {
+  if (action === 'voice') { tpVoiceSearch(); return true }
+  if (action === 'last') { tpRecallLast(); return true }
+  if (action === 'chUp') { tpZapStep(-1); return true }
+  if (action === 'chDown') { tpZapStep(1); return true }
+  if (/^digit:[0-9]$/.test(action)) {
+    if (tpCanZap()) {
+      var d = Number(action.split(':')[1])
+      if (d === 0 && !tpNumBuffer) { tpRecallLast(); return true }
+      tpDigit(d); return true
+    }
+    return false
+  }
+  if (action === 'ok' && tpNumBuffer) { tpCommitNumber(); return true }
+  return false
+}
+window.__luciferQuickZap = { remoteKey: tpRemoteKey, tune: function (id) { var m = tpFindMeta(id); if (m) { tpTune(m, 'remote'); return true } return false }, last: function () { return tpLastId }, current: function () { return tpCurrentId }, state: function () { return { last: tpLastId, current: tpCurrentId, buffer: tpNumBuffer, mini: tpMiniState() } } }
+
+/* ---------------- TV / Desktop controls screen ---------------- */
+function tpEnsureStyle() {
+  try { if (typeof scEnsureStyle === 'function') scEnsureStyle() } catch (e) { /* ignore */ }
+  if (document.getElementById('vs-tp-style')) return
+  var st = document.createElement('style')
+  st.id = 'vs-tp-style'
+  st.textContent = [
+    '.vs-zap-osd{position:fixed;left:34px;top:30px;z-index:2147482000;display:flex;align-items:center;gap:18px;min-width:360px;max-width:820px;padding:14px 22px 14px 16px;border-radius:22px;background:rgba(8,11,18,.93);border:1px solid rgba(255,255,255,.18);box-shadow:0 18px 50px rgba(0,0,0,.5);color:#fff;font-family:system-ui,Segoe UI,sans-serif}',
+    '.vs-zap-num{min-width:92px;height:66px;line-height:66px;text-align:center;border-radius:16px;background:linear-gradient(135deg,#38e8ff,#6b7dff);color:#061018;font-size:30px;font-weight:800;padding:0 12px;box-sizing:border-box}',
+    '.vs-zap-title{font-size:23px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:560px}',
+    '.vs-zap-sub{font-size:14px;color:#cbd5e1;margin-top:3px}',
+    '.vs-zap-hint{font-size:13px;color:#ffd98a;margin-top:3px}',
+    '.vs-zap-tag{font-size:12px;font-weight:800;letter-spacing:.14em;color:#7dd3fc;border:1px solid rgba(125,211,252,.5);border-radius:10px;padding:4px 8px}',
+    '.vs-recents-sec{position:absolute;left:54px;right:54px;bottom:24px;z-index:40;padding:12px 16px 14px;border-radius:22px;background:rgba(10,12,18,.90);border:1px solid rgba(255,255,255,.14);box-shadow:0 16px 40px rgba(0,0,0,.45);box-sizing:border-box}',
+    '.vs-recents-head{display:flex;align-items:center;gap:14px;margin-bottom:10px}',
+    '.vs-recents-title{font-size:22px;font-weight:750;color:#f4f4f5}',
+    '.vs-recents-sub{font-size:13px;color:#8f98a8;flex:1}',
+    '.vs-recents-watch{font-size:14px;font-weight:650;color:#7dd3fc;flex:1}',
+    '.vs-recents-all{font-size:13px;font-weight:700;color:#38e8ff;padding:6px 12px;border-radius:10px;background:rgba(56,232,255,.14);cursor:pointer}',
+    '.vs-recents-all.focus{background:#fff;color:#0a0d12}',
+    '.vs-recents-strip{display:flex;gap:12px;overflow:hidden}',
+    '.vs-recent-card{flex:1 1 0;min-width:0;max-width:262px;height:70px;border-radius:16px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;gap:10px;padding:8px 12px;box-sizing:border-box;cursor:pointer;color:#f4f4f5}',
+    '.vs-recent-card.focus,.vs-recent-card:hover{background:#fff;color:#0a0d12;border-color:#fff}',
+    '.vs-recent-card.watching{border-color:rgba(56,232,255,.7);background:rgba(56,232,255,.13)}',
+    '.vs-recent-num{width:30px;height:30px;line-height:30px;text-align:center;border-radius:10px;background:rgba(56,232,255,.18);color:#9ceeff;font-size:13px;font-weight:800;flex:none}',
+    '.vs-recent-main{min-width:0;flex:1}',
+    '.vs-recent-name{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-recent-meta{font-size:11px;opacity:.72;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-recent-play{font-size:16px;color:#38e8ff;flex:none}',
+    '.vs-mini{position:fixed;right:22px;bottom:22px;width:min(34vw,430px);min-width:280px;z-index:2147483000;border-radius:16px;overflow:hidden;background:#0b0d12;box-shadow:0 18px 50px rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.2);font-family:system-ui,Segoe UI,sans-serif;color:#fff}',
+    '.vs-mini video{display:block;width:100%;aspect-ratio:16/9;background:#000;object-fit:contain;cursor:pointer}',
+    '.vs-mini-bar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(10,12,18,.95)}',
+    '.vs-mini-dot{width:8px;height:8px;border-radius:50%;background:#38e8ff;flex:none}',
+    '.vs-mini-title{flex:1;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-mini-btn{padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.14);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}',
+    '.vs-mini-btn:hover{background:#fff;color:#0a0d12}',
+    'html.vs-mini-mode .screen.player > *:not(video){display:none!important}',
+    'html.vs-mini-mode .screen.player video{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:contain!important;z-index:5!important;background:#000!important}',
+    'html.vs-mini-mode #app,html.vs-mini-mode body{background:#000!important}',
+    '.vs-desktop-mini-restore{position:fixed;right:14px;top:14px;z-index:2147483600;padding:8px 14px;border-radius:999px;background:rgba(12,16,24,.86);border:1px solid rgba(255,255,255,.25);color:#fff;font:700 13px system-ui,Segoe UI,sans-serif;cursor:pointer;opacity:.75}',
+    '.vs-desktop-mini-restore:hover{opacity:1;background:#fff;color:#0a0d12}',
+    '.vs-pb-hudbtn.vs-rec-on{background:rgba(225,29,72,.4)!important;border-color:rgba(225,29,72,.8)!important;color:#ffe4ec!important}',
+    '.vs-tvpro-screen{background:radial-gradient(1200px 620px at 14% -10%,rgba(56,232,255,.13),rgba(7,8,10,0) 60%),radial-gradient(900px 500px at 92% 108%,rgba(245,184,61,.10),rgba(7,8,10,0) 62%),#07080a!important;overflow:hidden!important;padding:0!important}',
+    '.vs-fam-kslist{max-height:480px;overflow-y:auto;margin:8px 0 14px}',
+    '.vs-fam-ksrow{display:flex;align-items:center;gap:16px;padding:8px 4px;border-bottom:1px solid var(--hair);font-size:18px}',
+    '.vs-fam-kskey{min-width:170px;font-weight:800;color:#7dd3fc;font-family:ui-monospace,Consolas,monospace;font-size:15px}',
+  ].join('\n')
+  document.head.appendChild(st)
+}
+function tpSummary() {
+  if (tpIsAndroidTV()) {
+    var dec = tpPrefs.decoder === 'hw' ? tpvT('Hardware') : (tpPrefs.decoder === 'sw' ? tpvT('Software') : tpvT('Auto'))
+    return dec + ' · ' + tpvT('Tunneled playback (4K)') + ' ' + tpvT(tpPrefs.tunneled ? 'On' : 'Off') + ' · ' + tpvT('Voice') + ' ' + tpvT(tpPrefs.voice ? 'On' : 'Off')
+  }
+  if (tpIsDesktop()) {
+    return tpvT('Mini player') + ' ' + tpvT(tpPrefs.mini ? 'On' : 'Off') + ' · ' + tpvT('Keyboard shortcuts') + ' ' + tpvT(tpPrefs.shortcuts ? 'On' : 'Off') + ' · ' + tpvT('Recording') + ' ' + tpvT(tpPrefs.recordTray ? 'On' : 'Off')
+  }
+  return tpvT('Quick channel zapping') + ' ' + tpvT(tpPrefs.quickZap ? 'On' : 'Off') + ' · ' + tpvT('Recent channels') + ' ' + tpvT(tpPrefs.recents ? 'On' : 'Off') + ' · ' + tpvT('Mini player') + ' ' + tpvT(tpPrefs.mini ? 'On' : 'Off')
+}
+function tpToggleRow(key) {
+  if (key === 'decoder') {
+    var vals = ['auto', 'hw', 'sw']
+    var cur = vals.indexOf(tpPrefs.decoder)
+    tpPrefs.decoder = vals[(cur + 1) % 3]
+  } else {
+    tpPrefs[key] = !tpPrefs[key]
+  }
+  tpSavePrefs()
+  if (key === 'recents' || key === 'mini') tpRecentsDirty = true
+  if (key === 'watchNext') tpSyncWatchNext(true)
+  try { if (window.__luciferFamily) window.__luciferFamily.refreshSettingsRows() } catch (e) { /* ignore */ }
+  tpRenderScreen()
+}
+
+var tpScreenRoot = null
+var tpFocusKey = ''
+function tpRenderScreen() {
+  if (!tpScreenRoot) return
+  tpEnsureStyle()
+  var host = tpScreenRoot.querySelector('.vs-fam-content')
+  if (!host) return
+  var rows = []
+  function row(key, label, desc, value, toggleOn) {
+    var valueHtml = value != null ? '<div class="vs-fam-rowval">' + scEsc(value) + '</div>' : ''
+    var toggle = toggleOn != null ? '<div class="vs-fam-toggle' + (toggleOn ? ' on' : '') + '"></div>' : ''
+    return '<div class="vs-fam-row" data-f role="button" data-tpact="' + key + '" data-tpkey="' + key + '"><div class="vs-fam-rowmain"><div class="vs-fam-rowlabel">' + scEsc(tpvT(label)) + '</div><div class="vs-fam-rowdesc">' + scEsc(tpvT(desc)) + '</div></div>' + valueHtml + toggle + '</div>'
+  }
+  if (tpIsAndroidTV()) {
+    rows.push(row('decoder', 'Decoder mode', 'Auto / Hardware / Software video decoder for Android TV.', tpPrefs.decoder === 'hw' ? tpvT('Hardware') : tpPrefs.decoder === 'sw' ? tpvT('Software') : tpvT('Auto')))
+    rows.push(row('tunneled', 'Tunneled playback (4K)', 'Use tunneled MediaCodec playback for smoother 4K on supported Android TV devices.', null, tpPrefs.tunneled))
+    rows.push(row('voice', 'Voice search', 'Use Google Assistant / remote voice button to search channels, guide and VOD.', null, tpPrefs.voice))
+    rows.push(row('watchNext', 'Watch Next on Android TV home', 'Publish favourites and recent channels to the Android TV home screen.', null, tpPrefs.watchNext))
+    rows.push(row('syncWatchNext', 'Sync Watch Next now', 'Refresh the Android TV home screen with current favourites and recents.', 'Sync'))
+    rows.push(row('openVoice', 'Try voice search', 'Open Powerful Search and listen for a spoken query.', 'Voice'))
+  } else if (tpIsDesktop()) {
+    rows.push(row('mini', 'Always-on-top mini player', 'Shrink the app to a compact always-on-top video window and restore it with one click.', null, tpPrefs.mini))
+    rows.push(row('shortcuts', 'Keyboard shortcuts', 'Space play/pause, arrows seek/volume, F fullscreen, P PiP, T mini player, M mute, digits zap, 0–9 channel number.', null, tpPrefs.shortcuts))
+    rows.push(row('recordTray', 'System tray recording', 'Record the current stream to a WebM file from the system tray.', null, tpPrefs.recordTray))
+    rows.push(row('newWindow', 'Open new window', 'Open another independent Lucifer AstraX window.', 'Ctrl+Shift+N'))
+    rows.push(row('pip', 'Picture-in-Picture', 'Float the live video above other desktop apps.', 'PiP'))
+    rows.push(row('showShortcuts', 'Shortcut help', 'Show the full Windows shortcut list.', '?'))
+    rows.push(row('openVideos', 'Open recordings folder', 'Show recorded WebM files in Explorer.', 'Explorer'))
+  } else {
+    rows.push(row('quickZap', 'Quick channel zapping', 'Ch+ / Ch− switches channels; type a channel number for direct tuning; press Recall for the last channel.', null, tpPrefs.quickZap))
+    rows.push(row('recents', 'Recent channels & mini player', 'Show a floating mini player and a Recents row while browsing channels.', null, tpPrefs.recents))
+    rows.push(row('mini', 'Mini player', 'Minimize live playback into a floating video while browsing; restore with Back or the Recents card.', null, tpPrefs.mini))
+    rows.push(row('showShortcuts', 'Keyboard shortcuts', 'Ch+ / Ch−, direct number and last-channel remote keys.', '?'))
+  }
+  // always include TV zapping quick toggle on other platforms too (desktop has keyboard zapping, Android TV WebView has keys)
+  if (tpIsDesktop() || tpIsAndroidTV()) {
+    rows.push(row('quickZap', 'Quick channel zapping', 'Ch+ / Ch− switches channels; type a channel number for direct tuning; press L / Backspace / Recall for the last channel.', null, tpPrefs.quickZap))
+  }
+  host.innerHTML = '<div class="vs-fam-sec" style="margin-top:0"><h2>' + scEsc(tpvT('TV & Desktop Controls')) + '</h2><div class="vs-fam-desc">' + scEsc(tpvT('Tune the features for this device. Android TV decoder and Watch Next options are stored with this installation.')) + '</div>' + rows.join('') + '</div>'
+  try { var api = window.__vistaarSourceApi; if (api && api.scope) api.scope(host) } catch (e) { /* ignore */ }
+  try { famI18nApply(host) } catch (e) { /* ignore */ }
+  var want = tpFocusKey; tpFocusKey = ''
+  setTimeout(function () {
+    try {
+      var f = want ? host.querySelector('[data-tpkey="' + want + '"]') : null
+      if (!f) f = host.querySelector('.vs-fam-row')
+      if (f && window.__v && window.__v.focus) window.__v.focus(f)
+    } catch (e) { /* ignore */ }
+  }, 30)
+}
+function tpRunRowAction(key) {
+  tpFocusKey = key
+  if (key === 'newWindow') { tpNewWindow(); return }
+  if (key === 'pip') { tpTogglePiP(); return }
+  if (key === 'showShortcuts') { tpShowShortcuts(); return }
+  if (key === 'openVideos') {
+    if (tpIsDesktop() && window.vistaarDesktop.openVideosFolder) { Promise.resolve(window.vistaarDesktop.openVideosFolder()).catch(function () {}) }
+    return
+  }
+  if (key === 'syncWatchNext') { tpSyncWatchNext(true); toast(tpvT('Watch Next on Android TV home') + ': ' + tpvT('Saved')); return }
+  if (key === 'openVoice') { tpVoiceSearch(); return }
+  tpToggleRow(key)
+}
+function tpScreen() {
+  tpEnsureStyle()
+  slCloseModal(false)
+  tpScreenRoot = document.createElement('div')
+  tpScreenRoot.className = 'screen vs-tvpro-screen'
+  tpScreenRoot.innerHTML =
+    '<div class="vs-lib-head">' +
+      '<div class="vs-lib-back" data-f role="button" id="tpBack">' + svgIcon('M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z', 22) + ' ' + scEsc(tpvT('Back')) + '</div>' +
+      '<div class="vs-lib-title">' + scEsc(tpvT('TV & Desktop Controls')) + '</div><div class="spacer"></div>' +
+    '</div>' +
+    '<div class="vs-fam-scroll"><div class="vs-fam-content"></div></div>'
+  tpScreenRoot.querySelector('#tpBack').addEventListener('click', function () { try { window.__v.App.go('settings') } catch (e) { /* ignore */ } })
+  tpScreenRoot.addEventListener('click', function (ev) {
+    var t = ev.target
+    while (t && t !== tpScreenRoot) {
+      if (t.getAttribute && t.getAttribute('data-tpact')) { ev.preventDefault(); ev.stopPropagation(); tpRunRowAction(t.getAttribute('data-tpact')); return }
+      t = t.parentNode
+    }
+  })
+  tpScreenRoot.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return
+    var f = tpScreenRoot.querySelector('.focus[data-tpact]')
+    if (f) { ev.preventDefault(); tpRunRowAction(f.getAttribute('data-tpact')) }
+  })
+  return {
+    el: tpScreenRoot,
+    mount: function () { tpRenderScreen() },
+    unmount: function () { slCloseModal(false); tpScreenRoot = null },
+    onBack: function () { if (slModal) { slCloseModal(); return true } try { window.__v.App.go('settings') } catch (e) { /* ignore */ } return true },
+    onKey: function () { return false },
+  }
+}
+function tpEnsureSettingsRows() {
+  tpEnsureStyle()
+  var main = $('.set-main'); if (!main) return
+  if ($('.screen.vs-tvpro-screen, .screen.vs-family-screen, .screen.vs-language-screen, .screen.vs-appearance-screen')) return
+  var title = String((main.querySelector('h1') || {}).textContent || '').trim()
+  if (title !== 'Library') return
+  var rowsHost = main.lastElementChild; if (!rowsHost) return
+  var anchor = rowsHost.querySelector('[data-vs-tvpro-row]') || rowsHost.querySelector('[data-vs-language-row]') || rowsHost.querySelector('[data-vs-family-row]') || rowsHost.querySelector('[data-vs-playback-row]') || rowsHost.querySelector('.srow')
+  if (!anchor) return
+  var row = rowsHost.querySelector('[data-vs-tprow]')
+  if (!row) {
+    row = anchor.cloneNode(true)
+    row.setAttribute('data-vs-tprow', '1')
+    row.removeAttribute('data-vs-tvpro-row'); row.removeAttribute('data-vs-language-row'); row.removeAttribute('data-vs-family-row'); row.removeAttribute('data-vs-playback-row'); row.removeAttribute('data-vs-health-row'); row.removeAttribute('data-vs-epg-row'); row.removeAttribute('data-vs-remote-row'); row.removeAttribute('data-vistaar-sources')
+    row.setAttribute('data-f', ''); row.classList.remove('focus', 'on')
+    var label = row.querySelector('.lb'); var desc = row.querySelector('.ds'); var value = ensureRowValue(row, false)
+    if (label) label.textContent = 'TV & Desktop Controls'
+    if (desc) desc.textContent = 'Quick zapping, voice search, Watch Next, decoder, mini player, PiP, shortcuts and recording'
+    value.textContent = tpSummary()
+    row.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); try { window.__v.App.go('vstvpro') } catch (e) { /* ignore */ } })
+    anchor.parentNode.insertBefore(row, anchor.nextSibling)
+  } else {
+    var v = ensureRowValue(row, false)
+    var next = tpSummary()
+    if (v.textContent !== next) v.textContent = next
+  }
+  try { row.setAttribute('data-vs-tvpro-row', '1') } catch (e) { /* ignore */ }
+  try { famI18nApply(row) } catch (e) { /* ignore */ }
+}
+function tpRefreshSettingsRows() { try { tpEnsureSettingsRows() } catch (e) { /* ignore */ } }
+
+/* ---------------- lifecycle ---------------- */
+function tpInstallDesktopListeners() {
+  if (tpDesktopListeners || !tpIsDesktop()) return
+  tpDesktopListeners = true
+  try {
+    if (typeof window.vistaarDesktop.onMiniPlayerChange === 'function') {
+      window.vistaarDesktop.onMiniPlayerChange(function (st) { tpApplyDesktopMiniUi(st && st.active); tpRefreshHudLabels() })
+    }
+    if (typeof window.vistaarDesktop.onRecordCommand === 'function') {
+      window.vistaarDesktop.onRecordCommand(function (cmd) { if (cmd === 'stop') tpStopRecording(true) })
+    }
+    if (typeof window.vistaarDesktop.onShortcut === 'function') {
+      window.vistaarDesktop.onShortcut(function (name) { tpRunGlobalShortcut(name) })
+    }
+  } catch (e) { /* ignore */ }
+}
+function tpRunGlobalShortcut(name) {
+  if (name === 'shortcuts') { tpShowShortcuts(); return }
+  if (name === 'newWindow') { tpNewWindow(); return }
+  if (name === 'mini') { if (tpDesktopMini) tpExitDesktopMini(); else tpEnterDesktopMini(); return }
+  if (name === 'record') { tpToggleRecording(); return }
+  if (name === 'pip') { tpTogglePiP(); return }
+  if (name === 'search') { try { window.__v.App.go('search') } catch (e) { /* ignore */ } return }
+  if (name === 'language') { try { window.__v.App.go('vslanguage') } catch (e) { /* ignore */ } return }
+}
+function tpTrackPlayerState() {
+  try {
+    var app = window.__v && window.__v.App
+    if (!app) return
+    var onPlayer = app.name === 'player' && app.params && app.params.id
+    if (onPlayer) {
+      var id = String(app.params.id)
+      if (id !== tpCurrentId) {
+        if (tpCurrentId && tpCurrentId !== id) tpLastId = tpCurrentId
+        tpCurrentId = id
+        tpAddRecent(id)
+        tpWatchNextDirty = true
+      }
+      tpTrackSig = id
+    } else {
+      if (tpTrackSig) tpTrackSig = ''
+    }
+    if (tpRecording && !onPlayer) tpStopRecording(true)
+  } catch (e) { /* ignore */ }
+}
+function tpTick() {
+  tpEnsureStyle()
+  try { tpTrackPlayerState() } catch (e) { /* ignore */ }
+  try { tpEnsureHudButtons() } catch (e) { /* ignore */ }
+  try { tpEnsureRecentsStrip() } catch (e) { /* ignore */ }
+  if (tpWatchNextDirty) tpSyncWatchNext(false)
+}
+function tpInit() {
+  tpEnsureStyle()
+  tpInstallDesktopListeners()
+  window.addEventListener('keydown', tpHandleKeydown, true)
+  try {
+    whenApp(function () {
+      var app = window.__v && window.__v.App
+      if (!app) return
+      if (!app.__vsTvProRegistered) {
+        app.register('vstvpro', tpScreen)
+        app.__vsTvProRegistered = true
+      }
+      try {
+        if (window.__v && window.__v.Catalog && typeof window.__v.Catalog.toggleFav === 'function' && !window.__v.Catalog.__vsTpFavWrap) {
+          var origFav = window.__v.Catalog.toggleFav
+          window.__v.Catalog.toggleFav = function () { var r = origFav.apply(this, arguments); tpWatchNextDirty = true; tpRecentsDirty = true; return r }
+          window.__v.Catalog.__vsTpFavWrap = true
+        }
+      } catch (e) { /* ignore */ }
+    })
+  } catch (e) { /* ignore */ }
+  setInterval(function () { try { tpTick() } catch (e) { /* ignore */ } }, 450)
+  setTimeout(function () { try { tpTick() } catch (e) { /* ignore */ } }, 700)
+  try { if (tpIsAndroidTV()) setTimeout(function () { tpSyncWatchNext(true) }, 4000) } catch (e) { /* ignore */ }
+}
+tpInit()
+
+window.__luciferTvPro = {
+  prefs: function () { return JSON.parse(JSON.stringify(tpPrefs)) },
+  setPref: function (k, v) { if (Object.prototype.hasOwnProperty.call(tpPrefs, k)) tpPrefs[k] = v; tpSavePrefs(); tpRenderScreen(); return tpPrefs[k] },
+  summary: tpSummary,
+  ensureSettingsRows: tpEnsureSettingsRows,
+  refreshSettingsRows: tpRefreshSettingsRows,
+  open: function () { try { window.__v.App.go('vstvpro') } catch (e) { /* ignore */ } },
+  tune: function (id) { var m = tpFindMeta(id); if (m) { tpTune(m, 'api'); return true } return false },
+  zapStep: tpZapStep,
+  recall: tpRecallLast,
+  digit: tpDigit,
+  recents: function () { return tpRecents.slice() },
+  addRecent: tpAddRecent,
+  mini: function () { return tpMiniState() },
+  minimizePlayer: tpMinimizePlayer,
+  restoreMini: tpRestoreMiniPlayer,
+  enterDesktopMini: tpEnterDesktopMini,
+  exitDesktopMini: tpExitDesktopMini,
+  togglePiP: tpTogglePiP,
+  newWindow: tpNewWindow,
+  toggleRecording: tpToggleRecording,
+  recording: function () { return { active: tpRecording, channel: tpRecordChannel } },
+  showShortcuts: tpShowShortcuts,
+  voice: tpVoiceSearch,
+  syncWatchNext: function () { tpSyncWatchNext(true) },
+  remoteKey: tpRemoteKey,
+  androidConfig: function () { return { decoder: tpPrefs.decoder, tunneled: !!tpPrefs.tunneled, quickZap: !!tpPrefs.quickZap } },
+  _test: { liveMetas: function () { return tpLiveMetas().map(function (m) { return { id: m.id, name: m.name } }) }, currentMeta: function () { var m = tpCurrentMeta(); return m ? { id: m.id, name: m.name } : null }, desktopMini: function () { return tpDesktopMini }, recordingState: function () { return tpRecording }, floatingMini: function (id) {
+    var m = tpFindMeta(id)
+    if (!m) return 'no meta'
+    tpFindMiniUrl(m).then(function (u) { if (u) { try { if (window.__v && window.__v.App && window.__v.App.name === 'player') window.__v.App.go('home') } catch (e) { /* ignore */ } tpStartMiniPlayer(m, u) } else toast('No mini url') })
+    return 'starting'
+  }, destroyFloating: function () { tpDestroyMini(); tpRecentsDirty = true } },
+}
+
+  /* LUCIFER_TVPRO_END */
 
   /* ------------------------------------------------------------------ *
    *  Register desktop screens once the patched TV app is ready

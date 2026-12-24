@@ -113,7 +113,17 @@ public final class CatalogRepository {
         loadCache();
     }
 
-    public List<Channel> channels() { return merged; }
+    public List<Channel> channels() { return visibleCopy(merged); }
+
+    /** Full merged catalogue without Kids Mode filtering (used by parent-only dialogs). */
+    public List<Channel> allChannels() { return merged; }
+
+    private List<Channel> visibleCopy(List<Channel> src) {
+        if (prefs == null || !prefs.restrictionsActive() || src == null) return src;
+        List<Channel> out = new ArrayList<>();
+        for (Channel c : src) if (!prefs.isChannelBlocked(c)) out.add(c);
+        return out;
+    }
 
     public Channel find(String id) {
         return id == null ? null : byId.get(id);
@@ -230,9 +240,10 @@ public final class CatalogRepository {
 
     public List<Channel> channelsFor(String sourceFilter) {
         Set<String> ids = sourceFilterSet(sourceFilter);
-        if (ids == null) return merged;
+        if (ids == null) return channels();
         List<Channel> out = new ArrayList<>();
         for (Channel c : merged) {
+            if (prefs != null && prefs.isChannelBlocked(c)) continue;
             for (String id : c.sourceIds) {
                 if (ids.contains(id)) { out.add(c); break; }
             }

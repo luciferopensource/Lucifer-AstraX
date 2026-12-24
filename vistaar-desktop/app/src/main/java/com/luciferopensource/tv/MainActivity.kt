@@ -2,11 +2,16 @@ package com.luciferopensource.tv
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -19,6 +24,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import org.json.JSONObject
 
 /**
@@ -35,6 +41,10 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var proxy: LocalProxy? = null
     private val bridge = Bridge()
+    private var pendingWatchId = ""
+    private var webLoaded = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val REQ_VOICE = 4107
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,7 +72,7 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION") s.allowUniversalAccessFromFileURLs = true
         s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         s.cacheMode = WebSettings.LOAD_DEFAULT
-        s.userAgentString = s.userAgentString + " LuciferAstraX-AndroidTV/0.11.0"
+        s.userAgentString = s.userAgentString + " LuciferAstraX-AndroidTV/0.12.0"
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false
@@ -76,6 +86,11 @@ class MainActivity : Activity() {
 
         web.addJavascriptInterface(bridge, "AndroidTV")
         web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                webLoaded = true
+                tryOpenPendingWatch()
+            }
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url?.toString() ?: return false
                 if (u.startsWith("file:///android_asset/")) return false
@@ -96,6 +111,81 @@ class MainActivity : Activity() {
         setContentView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         RemoteServer.attach(this, web)
         web.loadUrl("file:///android_asset/web/index.html")
+        handleWatchIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) {
+            setIntent(intent)
+            handleWatchIntent(intent)
+        }
+    }
+
+    /** Handles lucifer://watchnext?id=... deep links from Android TV Watch Next cards. */
+    private fun handleWatchIntent(intent: Intent?) {
+        try {
+            val data = intent?.data ?: return
+            if (!"lucifer".equals(data.scheme, true)) return
+            val id = data.getQueryParameter("id") ?: data.lastPathSegment ?: ""
+            if (id.isNotBlank()) {
+                pendingWatchId = id
+                tryOpenPendingWatch()
+            }
+        } catch (e: Exception) { Log.w("LuciferTV", "watch intent: ${e.message}") }
+    }
+
+    private fun tryOpenPendingWatch(attempt: Int = 0) {
+        val id = pendingWatchId
+        if (id.isEmpty() || !webLoaded) return
+        try {
+            web.evaluateJavascript("(function(){try{return !!(window.__luciferWatchNextOpen && window.__luciferWatchNextOpen(" + JSONObject.quote(id) + "))}catch(e){return false}})()") { res ->
+                if (res != null && res.contains("true")) {
+                    pendingWatchId = ""
+                } else if (attempt < 24) {
+                    mainHandler.postDelayed({ tryOpenPendingWatch(attempt + 1) }, 500)
+                }
+            }
+        } catch (e: Exception) {
+            if (attempt < 24) mainHandler.postDelayed({ tryOpenPendingWatch(attempt + 1) }, 500)
+        }
+    }
+
+    private fun dispatchVoiceResult(text: String) {
+        if (text.isBlank()) return
+        val js = "window.__luciferVoiceResult && window.__luciferVoiceResult(" + JSONObject.quote(text) + ")"
+        web.evaluateJavascript(js, null)
+    }
+
+    private fun launchVoiceSearch() {
+        if (!::web.isInitialized) return
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search Lucifer AstraX")
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            startActivityForResult(intent, REQ_VOICE)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Voice search is not available on this device", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Voice search is not available on this device", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VOICE && resultCode == RESULT_OK) {
+            val results = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val text = results?.firstOrNull { it.isNotBlank() } ?: ""
+            if (text.isNotBlank()) dispatchVoiceResult(text)
+        }
+    }
+
+    private fun dispatchQuickKey(action: String) {
+        if (!::web.isInitialized) return
+        val js = "window.__luciferQuickZap && window.__luciferQuickZap.remoteKey(" + JSONObject.quote(action) + ")"
+        try { web.evaluateJavascript(js, null) } catch (e: Exception) { Log.d("LuciferTV", "quick key $action failed: ${e.message}") }
     }
 
     override fun onResume() {
@@ -136,7 +226,27 @@ class MainActivity : Activity() {
 
     /** Android TV remote D-pad/OK/Back -> synthetic web key events. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val code = when (event.keyCode) {
+        val kc = event.keyCode
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val quick: String? = when (kc) {
+            KeyEvent.KEYCODE_CHANNEL_UP -> "chUp"
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> "chDown"
+            KeyEvent.KEYCODE_LAST_CHANNEL -> "last"
+            KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_SEARCH -> "voice"
+            KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4,
+            KeyEvent.KEYCODE_5, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_8, KeyEvent.KEYCODE_9 -> "digit:" + (kc - KeyEvent.KEYCODE_0)
+            KeyEvent.KEYCODE_NUMPAD_0, KeyEvent.KEYCODE_NUMPAD_1, KeyEvent.KEYCODE_NUMPAD_2, KeyEvent.KEYCODE_NUMPAD_3, KeyEvent.KEYCODE_NUMPAD_4,
+            KeyEvent.KEYCODE_NUMPAD_5, KeyEvent.KEYCODE_NUMPAD_6, KeyEvent.KEYCODE_NUMPAD_7, KeyEvent.KEYCODE_NUMPAD_8, KeyEvent.KEYCODE_NUMPAD_9 -> "digit:" + (kc - KeyEvent.KEYCODE_NUMPAD_0)
+            else -> null
+        }
+        if (quick != null) {
+            if (down) {
+                if (quick.startsWith("digit:") && event.repeatCount > 0) return true
+                dispatchQuickKey(quick)
+            }
+            return true
+        }
+        val code = when (kc) {
             KeyEvent.KEYCODE_DPAD_UP -> 19
             KeyEvent.KEYCODE_DPAD_DOWN -> 20
             KeyEvent.KEYCODE_DPAD_LEFT -> 21
@@ -254,6 +364,27 @@ class MainActivity : Activity() {
         fun remindersGet(): String {
             return try { getSharedPreferences("lucifer_epg", MODE_PRIVATE).getString("reminders", "") ?: "" }
             catch (e: Exception) { "" }
+        }
+
+        /** Google Assistant / Android TV voice search. */
+        @JavascriptInterface
+        fun startVoiceSearch() {
+            runOnUiThread { launchVoiceSearch() }
+        }
+
+        /** Publishes favourites + recents as Android TV Watch Next cards. */
+        @JavascriptInterface
+        fun syncWatchNext(json: String?) {
+            if (json.isNullOrBlank()) return
+            // Watch Next programs were added to TvContract in Android 8.0 (API 26).
+            if (Build.VERSION.SDK_INT < 26) {
+                Log.d("LuciferTV", "Watch Next needs Android 8.0+ (API ${Build.VERSION.SDK_INT})")
+                return
+            }
+            try {
+                val appCtx = applicationContext
+                Thread { try { TvWatchNext.sync(appCtx, json) } catch (e: Throwable) { Log.w("LuciferTV", "WatchNext: ${e.message}") } }.start()
+            } catch (e: Exception) { Log.w("LuciferTV", "WatchNext thread: ${e.message}") }
         }
 
         @JavascriptInterface

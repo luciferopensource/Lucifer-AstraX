@@ -50,6 +50,12 @@
             android:name=".SettingsActivity"
             android:exported="false" />
         <activity
+            android:name=".ProfilesActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ParentalActivity"
+            android:exported="false" />
+        <activity
             android:name=".CollectionsActivity"
             android:exported="false" />
         <activity

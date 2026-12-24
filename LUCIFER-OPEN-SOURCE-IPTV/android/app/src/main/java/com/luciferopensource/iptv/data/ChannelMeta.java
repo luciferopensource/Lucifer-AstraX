@@ -90,7 +90,7 @@ public final class ChannelMeta {
         final Map<String, Integer> rank = new HashMap<>();
         for (int i = 0; i < order.size(); i++) rank.put(order.get(i), i);
         List<Channel> out = new ArrayList<>();
-        for (Channel c : list) if (c != null && !prefs.isHidden(c.id)) out.add(c);
+        for (Channel c : list) if (c != null && !prefs.isHidden(c.id) && !prefs.isChannelBlocked(c)) out.add(c);
         if (!rank.isEmpty()) {
             Collections.sort(out, (a, b) -> {
                 int ra = rank.containsKey(a.id) ? rank.get(a.id) : Integer.MAX_VALUE;

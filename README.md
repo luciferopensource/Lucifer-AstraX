@@ -16,11 +16,11 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 1.10.0 (code 15) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 1.3.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.11.0 (code 12) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS TV | 0.11.0 | `Lucifer-AstraX-webOS-0.11.0.ipk` |
-| Samsung Tizen TV (unsigned WGT) | 0.11.0 | `Lucifer-AstraX-Tizen-0.11.0.wgt` |
+| Android phone | 2.0.0 (code 16) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.0.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.12.0 (code 13) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.12.0 | `Lucifer-AstraX-webOS-0.12.0.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.12.0 | `Lucifer-AstraX-Tizen-0.12.0.wgt` |
 
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
@@ -36,6 +36,14 @@ All builds are published with SHA-256 hashes in
 
 ## Features
 
+- **TV-Specific Features, Family Profiles & Multi-Language UI (2.0.0 / TV 0.12.0 / phone 2.0.0):**
+  - **Android TV:** Google Assistant / voice search (Voice button + remote Search/Assist key), **Watch Next** cards on the Android TV home screen (Android 8+, deep links back into the app), **Auto / Hardware / Software decoder** toggle, **tunneled playback** for smoother 4K, and **native quick zapping** (Ch+/Ch?, direct channel number, 0 / Last-channel recall, on-screen channel OSD).
+  - **LG webOS / Samsung Tizen / Android TV WebView:** **quick channel zapping** (Ch+/Ch?, digits with numeric OSD, 0/Backspace/L last channel), **Recents strip** on Home and a **floating mini player** for native HLS/MP4 streams (Back restores full playback).
+  - **Windows desktop:** **always-on-top mini player** (compact 16:9 window, T / HUD / Esc), **Picture-in-Picture**, **multi-window** (Ctrl+Shift+N), **keyboard shortcuts** (Space, arrows, F, P, T, R, digits, ? help, Ctrl+1?5) and **system-tray recording** to WebM in `Videos\Lucifer AstraX`.
+  - **Multi-profile:** Family / Personal / Kids profiles with separate favourites, folders, custom groups, hidden/order, language filters and recently watched. Leaving Kids Mode asks for the parent PIN.
+  - **Parental Lock / Kids Mode:** 4-digit PIN, block adult content, lock chosen categories and sources; restricted channels/VOD are hidden across Home, Browse, Search, guide results, collections and APIs; playback/protected settings require the PIN.
+  - **Multi-language UI:** English, ??????, Marathi, ?????, ?????? and ????? ? pick under **UI Language**; menus, dialogs, chips, counts and new feature screens translate immediately.
+  - **TV & Desktop Controls screen:** per-platform toggles for zapping, voice, Watch Next, decoder/tunneled, mini player, PiP, shortcuts, multi-window and recording.
 - **Powerful Search + Filters (1.3.0 / TV 0.11.0 / phone 1.10.0):**
   - One search for **Channels + EPG programmes + VOD** with live result counts and tabs.
   - Filters: **Favourites only, Language, Category, HD/4K/SD, Source, Country** (combinable and resetable).
@@ -78,6 +86,18 @@ All builds are published with SHA-256 hashes in
   Android TV SHA-256 installers, Windows NSIS updater and TV updater popup.
 
 ## Screenshots
+
+| Profiles & Parental Lock | TV & Desktop Controls |
+|---|---|
+| ![Profiles & Parental Lock](updates/screenshots/astrax-profiles-parental.png) | ![TV & Desktop Controls](updates/screenshots/astrax-tv-desktop-controls.png) |
+
+| Multi-language UI (Tamil home + recents) | Quick zapping OSD |
+|---|---|
+| ![Tamil home](updates/screenshots/astrax-home-tamil.png) | ![Quick zapping OSD](updates/screenshots/astrax-quick-zap-osd.png) |
+
+| UI Language | Recents strip |
+|---|---|
+| ![UI Language](updates/screenshots/astrax-ui-language.png) | ![Recents](updates/screenshots/astrax-recents-strip.png) |
 
 | Powerful Search (TV/Desktop) | Favourites & Collections (TV/Desktop) |
 |---|---|
@@ -154,19 +174,20 @@ cd LUCIFER-OPEN-SOURCE-IPTV\android
 gradle :app:assembleRelease
 
 # Android TV (same debug signing key as previous builds)
-node updates\build-androidtv.cjs 0.11.0 --build
+node updates\build-androidtv.cjs 0.12.0 --build
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.11.0
+node updates\build-tv-ipk.cjs 0.12.0
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.11.0
+node updates\build-tv-wgt.cjs 0.12.0
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
 node updates\publish-update.cjs --github
 ```
 
 See [`updates/README.md`](updates/README.md),
+[`updates/ASTRAX-2.0.0-REPORT.md`](updates/ASTRAX-2.0.0-REPORT.md),
 [`updates/ASTRAX-1.3.0-REPORT.md`](updates/ASTRAX-1.3.0-REPORT.md),
 [`updates/ASTRAX-1.2.0-REPORT.md`](updates/ASTRAX-1.2.0-REPORT.md) and
 [`updates/ASTRAX-1.1.0-REPORT.md`](updates/ASTRAX-1.1.0-REPORT.md) for the full

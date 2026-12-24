@@ -202,7 +202,7 @@ var remoteLib = require('./remote-server.js');
 var remoteSrv = remoteLib.createRemoteServer({
   tvName: 'Lucifer AstraX on LG webOS',
   platform: 'webos',
-  version: '0.11.0',
+  version: '0.12.0',
   log: function (s) { try { console.log('[lucifer-remote] ' + s); } catch (e) {} },
 });
 

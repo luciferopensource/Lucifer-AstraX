@@ -8,7 +8,9 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.luciferopensource.iptv.data.CatalogRepository;
 import com.luciferopensource.iptv.data.Channel;
+import com.luciferopensource.iptv.data.I18n;
 import com.luciferopensource.iptv.data.Prefs;
+import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.GlassBackdrop;
 import com.luciferopensource.iptv.ui.Ui;
 
@@ -19,10 +21,12 @@ public abstract class BaseActivity extends AppCompatActivity {
     protected Prefs prefs;
     protected Ui.Palette ui;
     private String appearanceKey;
+    private String languageKey;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         prefs = ((LuciferApp) getApplication()).prefs();
+        languageKey = prefs.uiLang();
         if (this instanceof PlayerActivity) {
             setTheme(R.style.Theme_Lucifer_Player);
         } else {
@@ -44,6 +48,12 @@ public abstract class BaseActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         if (this instanceof PlayerActivity) return;
+        String nowLang = prefs.uiLang();
+        if (languageKey != null && !nowLang.equals(languageKey)) {
+            languageKey = nowLang;
+            recreate();
+            return;
+        }
         String now = appearanceKey();
         if (appearanceKey != null && !now.equals(appearanceKey)) {
             appearanceKey = now;
@@ -61,6 +71,9 @@ public abstract class BaseActivity extends AppCompatActivity {
     @Override
     public void setContentView(View view) {
         super.setContentView(view);
+        if (!(this instanceof PlayerActivity)) {
+            try { I18n.localize(view); } catch (Exception ignored) { }
+        }
         if (!(this instanceof PlayerActivity) && prefs != null && prefs.glass()) {
             view.setBackground(Ui.ambient(this));
             Ui.refreshGlass(this);
@@ -87,13 +100,24 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     protected void openPlayer(Channel channel, List<Channel> list) {
         if (channel == null) return;
+        if (prefs.isChannelBlocked(channel)) {
+            final Channel target = channel;
+            final List<Channel> keep = list;
+            Dialogs.requireParentPin(this, prefs, "Blocked by Parental Lock", "Enter parent PIN to watch this channel", () -> openPlayerRaw(target, keep));
+            return;
+        }
+        openPlayerRaw(channel, list);
+    }
+
+    private void openPlayerRaw(Channel channel, List<Channel> list) {
         ArrayList<String> ids = new ArrayList<>();
         int index = 0;
         if (list != null) {
             for (int i = 0; i < list.size(); i++) {
                 Channel c = list.get(i);
+                if (c == null || prefs.isChannelBlocked(c)) continue;
                 ids.add(c.id);
-                if (c.id.equals(channel.id)) index = i;
+                if (c.id.equals(channel.id)) index = ids.size() - 1;
             }
         }
         if (ids.isEmpty()) ids.add(channel.id);

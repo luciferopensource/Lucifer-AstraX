@@ -70,13 +70,13 @@ public class SettingsActivity extends BaseActivity {
         addSection("Library");
         addRow(R.drawable.ic_source, "StreamBox sources",
                 "Choose active sources · add, edit links or remove",
-                Ui.sourceLabel(this), v -> Dialogs.sourceManager(this, prefs, repo(), this::rebuild));
+                Ui.sourceLabel(this), v -> gate(() -> Dialogs.sourceManager(this, prefs, repo(), this::rebuild)));
         addRow(R.drawable.ic_source, "Free TV playlist link",
                 "Paste a StreamBox link and save it as the Main source",
-                mainSourceLabel(), v -> Dialogs.freeTvLinkDialog(this, prefs, repo(), this::rebuild));
+                mainSourceLabel(), v -> gate(() -> Dialogs.freeTvLinkDialog(this, prefs, repo(), this::rebuild)));
         addRow(R.drawable.ic_source, "Phone remote & sync",
                 "Scan TV QR, control TV, send StreamBox links, sync and backup file/QR",
-                remoteLabel(), v -> Ui.start(this, RemoteActivity.class));
+                remoteLabel(), v -> gate(() -> Ui.start(this, RemoteActivity.class)));
         addRow(R.drawable.ic_playback, "Playback & buffer",
                 "Quality, subtitles, aspect, auto-reconnect, buffer size and PiP",
                 playbackLabel(), v -> Dialogs.playbackSettings(this, prefs, this::rebuild));
@@ -98,32 +98,42 @@ public class SettingsActivity extends BaseActivity {
                         + "/" + prefs.glassBlur() : "",
                 v -> Ui.start(this, AppearanceActivity.class));
         addRow(R.drawable.ic_refresh, "Refresh StreamBox", "Fetch fresh links without losing working sources",
-                repo().isLoading() ? "Refreshing…" : "All sources", v -> doRefresh());
+                repo().isLoading() ? "Refreshing…" : "All sources", v -> gate(() -> doRefresh()));
+
+        addRow(R.drawable.ic_star, "Profiles & Kids mode",
+                "Family, Personal and Kids profiles with separate favourites, folders and history",
+                profileLabel(), v -> openGuarded(ProfilesActivity.class));
+        addRow(R.drawable.ic_playback, "Parental lock & Kids Mode",
+                "4-digit PIN, adult content filter, locked categories and sources",
+                parentalLabel(), v -> openGuarded(ParentalActivity.class));
+        addRow(R.drawable.ic_language, "UI Language",
+                "Hindi, Marathi, Tamil, Telugu, Bengali, English",
+                com.luciferopensource.iptv.data.I18n.nativeName(prefs.uiLang()), v -> pickLanguage());
 
         addSection("General");
         addRow(R.drawable.ic_home, "Startup screen", "Choose where the app opens",
                 startupLabel(), v -> startupPicker());
         addRow(R.drawable.ic_clear, "Clear favourites", "Remove every saved channel",
-                prefs.favourites().size() + " saved", v -> Dialogs.confirm(this, "Clear favourites",
+                prefs.favourites().size() + " saved", v -> gate(() -> Dialogs.confirm(this, "Clear favourites",
                         "Remove every saved channel?", "Clear", () -> {
                             prefs.clearFavourites();
                             rebuild();
-                        }));
+                        })));
         addRow(R.drawable.ic_clear, "Clear recently watched", "Reset the recently watched row and resume points",
-                prefs.recents().size() + " recent", v -> Dialogs.confirm(this, "Clear recently watched",
+                prefs.recents().size() + " recent", v -> gate(() -> Dialogs.confirm(this, "Clear recently watched",
                         "Reset the recently watched list and all Continue watching resume points?", "Clear", () -> {
                             prefs.clearRecents();
                             prefs.clearAllVodProgress();
                             rebuild();
-                        }));
+                        })));
         addRow(R.drawable.ic_refresh, "Reset filters", "Return source, language and category to defaults",
-                "", v -> {
+                "", v -> gate(() -> {
                     prefs.setActiveSource("all");
                     prefs.setLanguages(new java.util.ArrayList<>());
                     prefs.setBrowseCategory("*");
                     rebuild();
                     Ui.toast(this, "Filters reset");
-                });
+                }));
         addRow(R.drawable.ic_refresh, "Check for updates", "Look for a newer Lucifer AstraX release (auto-check runs on launch)",
                 "v" + BuildConfig.VERSION_NAME, v -> AppUpdater.checkNow(this, prefs));
 
@@ -246,5 +256,44 @@ public class SettingsActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         rebuild();
+    }
+
+    private void gate(final Runnable action) {
+        if (prefs.restrictionsActive()) {
+            Dialogs.requireParentPin(this, prefs, "Parent PIN required", "Enter parent PIN to change this setting in Kids Mode", action);
+        } else action.run();
+    }
+
+    private void openGuarded(final Class<?> cls) {
+        Runnable open = () -> { if (prefs.hasParentPin()) Dialogs.requireParentPin(this, prefs, "Parent PIN required", "Enter parent PIN to manage profiles and parental lock", () -> Ui.start(this, cls)); else Ui.start(this, cls); };
+        open.run();
+    }
+
+    private String profileLabel() {
+        String kind = prefs.activeProfileKind();
+        String k = "kids".equals(kind) ? "Kids" : ("family".equals(kind) ? "Family" : "Personal");
+        return prefs.activeProfileName() + "  ?  " + k;
+    }
+
+    private String parentalLabel() {
+        if (!prefs.hasParentPin()) return "Set PIN";
+        String s = prefs.parentalEnabled() ? "On" : "Off";
+        int c = prefs.lockedCategories().size(), src = prefs.lockedSources().size();
+        if (c + src > 0) s += " ? " + c + " cat ? " + src + " src";
+        return s;
+    }
+
+    private void pickLanguage() {
+        final String[] codes = com.luciferopensource.iptv.data.I18n.codes();
+        String[] labels = new String[codes.length];
+        int selected = 0;
+        for (int i = 0; i < codes.length; i++) {
+            labels[i] = com.luciferopensource.iptv.data.I18n.nativeName(codes[i]) + (codes[i].equals("en") ? "" : "  ?  " + com.luciferopensource.iptv.data.I18n.englishName(codes[i]));
+            if (codes[i].equals(prefs.uiLang())) selected = i;
+        }
+        Dialogs.options(this, "UI Language", labels, selected, i -> {
+            prefs.setUiLang(codes[i]);
+            recreate();
+        });
     }
 }
