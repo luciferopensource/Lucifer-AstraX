@@ -561,7 +561,10 @@ function famEnsureStyle() {
   st.id = 'vs-fam-style'
   st.textContent = [
     '.vs-fam-profiles{display:flex;gap:16px;flex-wrap:wrap;margin:4px 0 16px}',
-    '.vs-family-screen,.vs-language-screen{background:radial-gradient(1200px 620px at 14% -10%,rgba(56,232,255,.13),rgba(7,8,10,0) 60%),radial-gradient(900px 500px at 92% 108%,rgba(245,184,61,.10),rgba(7,8,10,0) 62%),#07080a!important;overflow:hidden!important;padding:0!important}',
+    '.vs-family-screen,.vs-language-screen{background:var(--bg)!important;color:var(--text);overflow:hidden!important;padding:0!important}',
+    'html[data-vs-theme="light"] .vs-fam-card.on{background:rgba(31,111,229,.10);border-color:rgba(31,111,229,.55)}',
+    'html[data-vs-theme="light"] .vs-fam-badge{background:rgba(31,111,229,.14);color:#0c4da8}',
+    'html[data-vs-theme="light"] .vs-fam-banner{background:rgba(154,95,0,.10);border-color:rgba(154,95,0,.4);color:#7a4b00}',
     '.vs-fam-scroll,.vs-lang-scroll{position:absolute;left:54px;right:54px;top:128px;bottom:0;overflow-y:auto;padding:4px 6px 50px 2px}',
     '.vs-fam-card{width:248px;min-height:164px;border-radius:24px;background:var(--surface2);border:1px solid var(--hair);padding:18px;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:6px;position:relative}',
     '.vs-fam-card.focus,.vs-fam-card:hover{background:#fff;color:#0a0d12;border-color:#fff}',

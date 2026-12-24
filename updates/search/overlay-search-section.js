@@ -205,7 +205,11 @@ function scEnsureStyle() {
   const st = document.createElement('style')
   st.id = 'vs-search-style'
   st.textContent = [
-    '.vs-search-screen,.vs-lib-screen{padding:0!important;overflow:hidden!important;background:radial-gradient(1200px 620px at 14% -10%,rgba(56,232,255,.13),rgba(7,8,10,0) 60%),radial-gradient(900px 500px at 92% 108%,rgba(245,184,61,.10),rgba(7,8,10,0) 62%),#07080a!important}',
+    '.vs-search-screen,.vs-lib-screen{padding:0!important;overflow:hidden!important;background:var(--bg)!important;color:var(--text)}',
+    'html[data-vs-theme="light"] .vs-lib-side-item.on{background:rgba(31,111,229,.12);border-color:rgba(31,111,229,.45);color:#0c4da8}',
+    'html[data-vs-theme="light"] .vs-sc-fchip.on{background:rgba(31,111,229,.13);border-color:rgba(31,111,229,.5);color:#0c4da8}',
+    'html[data-vs-theme="light"] .vs-sc-tab.on{background:rgba(154,95,0,.13);border-color:rgba(154,95,0,.45);color:#7a4b00}',
+    'html[data-vs-theme="light"] .vs-sc-logo{background:rgba(12,18,28,.06)}',
     '.vs-sc-head,.vs-lib-head{height:126px;padding:24px 54px 0;display:flex;align-items:center;gap:18px;box-sizing:border-box}',
     '.vs-sc-back,.vs-lib-back{height:56px;padding:0 20px;border-radius:16px;background:var(--fill);color:var(--text);display:flex;align-items:center;gap:8px;font-size:20px;font-weight:600;cursor:pointer;flex:none}',
     '.vs-sc-title,.vs-lib-title{font-size:40px;font-weight:700;letter-spacing:-.02em;white-space:nowrap;flex:none}',

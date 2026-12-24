@@ -810,7 +810,7 @@ function tpEnsureStyle() {
     '.vs-desktop-mini-restore{position:fixed;right:14px;top:14px;z-index:2147483600;padding:8px 14px;border-radius:999px;background:rgba(12,16,24,.86);border:1px solid rgba(255,255,255,.25);color:#fff;font:700 13px system-ui,Segoe UI,sans-serif;cursor:pointer;opacity:.75}',
     '.vs-desktop-mini-restore:hover{opacity:1;background:#fff;color:#0a0d12}',
     '.vs-pb-hudbtn.vs-rec-on{background:rgba(225,29,72,.4)!important;border-color:rgba(225,29,72,.8)!important;color:#ffe4ec!important}',
-    '.vs-tvpro-screen{background:radial-gradient(1200px 620px at 14% -10%,rgba(56,232,255,.13),rgba(7,8,10,0) 60%),radial-gradient(900px 500px at 92% 108%,rgba(245,184,61,.10),rgba(7,8,10,0) 62%),#07080a!important;overflow:hidden!important;padding:0!important}',
+    '.vs-tvpro-screen{background:var(--bg)!important;color:var(--text);overflow:hidden!important;padding:0!important}',
     '.vs-fam-kslist{max-height:480px;overflow-y:auto;margin:8px 0 14px}',
     '.vs-fam-ksrow{display:flex;align-items:center;gap:16px;padding:8px 4px;border-bottom:1px solid var(--hair);font-size:18px}',
     '.vs-fam-kskey{min-width:170px;font-weight:800;color:#7dd3fc;font-family:ui-monospace,Consolas,monospace;font-size:15px}',
