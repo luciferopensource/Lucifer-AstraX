@@ -11,6 +11,25 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.10] — 2026-12-25
+
+**Platform versions:** Android phone 2.1.10 (code 27) · Windows desktop 2.1.10 · Android TV 0.13.10 (code 24) · LG webOS 0.13.10 · Samsung Tizen 0.13.10.
+
+Release: `updates-20261224-223040` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-223040). Report: [`updates/ASTRAX-2.1.10-REPORT.md`](updates/ASTRAX-2.1.10-REPORT.md).
+
+### Changed
+
+- **New Lucifer AstraX logo everywhere:** cosmic crown-and-orbit **A** emblem with play-button core, wordmark and tagline replaces the old gold icon on Windows (installer/window/taskbar/tray/in-app header/splash), Android phone (launcher/round/adaptive/splash/in-app header), Android TV (launcher icons + TV banner), LG webOS, Samsung Tizen and the shared Windows/TV web UI overlay brand marks.
+- Brand assets are generated from `updates/branding/astraX-logo-source.png` by `updates/branding/build-brand-assets.cjs`; old SVG logo sources and old icon files were deleted. Product names, package IDs and signing keys are unchanged; Tizen WGT remains unsigned.
+
+### Included
+
+- 2.1.9 Quick Guide overlay (Windows/Android TV/webOS/Tizen) and redesigned phone TV Guide; 2.1.8 HD tab name-based fix; 2.1.7 StreamBox source recovery/new-link import/Settings scroll/performance cache; 2.1.6 download folder/Home freeze/loading/EPIPE; 2.1.5 seekable StreamBox downloads/HLS sniffing; earlier fixes.
+
+### Notes
+
+- Verified new logo in desktop header (Electron/CDP) and on Android 7.0 API 24 emulator splash + Home header; Android TV banner/icon, webOS and Tizen staged assets inspected. Real TV/phone hardware verification was not available.
+
 ## [2.1.9] — 2026-12-25
 
 **Platform versions:** Android phone 2.1.9 (code 26) · Windows desktop 2.1.9 · Android TV 0.13.9 (code 23) · LG webOS 0.13.9 · Samsung Tizen 0.13.9.
