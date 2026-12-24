@@ -11,10 +11,18 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
-## [Unreleased]
+## [2.1.1] — 2026-12-24
+
+**Platform versions:** Android phone 2.1.1 (code 18) · Windows desktop 2.1.1 · Android TV 0.13.1 (code 15) · LG webOS 0.13.1 · Samsung Tizen 0.13.1.
+
+Release: `updates-20261224-111843` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-111843).
 
 ### Fixed
 
+- **Home Recent channels bar:** added a Close (×) button so the bottom strip can be dismissed; Back/Escape closes the bar while focus is inside it, and closing it stays closed until reload or toggling the setting.
+- **See all / modal Back navigation:** closing a modal restores focus to the element that opened it (including the Recent channels See all button), so Back/Escape closes the dialog and the next Back closes the recents bar instead of leaving focus lost.
+- **Windows/TV controls:** TV & Desktop Controls on Windows now includes a **Recent channels strip** toggle.
+- **Branding:** completed the Lucifer AstraX rebrand across the shared TV/desktop web UI, About links, update check feed, install guides and root docs; source directory renamed from `vistaar-desktop` to `lucifer-astrax`.
 - Reminders on Android now enforce Parental Lock and Wi-Fi-only policies before opening a channel.
 - Choosing a reminder while already watching a channel now loads the requested channel in a fresh player instance instead of closing the player through `singleTop` reuse.
 - Reminder notifications no longer get consumed silently when notification permission is unavailable, are skipped for restricted channels or blocked mobile-data playback, and use private lock-screen visibility.

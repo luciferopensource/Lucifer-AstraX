@@ -8,18 +8,18 @@ Lucifer AstraX is a community-maintained, open-source IPTV client for Windows de
 
 | Platform | Supported version | Notes |
 |---|---|---|
-| Android phone | **2.1.0** (code 17) | Android 7.0+ (API 24 minimum). Package `com.luciferopensource.iptv`. |
-| Windows desktop | **2.1.0** | Windows x64 NSIS installer (`Lucifer-AstraX-Desktop-x64.exe`). |
-| Android TV | **0.13.0** (code 14) | Android 6.0+ (API 23 minimum); Watch Next requires Android 8.0+ (API 26+). Package `com.vistaar.tv`. |
-| LG webOS | **0.13.0** | Package `com.luciferopensource.iptv.webos`; helper service 0.13.0. |
-| Samsung Tizen | **0.13.0** | Unsigned WGT (`LuciferOpenSrc.LuciferTV`); must be signed with a Samsung/Tizen certificate profile before installation. |
+| Android phone | **2.1.1** (code 18) | Android 7.0+ (API 24 minimum). Package `com.luciferopensource.iptv`. |
+| Windows desktop | **2.1.1** | Windows x64 NSIS installer (`Lucifer-AstraX-Desktop-x64.exe`). |
+| Android TV | **0.13.1** (code 15) | Android 6.0+ (API 23 minimum); Watch Next requires Android 8.0+ (API 26+). Package `com.vistaar.tv`. |
+| LG webOS | **0.13.1** | Package `com.luciferopensource.iptv.webos`; helper service 0.13.1. |
+| Samsung Tizen | **0.13.1** | Unsigned WGT (`LuciferOpenSrc.LuciferTV`); must be signed with a Samsung/Tizen certificate profile before installation. |
 
 Older releases are not actively supported. The **Beta** update channel provides pre-release builds for testing only and may be less stable than Stable.
 
 ## Where to Get Help
 
 1. **Documentation first:** [`README.md`](README.md) covers features, architecture, update feeds and build commands. [`CHANGELOG.md`](CHANGELOG.md) lists what changed in each release. The release reports in `updates/ASTRAX-*-REPORT.md` record detailed verification notes and known limitations.
-2. **Built-in diagnostics:** version 2.1.0 / TV 0.13.0 includes a playback diagnostics screen with copyable logs. See [Built-in Diagnostics](#built-in-diagnostics) below.
+2. **Built-in diagnostics:** version 2.1.1 / TV 0.13.1 includes a playback diagnostics screen with copyable logs. See [Built-in Diagnostics](#built-in-diagnostics) below.
 3. **Repository issue tracker:** the canonical project is hosted at `https://github.com/luciferopensource/Lucifer-AstraX` with a GitLab mirror at `https://gitlab.com/luciferopensource/Lucifer-AstraX`. Use the repository issue tracker for reproducible bugs, documentation corrections and feature requests (when the tracker is enabled on the hosting platform).
 4. **Security issues:** follow [`SECURITY.md`](SECURITY.md). Never file a public issue containing vulnerability details.
 5. **Conduct concerns:** follow [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
@@ -37,7 +37,7 @@ Please complete these steps; they resolve a large share of reports:
 
 ## Built-in Diagnostics
 
-Version 2.1.0 / TV 0.13.0 added a shared diagnostics capability (“Channel kyu nahi chal raha?”). Use it before reporting playback failures:
+Version 2.1.1 / TV 0.13.1 includes the shared diagnostics capability added in 2.1.0 (“Channel kyu nahi chal raha?”). Use it before reporting playback failures:
 
 | Platform | Where to open it | What it checks |
 |---|---|---|
@@ -111,7 +111,7 @@ Version 2.1.0 / TV 0.13.0 added a shared diagnostics capability (“Channel kyu 
 A useful report allows a maintainer to reproduce the problem without asking follow-up questions. Use this template where applicable:
 
 ```text
-Platform & version:        e.g. Android phone 2.1.0 (code 17) / Windows 2.1.0 / Android TV 0.13.0 / webOS 0.13.0 / Tizen 0.13.0
+Platform & version:        e.g. Android phone 2.1.1 (code 18) / Windows 2.1.1 / Android TV 0.13.1 / webOS 0.13.1 / Tizen 0.13.1
 Device & OS:               e.g. Onn 4K Android TV, Android 12 / Pixel 7, Android 15 / Windows 11 x64
 Update channel:            Stable or Beta
 Network type:              Wi-Fi or mobile data (phone)

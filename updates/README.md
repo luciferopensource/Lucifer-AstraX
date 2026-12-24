@@ -41,7 +41,14 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## DVR & VOD Downloads, Playback Diagnostics, Data Saver & Accessibility (2.1.0 / TV 0.13.0 / phone 2.1.0)
+## Latest update — 2.1.1 / TV 0.13.1 / phone 2.1.1
+
+- **Home Recent channels bar:** new close button; Back/Escape closes the bar while focused; closing no longer brings it straight back; **TV & Desktop Controls** adds a **Recent channels strip** toggle; **See all** restores focus to the recents bar so Back/OK navigation keeps working.
+- **Complete Lucifer AstraX branding:** desktop/TV web UI, About links, update check and install guides now use Lucifer AstraX everywhere; the source tree is `lucifer-astrax`.
+- **Security & reliability:** Android reminder policy/notification fixes, updater SHA-256/redirect/size hardening, bounded desktop fetch/proxy reads, download cancellation/cleanup fixes and the Diagnostics channel fix.
+- Package IDs and signing keys are unchanged so existing installs update in place and keep data. Samsung Tizen WGT remains unsigned.
+
+## DVR & VOD Downloads, Playback Diagnostics, Data Saver & Accessibility (introduced in 2.1.0 / TV 0.13.0 / phone 2.1.0)
 
 - **Playback diagnostics ("Channel kyu nahi chal raha?"):**
   - **Android phone (`DiagnosticsActivity`):** Settings > Diagnostics or the **Diagnose** button on the player error panel runs native checks: transport/network policy, HTTP status with plain-language hints, DNS lookup, TLS handshake/certificate, HLS playlist summary, DRM/ClearKey key detection and recent playback logs; **Copy logs** copies the full report to the clipboard.
@@ -187,11 +194,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.0 (code 17) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.0 (code 14) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.13.0 | `Lucifer-AstraX-webOS-0.13.0.ipk` |
-| Samsung Tizen (unsigned) | 0.13.0 | `Lucifer-AstraX-Tizen-0.13.0.wgt` |
+| Android phone | 2.1.1 (code 18) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.1 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.1 (code 15) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.13.1 | `Lucifer-AstraX-webOS-0.13.1.ipk` |
+| Samsung Tizen (unsigned) | 0.13.1 | `Lucifer-AstraX-Tizen-0.13.1.wgt` |
 
 ## Source layout
 
@@ -231,16 +238,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as previous releases)
-node updates\build-androidtv.cjs 0.13.0 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.0.apk
+node updates\build-androidtv.cjs 0.13.1 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.1.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.0
-# -> updates\build\Lucifer-AstraX-webOS-0.13.0.ipk
+node updates\build-tv-ipk.cjs 0.13.1
+# -> updates\build\Lucifer-AstraX-webOS-0.13.1.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.0
-# -> updates\build\Lucifer-AstraX-Tizen-0.13.0.wgt
+node updates\build-tv-wgt.cjs 0.13.1
+# -> updates\build\Lucifer-AstraX-Tizen-0.13.1.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

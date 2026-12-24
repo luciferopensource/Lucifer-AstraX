@@ -16,11 +16,11 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.0 (code 17) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.0 (code 14) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS TV | 0.13.0 | `Lucifer-AstraX-webOS-0.13.0.ipk` |
-| Samsung Tizen TV (unsigned WGT) | 0.13.0 | `Lucifer-AstraX-Tizen-0.13.0.wgt` |
+| Android phone | 2.1.1 (code 18) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.1 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.1 (code 15) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.13.1 | `Lucifer-AstraX-webOS-0.13.1.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.13.1 | `Lucifer-AstraX-Tizen-0.13.1.wgt` |
 
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
@@ -34,9 +34,16 @@ All builds are published with SHA-256 hashes in
 > certificate profile before installing. Tizen web widgets cannot host the
 > inbound LAN phone-remote server (the app explains this).
 
+## Latest update — 2.1.1 / TV 0.13.1 / phone 2.1.1
+
+- **Home Recent channels bar:** new close button; Back/Escape closes the bar while focused; closing no longer brings it straight back; **TV & Desktop Controls** adds a **Recent channels strip** toggle; **See all** restores focus to the recents bar so Back/OK navigation keeps working.
+- **Complete Lucifer AstraX branding:** desktop/TV web UI, About links, update check and install guides now use Lucifer AstraX everywhere; the source tree is `lucifer-astrax`.
+- **Security & reliability:** Android reminder policy/notification fixes, updater SHA-256/redirect/size hardening, bounded desktop fetch/proxy reads, download cancellation/cleanup fixes and the Diagnostics channel fix.
+- Package IDs and signing keys are unchanged so existing installs update in place and keep data. Samsung Tizen WGT remains unsigned.
+
 ## Features
 
-- **DVR & VOD Downloads, Playback Diagnostics, Data Saver & Accessibility (2.1.0 / TV 0.13.0 / phone 2.1.0):**
+- **DVR & VOD Downloads, Playback Diagnostics, Data Saver & Accessibility (introduced in 2.1.0 / TV 0.13.0 / phone 2.1.0):**
   - **Playback diagnostics ("Channel kyu nahi chal raha?"):** HTTP status with plain-language hints, DNS lookup, TLS handshake/certificate, HLS playlist analysis, DRM/ClearKey detection and recent playback logs with **Copy logs**. Native checks on Android phones, full Node.js checks on Windows desktop, WebView checks with copyable logs on Android TV / LG webOS / Samsung Tizen. Reachable from Settings/Controls and a **Diagnose** button on the player error panel.
   - **DVR recordings & VOD downloads (clear/free streams only):** Android phones get Record (live clear streams, direct or clear HLS) and Download (VOD titles) with a Recordings & Downloads manager (Play/Delete) in `Movies/Lucifer AstraX`; Windows desktop downloads clear VOD/HLS to `Downloads\Lucifer AstraX` and adds a DVR auto-stop recording timer. DRM/ClearKey, license-protected, DASH and encrypted HLS streams are refused with a clear explanation.
   - **Update channel:** Stable / Beta pre-release builds on phone Settings, TV & Desktop Controls and the TV updater overlay (Beta reads `updates/beta.json`).
@@ -204,19 +211,20 @@ cd LUCIFER-OPEN-SOURCE-IPTV\android
 gradle :app:assembleRelease
 
 # Android TV (same debug signing key as previous builds)
-node updates\build-androidtv.cjs 0.13.0 --build
+node updates\build-androidtv.cjs 0.13.1 --build
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.0
+node updates\build-tv-ipk.cjs 0.13.1
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.0
+node updates\build-tv-wgt.cjs 0.13.1
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
 node updates\publish-update.cjs --github
 ```
 
 See [`updates/README.md`](updates/README.md),
+[`updates/ASTRAX-2.1.1-REPORT.md`](updates/ASTRAX-2.1.1-REPORT.md),
 [`updates/ASTRAX-2.1.0-REPORT.md`](updates/ASTRAX-2.1.0-REPORT.md),
 [`updates/ASTRAX-2.0.0-REPORT.md`](updates/ASTRAX-2.0.0-REPORT.md),
 [`updates/ASTRAX-1.3.0-REPORT.md`](updates/ASTRAX-1.3.0-REPORT.md),
