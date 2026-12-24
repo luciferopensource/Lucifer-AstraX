@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T00:09:22.348Z",
+  "updatedAt": "2026-12-24T00:12:02.622Z",
   "repo": "luciferopensource/Lucifer-AstraX",
   "releaseNotes": "Lucifer AstraX 1.1.0 / TV 0.9.0 / phone 1.8.0 - Smart Source Failover, Source Health & Backup QR.\n\nEvery channel can now use multiple StreamBox sources/mirrors: if the active source fails or its StreamBox ID has expired, Lucifer AstraX automatically tries the next working source (health-aware ordering) on Android phones, Android TV, LG webOS and Windows desktop.\n\nNEW Source Health dashboard shows per-source latency, channel count, last success time, last error and expired-ID detection with a one-tap Replace StreamBox ID shortcut. Settings -> Source health (phone / TV / desktop) and StreamBox source manager now flag expired or offline IDs. NEW Backup QR: export a compact backup QR from TV/Desktop or phone and scan it on another phone to import sources, favourites, appearance and settings; backup JSON file export/import stays available.\n\nIncludes everything from 1.0.0: EPG Mini Guide & Reminders, Phone Remote & Sync, StreamBox multi-source playback, Telegram-free self-updates and all earlier fixes. Existing package IDs/signing keys keep your data. Samsung Tizen WGT remains unsigned.",
   "platforms": {
