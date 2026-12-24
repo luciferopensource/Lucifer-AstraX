@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T12:22:43.755Z",
+  "updatedAt": "2026-12-24T13:12:52.677Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX 2.1.4 / TV 0.13.4 / phone 2.1.4 - Professional logo refresh and viewport/theme background fix.\n\nNEW LOGO: cleaned-up modern gold 'A' monogram with an astral star inside a dark rounded plate, replacing the busy ringed emblem across the Windows/TV web UI, desktop installer icon, Android phone launcher/splash icons, Android TV icons/banner, LG webOS and Samsung Tizen packages.\n\nFIXED: player and other dark screens no longer show a white strip on the right side in Light theme - the viewport letterbox background now follows the active screen background (black in the player, theme background on menus) and updates on theme/screen changes.\n\nIncludes 2.1.3 theme-aware Favourites/Diagnostics/Controls/Profiles/Search screens, 2.1.2 automatic live TV guide (Now programme titles under channel cards/rows, guide and player NOW/NEXT for Free TV and StreamBox/JioTV channels) and all 2.1.1/audit fixes.\n\nPackage IDs and signing keys unchanged; Tizen WGT remains unsigned.",
+  "releaseNotes": "Lucifer AstraX 2.1.5 / TV 0.13.5 / phone 2.1.5 - StreamBox uploaded-video download fix.\n\nUPLOADED / SEEKABLE VIDEOS: StreamBox and Free TV links that host uploaded movies or other on-demand videos (e.g. HLS VOD with ENDLIST, or direct files) but are not tagged as VOD now show the Download button once the player detects a finite, seekable, non-live duration. Works on Windows desktop (player HUD Download) and Android phone (player Download button).\n\nSMARTER HLS DETECTION: Downloads now detect HLS from Content-Type or the #EXTM3U header when the URL has no .m3u8 extension or carries tokens, so uploaded movie links save as a playable .ts/.mp4 instead of raw playlist text.\n\nWHERE FILES SAVE: Windows -> Downloads\\Lucifer AstraX (TV & Desktop Controls > Open downloads folder). Android phone -> Settings > Recordings & Downloads (app Movies/Lucifer AstraX/Downloads folder; Play/Delete from there).\n\nLIMITS: DRM/ClearKey, license-protected, DASH and encrypted HLS remain blocked. TV apps (Android TV / LG webOS / Samsung Tizen) still do not store downloads; use the Windows desktop app or Android phone. Includes the 2.1.4 professional logo refresh, viewport/white-strip fix, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes. Package IDs and signing keys unchanged; Tizen WGT remains unsigned.",
   "platforms": {
     "android": {
-      "versionName": "2.1.4",
-      "versionCode": 21,
+      "versionName": "2.1.5",
+      "versionCode": 22,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "7a495acad0dd460495c70bf5c6e892e94128614d29a03761e309b9724fb69817",
-      "size": 4453364,
-      "notes": "Lucifer AstraX 2.1.4 for Android phones (com.luciferopensource.iptv, versionCode 21, same signing key):\n- New professional Lucifer AstraX logo on launcher icons, round icons, splash and adaptive foreground.\n- Includes 2.1.2/2.1.3 features: automatic live TV guide with current programme titles under channel cards (Home, Browse, Search, Favourites, View All), guide screen and player NOW/NEXT for Free TV and StreamBox/JioTV channels; compact EPG index refreshed daily and cached 6 hours.\n- Includes 2.1.1 reminder/player/updater fixes and existing DVR, Diagnostics, Update channel, Data saver/Wi-Fi only, Accessibility, Profiles, 6-language UI, EPG/reminders, failover, source health, Backup QR and Phone Remote/Sync."
+      "sha256": "ca4cdabb6489ea3c252a0e3e16941743ddb57ee6e27959c05cbdb32241177bce",
+      "size": 4453652,
+      "notes": "Lucifer AstraX 2.1.5 for Android phones (com.luciferopensource.iptv, versionCode 22, same signing key):\n- Download button now appears for uploaded/seekable StreamBox videos that are not tagged VOD: any non-live playback with a finite duration exposes the player Download button (alongside static VOD titles).\n- Downloader detects HLS from Content-Type / #EXTM3U even when the URL has no .m3u8 extension, so uploaded movie links save correctly as .ts or .mp4.\n- Saved files: Settings > Recordings & Downloads (app storage Movies/Lucifer AstraX/Downloads); DRM/ClearKey, license, DASH and encrypted HLS stay blocked.\n- Includes 2.1.4 logo refresh, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
     },
     "windows": {
-      "version": "2.1.4",
-      "versionName": "2.1.4",
+      "version": "2.1.5",
+      "versionName": "2.1.5",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "4704d97fb2da9d9042f98040da8040050726aa5c999be8400ef8fc0e71cb9aa4",
-      "size": 122101711,
-      "notes": "Lucifer AstraX 2.1.4 for Windows:\n- New professional Lucifer AstraX gold A logo in the header/player UI and desktop installer icon.\n- FIXED viewport letterbox background now follows the active screen (black bars in the video player, theme colour on menus), removing the white strip on the right side in Light theme.\n- Includes 2.1.3 theme-aware Favourites/Diagnostics/Controls/Profiles/Search screens, 2.1.2 automatic live TV guide (Now titles on Home cards and Browse rows; guide/player NOW/NEXT for Free TV and StreamBox/JioTV channels) and 2.1.1 recents/branding/security fixes.\n- Keeps 2.1.0 features: VOD/HLS downloads, DVR timer, Diagnostics, Update channel, Accessibility & captions, mini player, PiP, multi-window, tray recording, EPG, profiles, 6-language UI and Phone Remote/Sync."
+      "sha256": "5e8b124797287c39f089a8ecf93c9a5873eb9adfe81bd79842294161b22b01ed",
+      "size": 122102240,
+      "notes": "Lucifer AstraX 2.1.5 for Windows:\n- Download button in the player HUD now appears for uploaded/seekable StreamBox videos not tagged VOD: any non-live playback with a finite, seekable duration enables Download (works alongside static VOD titles).\n- Downloader detects HLS from Content-Type / first bytes (#EXTM3U) when the URL has no .m3u8 extension or carries tokens, saving a playable .ts/.mp4 file instead of raw playlist text.\n- Files are saved to Downloads\\Lucifer AstraX (open via TV & Desktop Controls > Open downloads folder). DRM/ClearKey, license, DASH and encrypted HLS stay blocked.\n- Includes 2.1.4 professional logo and viewport/white-strip fixes, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes."
     },
     "androidtv": {
-      "version": "0.13.4",
-      "versionName": "0.13.4",
-      "versionCode": 18,
+      "version": "0.13.5",
+      "versionName": "0.13.5",
+      "versionCode": 19,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "03703139cf37f170be6f47fb6631a6e90fc6f25cecc77974a05b464e2a2ffdca",
-      "size": 7102447,
-      "notes": "Lucifer AstraX 0.13.4 for Android TV (com.vistaar.tv, versionCode 18, same key/data):\n- New professional Lucifer AstraX logo on launcher icon, TV banner and in-app header/brand mark.\n- Viewport letterbox background follows the active screen/theme (black in player; no white right-side strip in Light theme).\n- Includes 0.13.3 theme-aware Favourites/Diagnostics/Controls/Profiles/Search screens, 0.13.2 automatic live TV guide and 0.13.1 recents/branding/updater fixes.\n- Keeps Diagnostics, Update channel, Accessibility, voice search, Watch Next, quick zapping, EPG/reminders, profiles, 6-language UI and remote/sync; Chrome 52-compatible bundle."
+      "sha256": "7f76a66155993fe58df0c644fd5705b39d4ab6769d3314d06be9778ce952157b",
+      "size": 7102734,
+      "notes": "Lucifer AstraX 0.13.5 for Android TV (com.vistaar.tv, versionCode 19, same key/data):\n- Updated shared web UI with 2.1.5 seekable-video detection logic and 2.1.4 logo, viewport/white-strip and theme/EPG fixes.\n- TV apps do not store downloads (downloads remain available on Windows desktop and Android phone).\n- Keeps Diagnostics, Update channel, Accessibility, voice search, Watch Next, quick zapping, EPG/reminders, profiles, 6-language UI and remote/sync; Chrome 52-compatible bundle."
     },
     "webos": {
-      "version": "0.13.4",
-      "versionName": "0.13.4",
-      "file": "Lucifer-AstraX-webOS-0.13.4.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.4.ipk",
-      "sha256": "1c0fb5664ff1bce76467e0fa292a3a14b08ea7a209b491840449852ec0401bde",
-      "size": 637602,
-      "notes": "Lucifer AstraX 0.13.4 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.4):\n- New professional Lucifer AstraX logo on app icon and in-app header/brand mark.\n- Viewport letterbox background follows the active screen/theme (black in player; no white right-side strip in Light theme).\n- Includes 0.13.3 theme-aware Favourites/Diagnostics/Controls/Profiles/Search screens, 0.13.2 automatic live TV guide and 0.13.1 recents/branding fixes.\n- Keeps Diagnostics, Update channel, Accessibility, quick zapping, mini player, recents, EPG, failover, profiles/parental lock, 6-language UI and Phone Remote/Sync. Same package ID keeps data."
+      "version": "0.13.5",
+      "versionName": "0.13.5",
+      "file": "Lucifer-AstraX-webOS-0.13.5.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.5.ipk",
+      "sha256": "05ef59d7d19417f915a203b1bb645424c70692dffd079a29f57d791a91601e6f",
+      "size": 637854,
+      "notes": "Lucifer AstraX 0.13.5 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.5):\n- Updated shared web UI with 2.1.5 seekable-video detection logic and 2.1.4 logo, viewport/white-strip and theme/EPG fixes.\n- TV apps do not store downloads (downloads remain available on Windows desktop and Android phone).\n- Keeps Diagnostics, Update channel, Accessibility, quick zapping, mini player, recents, EPG, failover, profiles/parental lock, 6-language UI and Phone Remote/Sync. Same package ID keeps data."
     },
     "tizen": {
-      "version": "0.13.4",
-      "versionName": "0.13.4",
-      "file": "Lucifer-AstraX-Tizen-0.13.4.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.4.wgt",
-      "sha256": "b73fdefd53d6c07ac5091dc044dc7490bce206fc86b4345ea81112361d83821d",
-      "size": 774358,
-      "notes": "Lucifer AstraX 0.13.4 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- New professional Lucifer AstraX logo on app icon and in-app header/brand mark.\n- Viewport letterbox background follows the active screen/theme (black in player; no white right-side strip in Light theme).\n- Includes 0.13.3 theme-aware Favourites/Diagnostics/Controls/Profiles/Search screens, 0.13.2 automatic live TV guide and 0.13.1 recents/branding fixes.\n- Keeps Diagnostics, Update channel, High contrast, Larger text, Captions, quick zapping, mini player, EPG/reminders, failover, profiles/parental lock and Backup QR. Tizen cannot host the LAN remote server."
+      "version": "0.13.5",
+      "versionName": "0.13.5",
+      "file": "Lucifer-AstraX-Tizen-0.13.5.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.5.wgt",
+      "sha256": "cacc9953f40538527a897a27b6fb4e621a4e63296ca87a5ce3b924b9e4d69069",
+      "size": 774700,
+      "notes": "Lucifer AstraX 0.13.5 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- Updated shared web UI with 2.1.5 seekable-video detection logic and 2.1.4 logo, viewport/white-strip and theme/EPG fixes.\n- TV apps do not store downloads (downloads remain available on Windows desktop and Android phone).\n- Keeps Diagnostics, Update channel, High contrast, Larger text, Captions, quick zapping, mini player, EPG/reminders, failover, profiles/parental lock and Backup QR. Tizen cannot host the LAN remote server."
     }
   }
 }

@@ -11,6 +11,27 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.5] — 2026-12-24
+
+**Platform versions:** Android phone 2.1.5 (code 22) · Windows desktop 2.1.5 · Android TV 0.13.5 (code 19) · LG webOS 0.13.5 · Samsung Tizen 0.13.5.
+
+Release: `updates-20261224-131253` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-131253).
+
+### Added
+
+- **Uploaded / seekable video download detection:** uploaded movies and other on-demand videos in StreamBox or Free TV feeds that are not tagged VOD now expose the player **Download** action once playback is finite, seekable and non-live (for example HLS VOD playlists or direct files) — on Windows desktop and Android phone.
+- **Robust HLS download sniffing:** downloads now detect HLS from `Content-Type` or an `#EXTM3U` header even when the URL has no `.m3u8` extension or carries tokens, saving assembled `.ts`/`.mp4` files instead of raw playlist text.
+
+### Changed
+
+- **Download save locations:** Windows saves to `Downloads\Lucifer AstraX` (open via TV & Desktop Controls → Open downloads folder); Android phone saves in app storage `Movies/Lucifer AstraX/Downloads`, listed under Settings → Recordings & Downloads for play/delete.
+- Includes all 2.1.4 logo/viewport fixes, 2.1.3 theme fixes, 2.1.2 automatic live TV guide and 2.1.1/audit fixes.
+
+### Notes
+
+- DRM/ClearKey, license-protected, DASH and encrypted HLS streams remain blocked. TV apps still do not store downloads; save on Windows desktop or Android phone.
+- Package IDs and signing keys are unchanged; Tizen WGT remains unsigned.
+
 ## [2.1.4] — 2026-12-24
 
 **Platform versions:** Android phone 2.1.4 (code 21) · Windows desktop 2.1.4 · Android TV 0.13.4 (code 18) · LG webOS 0.13.4 · Samsung Tizen 0.13.4.
