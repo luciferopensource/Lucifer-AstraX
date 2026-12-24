@@ -58,10 +58,27 @@
   (`astrax-phone-source-health.png`); Remote & Sync Export backup QR dialog
   displayed a scannable QR with instructions (`astrax-phone-backup-qr.png`);
   Import backup QR opened camera scanner titled "Scan backup QR".
-- Android TV emulator: 0.9.0 APK compiled with mirror failover + health report
-  bridge; later tested on emulator.
-- LG webOS real TV (`vistaar-tv`): 0.9.0 IPK built/installed (verify below).
-- Samsung Tizen WGT 0.9.0 built unsigned with updated overlay content.
+- Android TV emulator: 0.9.0 APK installed over 0.8.0; WebView launched
+  with version 0.9.0, health summary `1 offline · 2/3 healthy` (3 records),
+  `backupCode` helper present and 1239 EPG channels preserved.
+- LG webOS real TV (`vistaar-tv`): 0.9.0 IPK installed over 0.8.0 and
+  launched; helper `/api/hello` reports `Lucifer AstraX on LG webOS` 0.9.0.
+- Samsung Tizen WGT 0.9.0 built unsigned (767,829 bytes) with updated overlay.
+
+## Release & repository
+- Source commit pushed to GitHub and GitLab `luciferopensource/Lucifer-AstraX`
+  (`main`, `6bdd09d`): Smart Source Failover, Source Health, Replace ID, Backup
+  QR, updated README/reports/screenshots.
+- Release published:
+  `https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-001203`
+  (previous generated release pruned); manifest mirror raw + release both
+  verified HTTP 200 (6660 chars).
+- Telegram delivery: release note + phone/AndroidTV APK + webOS IPK + Tizen
+  WGT + source health / backup QR screenshots, message IDs 1475–1483.
+- Old repo `luciferopensource/Lucifer-Open-Source` deletion remains blocked by
+  GitHub token permissions (403 `Must have admin rights` / missing
+  `delete_repo` scope); delete manually from repo Settings → Danger Zone or
+  provide a token with `delete_repo`.
 
 ## Artifacts (to be published)
 
