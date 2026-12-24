@@ -130,6 +130,40 @@ function tp2VodMeta(meta) {
   try { if (meta.ch && /\.(mp4|m4v|webm|mov|mkv)(\?|$)/i.test(String(meta.ch.url || ''))) return true } catch (e) { /* ignore */ }
   return false
 }
+function tp2PlaybackSeekable() {
+  try {
+    var b = window.__luciferPlayerBridge
+    var v = b && b.video
+    if (!v) return false
+    var t = b.tech
+    if (t) {
+      try { if (typeof t.isLive === 'function' && t.isLive()) return false } catch (e) { /* ignore */ }
+      try { if (t.shaka && typeof t.shaka.isLive === 'function' && t.shaka.isLive()) return false } catch (e) { /* ignore */ }
+      try {
+        var h = t.hls
+        if (h) {
+          var sc = h.streamController
+          if (sc && sc.levelDetails && sc.levelDetails.live) return false
+          var lv = h.levels || []
+          for (var i = 0; i < lv.length; i++) if (lv[i] && lv[i].details && lv[i].details.live) return false
+        }
+      } catch (e) { /* ignore */ }
+    }
+    var d = Number(v.duration)
+    if (!isFinite(d) || d <= 0) return false
+    try {
+      if (v.seekable && v.seekable.length) {
+        var s = Number(v.seekable.start(0)), e = Number(v.seekable.end(v.seekable.length - 1))
+        if (isFinite(s) && isFinite(e) && e > s && (e - s) < Math.min(d * 0.9, d - 5)) return false
+      }
+    } catch (e) { /* ignore */ }
+    return d >= 10
+  } catch (e) { return false }
+}
+function tp2Downloadable(meta) {
+  if (meta && tp2VodMeta(meta)) return true
+  return tp2PlaybackSeekable()
+}
 function tp2SourcePayload(meta) {
   var ch = meta && meta.ch ? meta.ch : {}
   var srcId = String(ch.__srcCurrent || '')
@@ -408,7 +442,7 @@ function tpDownloadVod() {
     return
   }
   var meta = tpCurrentMeta()
-  if (!meta || !tp2VodMeta(meta)) { toast(famTr('Download is only available for VOD titles')); return }
+  if (!meta || !tp2Downloadable(meta)) { toast(famTr('Download is only available for VOD titles')); return }
   var p = tp2SourcePayload(meta)
   var why = tp2Restriction(p)
   if (why) { tp2Log('download', 'Refused: ' + why); toast(famTr(why)); return }
@@ -451,7 +485,7 @@ function tp2SyncExtraHud(force) {
     var dl = ctl.querySelector('[data-tp-hud="download"]')
     if (dl) {
       var meta = tpCurrentMeta()
-      var show = tpIsDesktop() && ((meta && tp2VodMeta(meta)) || tpDownload.active)
+      var show = tpIsDesktop() && ((meta && tp2Downloadable(meta)) || tpDownload.active)
       dl.style.display = show ? '' : 'none'
       var lbl = dl.querySelector('.vs-pb-lbl')
       var txt = tpDownload.active ? (famTr('Downloading') + (tpDownload.percent ? ' ' + tpDownload.percent + '%' : '…')) : famTr('Download')

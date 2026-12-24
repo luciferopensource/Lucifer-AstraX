@@ -41,7 +41,14 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — 2.1.4 / TV 0.13.4 / phone 2.1.4
+## Latest update — 2.1.5 / TV 0.13.5 / phone 2.1.5
+
+- **StreamBox uploaded-video downloads:** uploaded movies/videos from StreamBox and Free TV that are not tagged VOD now get the player **Download** button as soon as playback is finite, seekable and non-live (e.g. HLS VOD or direct files) — on Windows desktop and Android phone.
+- **Smarter HLS saving:** downloads detect HLS from Content-Type or the `#EXTM3U` header even when the URL has no `.m3u8` extension or carries tokens, saving a playable `.ts`/`.mp4` file instead of raw playlist text.
+- **Where files save:** Windows → `Downloads\Lucifer AstraX` (TV & Desktop Controls → Open downloads folder); Android phone → **Settings → Recordings & Downloads** (app `Movies/Lucifer AstraX/Downloads`). DRM/ClearKey/license/DASH/encrypted HLS remain blocked; TV apps still do not store downloads.
+- **Includes 2.1.4/2.1.3/2.1.2/2.1.1** logo refresh, viewport/white-strip fix, theme fixes, automatic live TV guide and audit fixes. Package IDs and signing keys unchanged; Samsung Tizen WGT remains unsigned.
+
+## Previous update — 2.1.4 / TV 0.13.4 / phone 2.1.4
 
 - **Professional logo refresh:** cleaner gold **A** monogram with an astral star inside a dark rounded plate, applied to the shared desktop/TV header/player brand mark, Windows installer icon, Android phone launcher/round/splash icons, Android TV launcher icon and TV banner, LG webOS and Samsung Tizen packages.
 - **Viewport / white strip fix:** letterbox margins now follow the active screen and theme — black behind the video player, active theme background on menus and custom screens — removing the white strip on the right side in Light theme.
@@ -214,11 +221,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.4 (code 21) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.4 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.4 (code 18) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.13.4 | `Lucifer-AstraX-webOS-0.13.4.ipk` |
-| Samsung Tizen (unsigned) | 0.13.4 | `Lucifer-AstraX-Tizen-0.13.4.wgt` |
+| Android phone | 2.1.5 (code 22) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.5 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.5 (code 19) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.13.5 | `Lucifer-AstraX-webOS-0.13.5.ipk` |
+| Samsung Tizen (unsigned) | 0.13.5 | `Lucifer-AstraX-Tizen-0.13.5.wgt` |
 
 ## Source layout
 
@@ -258,16 +265,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as previous releases)
-node updates\build-androidtv.cjs 0.13.4 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.4.apk
+node updates\build-androidtv.cjs 0.13.5 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.5.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.4
-# -> updates\build\Lucifer-AstraX-webOS-0.13.4.ipk
+node updates\build-tv-ipk.cjs 0.13.5
+# -> updates\build\Lucifer-AstraX-webOS-0.13.5.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.4
-# -> updates\build\Lucifer-AstraX-Tizen-0.13.4.wgt
+node updates\build-tv-wgt.cjs 0.13.5
+# -> updates\build\Lucifer-AstraX-Tizen-0.13.5.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

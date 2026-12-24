@@ -556,6 +556,58 @@ if (!gotLock) {
     }
     return best
   }
+  function sniffHlsUrl(urlStr, headers, job) {
+    return new Promise((resolve) => {
+      let done = false
+      const finish = (v) => { if (done) return; done = true; resolve(!!v) }
+      if (job && job.cancelled) { finish(false); return }
+      let u
+      try { u = new URL(urlStr) } catch { finish(false); return }
+      const lib = u.protocol === 'https:' ? https : u.protocol === 'http:' ? http : null
+      if (!lib) { finish(false); return }
+      const h = Object.assign({}, headers || {})
+      if (!Object.keys(h).some((k) => /^user-agent$/i.test(k))) h['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LuciferAstraX/2.0'
+      if (!Object.keys(h).some((k) => /^range$/i.test(k))) h['Range'] = 'bytes=0-2047'
+      let req
+      try {
+        req = lib.get(u, { headers: h, timeout: 12000 }, (res) => {
+          if (job && job.cancelled) { res.resume(); finish(false); return }
+          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+            res.resume()
+            let next
+            try { next = new URL(res.headers.location, u).toString() } catch { finish(false); return }
+            sniffHlsUrl(next, headers, job).then(finish, () => finish(false))
+            return
+          }
+          if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); finish(false); return }
+          const ct = String(res.headers['content-type'] || '').toLowerCase()
+          if (/mpegurl|m3u8/.test(ct)) { res.resume(); finish(true); return }
+          let sample = ''
+          const check = () => {
+            if (done) return true
+            const t = sample.trimStart()
+            if (t.length < 7 && t.indexOf('\n') < 0) return false
+            const ok = /^#EXTM3U/i.test(t)
+            try { req.destroy() } catch { /* ignore */ }
+            try { res.destroy() } catch { /* ignore */ }
+            finish(ok)
+            return true
+          }
+          res.on('data', (c) => {
+            if (sample.length < 64) {
+              sample += c.toString('utf8', 0, Math.min(c.length, 64 - sample.length))
+              check()
+            }
+          })
+          res.on('end', () => { if (!done) finish(/^#EXTM3U/i.test(sample.trimStart())) })
+          res.on('error', () => finish(false))
+        })
+        req.on('error', () => finish(false))
+        req.on('timeout', () => { try { req.destroy() } catch { /* ignore */ } finish(false) })
+        if (job) job.req = req
+      } catch { finish(false) }
+    })
+  }
   function startDownloadJob(owner, payload) {
     const url = String((payload && payload.url) || '').trim()
     if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'Stream URL is not downloadable' }
@@ -565,7 +617,7 @@ if (!gotLock) {
     const name = safeFileName(payload.name || 'video')
     const stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)
     const cleanPath = url.split('?')[0].toLowerCase()
-    const job = { id, owner, payload, headers: requestHeadersFor(payload), cancelled: false, req: null, ws: null, baseName: name + '_' + stamp, isHls: cleanPath.endsWith('.m3u8'), dir: downloadDirectory(), lastEvent: 0, path: '' }
+    const job = { id, owner, payload, headers: requestHeadersFor(payload), cancelled: false, req: null, ws: null, baseName: name + '_' + stamp, isHls: /\.(m3u8|m3u)$/.test(cleanPath), dir: downloadDirectory(), lastEvent: 0, path: '' }
     activeDownloads.set(id, job)
     runDownloadJob(job).catch((e) => {
       try { if (job.ws) job.ws.destroy() } catch { /* ignore */ }
@@ -582,6 +634,10 @@ if (!gotLock) {
       job.lastEvent = now
       sendDownloadEvent(job.owner, { id: job.id, status: 'progress', received, total, percent: total > 0 ? Math.min(100, Math.round(received * 100 / total)) : 0 })
     }
+    if (!job.isHls) {
+      try { if (await sniffHlsUrl(job.payload.url, job.headers, job)) job.isHls = true } catch { /* ignore */ }
+    }
+    if (job.cancelled) throw new Error('cancelled')
     if (!job.isHls) {
       const clean = job.payload.url.split('?')[0].toLowerCase()
       const dot = clean.lastIndexOf('.')

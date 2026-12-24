@@ -1,16 +1,16 @@
 # Roadmap
 
-> **Horizon-based engineering roadmap for Lucifer AstraX.** This document is derived from repository evidence at the **2.1.4** release (Android phone 2.1.4, code 21; Windows desktop 2.1.4; Android TV, LG webOS and Samsung Tizen 0.13.4, code 18; webOS helper service 0.13.4). It records verified gaps, technical debt and candidate engineering directions only. **No delivery dates, release dates or feature guarantees are implied**, and proposed priorities are recommendations for maintainer consideration rather than commitments.
+> **Horizon-based engineering roadmap for Lucifer AstraX.** This document is derived from repository evidence at the **2.1.5** release (Android phone 2.1.5, code 22; Windows desktop 2.1.5; Android TV, LG webOS and Samsung Tizen 0.13.5, code 19; webOS helper service 0.13.5). It records verified gaps, technical debt and candidate engineering directions only. **No delivery dates, release dates or feature guarantees are implied**, and proposed priorities are recommendations for maintainer consideration rather than commitments.
 
-## Current Baseline — 2.1.4 (Completed)
+## Current Baseline — 2.1.5 (Completed)
 
 | Platform | Version | Package / identity | Verification state (per release reports) |
 |---|---|---|---|
-| Android phone | 2.1.4 (code 21) | `com.luciferopensource.iptv` | Release APK built with preserved signing key; professional logo refresh, automatic Free TV/StreamBox EPG and 2.1.3 polish. |
-| Windows desktop | 2.1.4 | `com.vistaar.desktop` | `npm run dist:win` NSIS 2.1.4 build produced; new logo, viewport background, light/dark theme and EPG Now titles verified in Electron via CDP. |
-| Android TV | 0.13.4 (code 18) | `com.vistaar.tv` | Debug APK built with same signing key; new logo/icons, automatic EPG and theme-aware custom screens included. |
-| LG webOS | 0.13.4 | `com.luciferopensource.iptv.webos` | IPK built and validated with `ares-package`; real LG TV hardware verification not available in the latest cycle. |
-| Samsung Tizen | 0.13.4 | `LuciferOpenSrc.LuciferTV` | Unsigned WGT built; requires Samsung/Tizen signing and real-device verification. |
+| Android phone | 2.1.5 (code 22) | `com.luciferopensource.iptv` | Release APK built with preserved signing key; StreamBox seekable-video detection, robust HLS download and 2.1.4 logo/viewport fixes. |
+| Windows desktop | 2.1.5 | `com.vistaar.desktop` | `npm run dist:win` NSIS 2.1.5 build produced; seekable StreamBox video Download HUD verified in Electron via CDP with extensionless HLS download test. |
+| Android TV | 0.13.5 (code 19) | `com.vistaar.tv` | Debug APK built with same signing key; includes 2.1.5 overlay logic and 2.1.4 logo/icons/EPG/theme fixes. |
+| LG webOS | 0.13.5 | `com.luciferopensource.iptv.webos` | IPK built and validated with `ares-package`; real LG TV hardware verification not available in the latest cycle. |
+| Samsung Tizen | 0.13.5 | `LuciferOpenSrc.LuciferTV` | Unsigned WGT built; requires Samsung/Tizen signing and real-device verification. |
 
 Verified capabilities in the current baseline include: playback diagnostics with copyable reports; clear-stream DVR/VOD downloads and a recordings manager; Stable/Beta update channels; phone data controls (Data saver, Wi-Fi only, mobile quality cap); accessibility and caption defaults; voice search microphone; multi-source StreamBox catalogues and Free TV playlists; EPG guide and reminders; Smart Source Failover and Source Health; playback polish (quality, audio, subtitles, aspect, reconnect, buffer, sleep timer, VOD resume); Powerful Search with filters and collections; Phone Remote & Sync; family profiles with Parental Lock/Kids Mode; and the six-language interface.
 
@@ -29,11 +29,11 @@ Proposed priorities are recommendations only; every initiative is grounded in a 
 | Low | Diagnostics parity on TV (native DNS/TLS checks) | Exploring | Diagnostics |
 | Low | Legacy tree rationalisation | Later | Maintainability |
 
-## NOW — Maintenance of the 2.1.4 Baseline
+## NOW — Maintenance of the 2.1.5 Baseline
 
-The immediate engineering focus is maintenance of the released 2.1.4 baseline:
+The immediate engineering focus is maintenance of the released 2.1.5 baseline:
 
-- Triage and resolve defect reports against the published 2.1.4 / 0.13.4 artifacts.
+- Triage and resolve defect reports against the published 2.1.5 / 0.13.5 artifacts.
 - Keep the stable and beta manifest mirrors (`updates/latest.json`, `updates/beta.json`) consistent with published artifacts and checksums.
 - Keep release reports under `updates/` up to date when defects are corrected or packages are rebuilt.
 

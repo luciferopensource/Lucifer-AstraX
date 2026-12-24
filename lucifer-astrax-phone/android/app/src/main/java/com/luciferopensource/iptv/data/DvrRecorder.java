@@ -127,6 +127,10 @@ public final class DvrRecorder {
         String lower = url.toLowerCase(Locale.ROOT);
         String cleanPath = lower.split("\\?")[0];
         boolean hls = cleanPath.endsWith(".m3u8") || lower.contains(".m3u8");
+        if (!hls) {
+            try { hls = looksLikeHls(client, url); } catch (Exception ignored) { }
+            if (!running) return;
+        }
         try {
             DiagLog.log("dvr", (download ? "Download start " : "Recording start ") + title + " (" + (hls ? "HLS" : "direct") + ")");
             if (hls) runHls(client, url);
@@ -148,6 +152,33 @@ public final class DvrRecorder {
         if (m == null || m.isEmpty()) m = "Network error";
         if (m.toLowerCase(Locale.ROOT).contains("cancel")) return download ? "Download cancelled" : "Recording cancelled";
         return m;
+    }
+
+    /** StreamBox/uploaded links often omit .m3u8; inspect headers + first bytes instead. */
+    private boolean looksLikeHls(OkHttpClient client, String url) {
+        try {
+            Request base = requestFor(url);
+            Request.Builder rb = base.newBuilder();
+            if (base.header("Range") == null) rb.header("Range", "bytes=0-2047");
+            Call call = client.newCall(rb.build());
+            currentCall = call;
+            try (Response res = call.execute()) {
+                if (!res.isSuccessful()) return false;
+                String ct = res.header("Content-Type", "");
+                ct = ct == null ? "" : ct.toLowerCase(Locale.ROOT);
+                if (ct.contains("mpegurl") || ct.contains("m3u8")) return true;
+                ResponseBody body = res.body();
+                if (body != null) {
+                    String head = res.peekBody(512).string();
+                    String t = head == null ? "" : head.trim();
+                    if (t.startsWith("#EXTM3U")) return true;
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            currentCall = null;
+        }
+        return false;
     }
 
     private Request requestFor(String url) {

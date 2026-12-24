@@ -935,9 +935,23 @@ public class PlayerActivity extends BaseActivity {
 
     private void updateTransferControls() {
         if (recordControl != null) recordControl.setVisibility(channel == null ? View.GONE : View.VISIBLE);
-        boolean canDownload = channel != null && ChannelMeta.isVod(channel) && DvrRecorder.canSave(this, activeStreamRef());
+        boolean canDownload = isDownloadablePlayback() && DvrRecorder.canSave(this, activeStreamRef());
         if (downloadControl != null) downloadControl.setVisibility(canDownload || vodDownloading ? View.VISIBLE : View.GONE);
         tintTransferIcons();
+    }
+
+    /** Static VOD metadata, or any uploaded video the player detects as seekable/non-live. */
+    private boolean isDownloadablePlayback() {
+        if (channel == null) return false;
+        if (ChannelMeta.isVod(channel)) return true;
+        return isSeekablePlayback();
+    }
+
+    private boolean isSeekablePlayback() {
+        if (player == null || channel == null) return false;
+        try { if (player.isCurrentMediaItemLive()) return false; } catch (Exception ignored) { }
+        long dur = player.getDuration();
+        return dur > 0 && dur != C.TIME_UNSET;
     }
 
     private void tintTransferIcons() {
@@ -1006,7 +1020,7 @@ public class PlayerActivity extends BaseActivity {
             Ui.toast(this, "Download cancelled");
             return;
         }
-        if (channel == null || !ChannelMeta.isVod(channel)) return;
+        if (channel == null || !isDownloadablePlayback()) return;
         if (dvrRecording) { Ui.toast(this, "Stop recording first"); return; }
         StreamRef ref = activeStreamRef();
         final String why = DvrRecorder.restriction(ref);
@@ -1615,6 +1629,7 @@ public class PlayerActivity extends BaseActivity {
                         candidateReadyReported = true;
                         repo().reportPlayback(currentCandidate.sourceId, true, "", false);
                     }
+                    updateTransferControls();
                     maybeOfferResume();
                 }
                 if (state == Player.STATE_ENDED) {
