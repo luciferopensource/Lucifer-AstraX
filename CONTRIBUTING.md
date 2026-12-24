@@ -84,7 +84,7 @@ Release output: `app\build\outputs\apk\release\app-release.apk`. A release build
 ### Android TV
 
 ```powershell
-node updates\build-androidtv.cjs 0.13.9 --build
+node updates\build-androidtv.cjs 0.13.10 --build
 ```
 
 This stages the TV frontend for the `androidtv` platform, downlevels it for older WebView engines (Chrome 52 compatible), copies the WebView assets/bridge/hook into `lucifer-astrax/app/src/main/assets/web/`, generates launcher assets and runs Gradle to build the debug APK. Outputs:
@@ -97,7 +97,7 @@ The Android TV package uses the existing debug signing key and application ID `c
 ### LG webOS
 
 ```powershell
-node updates\build-tv-ipk.cjs 0.13.9
+node updates\build-tv-ipk.cjs 0.13.10
 ```
 
 This stages and rebrands the shared TV web bundle, adds the Node helper service (`updates/webos-service/`) and packages the IPK with `ares-package`. Output: `updates\build\Lucifer-AstraX-webOS-<version>.ipk` and `updates\build\tv-webos.json`. `ares-package` is located through `ARES_PACKAGE_BIN` or the global npm installation.
@@ -105,7 +105,7 @@ This stages and rebrands the shared TV web bundle, adds the Node helper service 
 ### Samsung Tizen
 
 ```powershell
-node updates\build-tv-wgt.cjs 0.13.9
+node updates\build-tv-wgt.cjs 0.13.10
 ```
 
 This creates an **unsigned** WGT from the shared TV bundle: `updates\build\Lucifer-AstraX-Tizen-<version>.wgt` and `updates\build\tv-tizen.json`. Installing on a Samsung TV requires signing with a Samsung/Tizen certificate profile; Tizen widgets cannot host the inbound LAN phone-remote server.
@@ -161,7 +161,7 @@ npm run stage
 
 ### Branding assets
 
-Run `node updates\branding\build-brand-assets.cjs` after changing `updates/branding/astraX-icon.svg` / `astraX-mark.svg` to regenerate the launcher icons, splash, banner, adaptive foreground and desktop/TV icons.
+Run `node updates\branding\build-brand-assets.cjs` after changing the master logo `updates/branding/astraX-logo-source.png` to regenerate every launcher icon, splash, banner, adaptive foreground, legacy webOS/Tizen icon and the shared overlay header/splash mark. Old SVG logo files and old generated icons are removed by the script.
 
 ## Generated and Tracked Files
 
@@ -236,7 +236,7 @@ Contributors should respond to review comments and keep discussions constructive
 
 ## Reporting Bugs and Feature Requests
 
-- **Bugs:** use the repository's issue tracker. Include platform, version/build number (for example phone 2.1.9 code 26, TV 0.13.9, desktop 2.1.9), steps to reproduce, expected and actual behaviour, and relevant logs or diagnostics output with all tokens, cookies and private data redacted. Direct users to [`SUPPORT.md`](SUPPORT.md) for troubleshooting guidance.
+- **Bugs:** use the repository's issue tracker. Include platform, version/build number (for example phone 2.1.10 code 27, TV 0.13.10, desktop 2.1.10), steps to reproduce, expected and actual behaviour, and relevant logs or diagnostics output with all tokens, cookies and private data redacted. Direct users to [`SUPPORT.md`](SUPPORT.md) for troubleshooting guidance.
 - **Feature requests:** check [`ROADMAP.md`](ROADMAP.md); describe the use case, target platform and any platform constraints. Feature requests are not commitments.
 - **Security vulnerabilities:** follow [`SECURITY.md`](SECURITY.md); never disclose them publicly.
 

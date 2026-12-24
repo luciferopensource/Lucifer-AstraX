@@ -36,9 +36,9 @@ npm.cmd run dist:win
 # -> dist\Lucifer-AstraX-Desktop-x64.exe
 ```
 
-`scripts/make-icon.cjs` regenerates `assets/icon.png` from the AstraX vector
-logo; `node updates/branding/build-brand-assets.cjs` (from the repo root)
-regenerates all platform icons and overlay marks.
+`scripts/make-icon.cjs` refreshes `assets/icon.png` from the brand logo master
+PNG; `node updates/branding/build-brand-assets.cjs` (from the repo root)
+regenerates all platform icons, banners and overlay brand marks.
 
 Shared publisher/test server lives in `updates/` (`publish-update.cjs`,
 `serve-updates.cjs`); see `updates/README.md`.

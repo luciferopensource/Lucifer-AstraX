@@ -29,19 +29,27 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 - Name: **Lucifer AstraX**
 - Tagline: **Your Channels. Your Universe.**
-- Logo: gold astral **A** monogram with an X-shaped starlight core, orbital rings,
-  four-point star and obsidian-indigo nebula background
-  (`updates/branding/astraX-icon.svg`, generated PNG variants in
+- Logo: cosmic crown-and-orbit **A** emblem with a play-button core, glowing
+  metallic ring, Earth horizon, **LUCIFER AstraX** wordmark and
+  "YOUR CHANNELS. YOUR UNIVERSE." tagline on a deep-space nebula background
+  (`updates/branding/astraX-logo-source.png`, generated PNG variants in
   `updates/branding/`).
-- Build: `node updates/branding/build-brand-assets.cjs` regenerates all icons
-  (Windows/TV source icon, Android phone mipmaps, adaptive foreground, splash).
+- Build: `node updates/branding/build-brand-assets.cjs` regenerates every icon
+  and brand mark (Windows/TV/phone/webOS/Tizen launchers, splash, banners,
+  Android adaptive foreground and the shared overlay header/splash mark).
 - Package IDs and signing keys are intentionally unchanged
   (`com.luciferopensource.iptv`, `com.vistaar.tv`,
   `com.luciferopensource.iptv.webos`, `LuciferOpenSrc.LuciferTV`,
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — 2.1.9 / TV 0.13.9 / phone 2.1.9
+## Latest update — 2.1.10 / TV 0.13.10 / phone 2.1.10
+
+- **New Lucifer AstraX logo everywhere:** the cosmic crown-and-orbit **A** emblem (purple play-button core, glowing ring, Earth horizon, **LUCIFER AstraX** wordmark and “YOUR CHANNELS. YOUR UNIVERSE.” tagline) replaces the old gold icon on **every platform** — Windows installer/window/taskbar/tray/in-app header/splash, Android phone launcher/round/adaptive/splash/in-app header, Android TV launcher icon and TV banner, LG webOS icons, Samsung Tizen icon and the shared Windows/TV web UI header/splash brand marks. Old icon files and old SVG logo sources were removed/replaced; all assets regenerate from `updates/branding/astraX-logo-source.png` with `node updates/branding/build-brand-assets.cjs`.
+- **Includes 2.1.9:** Quick Guide overlay over live video on Windows / Android TV / LG webOS / Samsung Tizen (Languages / Categories / Day selectors, quick chips, 2-hour timeline with NOW marker, channel logo rows, blue focused programme block, colour-key legend) and the redesigned phone TV Guide (selectors, quick chips, logo tiles with favourite hearts, blue selected/live blocks, NOW line).
+- **Includes 2.1.8:** empty HD tab fixed with name-based HD/HD+/FHD/UHD/4K/1080p/720p detection; **2.1.7** StreamBox source recovery/new-link import, Settings refresh scroll/focus and metadata cache; **2.1.6** download folder, Home freeze/loading and EPIPE guard; **2.1.5** seekable StreamBox downloads and HLS sniffing. Package IDs and signing keys unchanged; Samsung Tizen WGT remains unsigned.
+
+## Previous update — 2.1.9 / TV 0.13.9 / phone 2.1.9
 
 - **Quick Guide overlay (Windows, Android TV, LG webOS, Samsung Tizen):** Guide buttons/tabs now open a bottom-sheet TV guide over live video — **Languages / Categories / Day** selectors, quick chips (**Clear All, Most Popular, For You**, favourite channels, top languages and categories), a 2-hour timeline with 30-minute ticks and a live NOW marker, channel logo rows (number badge + favourite heart) and rounded programme blocks with the focused block in blue and its time range. D-pad/OK/Back navigation; **Yellow = Set Favourite, Green = For You, Red = jump to Now, Blue = programme Search**. OK on a live programme switches channel; OK on another programme opens Remind me / Catch-up.
 - **Phone TV Guide redesign:** the phone TV Guide now has the same quick-guide controls — Languages / Categories dialogs, quick chips (Clear All, Most Popular, For You, favourite channels, languages, categories), channel logo tiles with favourite hearts, rounded blocks with a blue selected/live block and time range, and a white NOW triangle + line. For You shows favourites + recently watched; Most Popular moves favourites/recents first.
@@ -250,11 +258,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.9 (code 26) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.9 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.9 (code 23) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.13.9 | `Lucifer-AstraX-webOS-0.13.9.ipk` |
-| Samsung Tizen (unsigned) | 0.13.9 | `Lucifer-AstraX-Tizen-0.13.9.wgt` |
+| Android phone | 2.1.10 (code 27) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.10 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.10 (code 24) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.13.10 | `Lucifer-AstraX-webOS-0.13.10.ipk` |
+| Samsung Tizen (unsigned) | 0.13.10 | `Lucifer-AstraX-Tizen-0.13.10.wgt` |
 
 ## Source layout
 
@@ -278,7 +286,7 @@ mirrors the manifest to the repository `main` branch on every publish.
   - `updates/remote/overlay-remote-section.js` — Phone Remote & Sync + Backup QR.
   - Phone 2.1.0 additions: `data/DvrRecorder.java`, `DiagnosticsActivity.java`, `DvrActivity.java`, `data/NetworkPolicy.java`, `data/DiagLog.java`.
   - Desktop 2.1.0 additions: diagnostics/VOD download/DVR timer IPC in `main.cjs`, clipboard copy (`vistaar:copy-text`), update channel state in `updater.cjs`.
-- `updates/branding/` — AstraX logo SVG/PNG sources and generator.
+- `updates/branding/` — AstraX logo PNG source and multi-platform brand asset generator.
 
 ## Build commands
 
@@ -294,16 +302,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as previous releases)
-node updates\build-androidtv.cjs 0.13.9 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.9.apk
+node updates\build-androidtv.cjs 0.13.10 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.10.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.9
-# -> updates\build\Lucifer-AstraX-webOS-0.13.9.ipk
+node updates\build-tv-ipk.cjs 0.13.10
+# -> updates\build\Lucifer-AstraX-webOS-0.13.10.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.9
-# -> updates\build\Lucifer-AstraX-Tizen-0.13.9.wgt
+node updates\build-tv-wgt.cjs 0.13.10
+# -> updates\build\Lucifer-AstraX-Tizen-0.13.10.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

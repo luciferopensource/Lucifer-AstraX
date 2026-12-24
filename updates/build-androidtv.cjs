@@ -74,27 +74,30 @@ async function stageIcons() {
   for (const [dir, size] of Object.entries(mips)) {
     const outDir = path.join(RES, dir)
     fs.mkdirSync(outDir, { recursive: true })
-    await sharp(src).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toFile(path.join(outDir, 'ic_launcher.png'))
+    await sharp(src).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png({ palette: true, quality: 95, compressionLevel: 9 }).toFile(path.join(outDir, 'ic_launcher.png'))
   }
   const icon64 = fs.readFileSync(src).toString('base64')
   const bannerSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
     <defs>
-      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#04050b"/><stop offset="0.5" stop-color="#0c0f26"/><stop offset="1" stop-color="#1d2256"/></linearGradient>
-      <radialGradient id="glow" cx="0.24" cy="0.42" r="0.65"><stop offset="0" stop-color="#7c5cff" stop-opacity="0.32"/><stop offset="1" stop-color="#7c5cff" stop-opacity="0"/></radialGradient>
-      <linearGradient id="goldtext" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff4cf"/><stop offset="0.5" stop-color="#e8bb5c"/><stop offset="1" stop-color="#f8e1a2"/></linearGradient>
-      <linearGradient id="goldline" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f7de9a"/><stop offset="0.55" stop-color="#7c5cff"/><stop offset="1" stop-color="#38e8ff"/></linearGradient>
+      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06091a"/><stop offset="0.5" stop-color="#111a46"/><stop offset="1" stop-color="#07091c"/></linearGradient>
+      <radialGradient id="glow" cx="0.22" cy="0.46" r="0.62"><stop offset="0" stop-color="#7b4dff" stop-opacity="0.45"/><stop offset="1" stop-color="#7b4dff" stop-opacity="0"/></radialGradient>
+      <radialGradient id="glow2" cx="0.86" cy="0.82" r="0.55"><stop offset="0" stop-color="#27b6ff" stop-opacity="0.28"/><stop offset="1" stop-color="#27b6ff" stop-opacity="0"/></radialGradient>
+      <linearGradient id="brandline" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f4c85a"/><stop offset="0.5" stop-color="#8a6bff"/><stop offset="1" stop-color="#38e8ff"/></linearGradient>
+      <linearGradient id="wordgrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c9b4ff"/><stop offset="1" stop-color="#57d4ff"/></linearGradient>
     </defs>
     <rect width="640" height="360" fill="url(#bg)"/>
     <rect width="640" height="360" fill="url(#glow)"/>
-    <image x="36" y="92" width="172" height="172" href="data:image/png;base64,${icon64}"/>
-    <text x="230" y="164" font-family="Segoe UI, Arial, sans-serif" font-size="50" font-weight="800" fill="#f7f8fc" letter-spacing="1">LUCIFER</text>
-    <text x="230" y="218" font-family="Segoe UI, Arial, sans-serif" font-size="44" font-weight="800" fill="url(#goldtext)" letter-spacing="9">ASTRAX</text>
-    <text x="232" y="252" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="600" fill="#aeb8cf" letter-spacing="4">OPEN SOURCE IPTV</text>
-    <rect x="232" y="270" width="276" height="3.5" rx="1.75" fill="url(#goldline)" opacity="0.9"/>
+    <rect width="640" height="360" fill="url(#glow2)"/>
+    <ellipse cx="146" cy="180" rx="118" ry="118" fill="#5b5bff" opacity="0.34"/>
+    <image x="36" y="70" width="220" height="220" href="data:image/png;base64,${icon64}"/>
+    <text x="286" y="138" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="800" fill="#f7f8fc" letter-spacing="1">OPEN SOURCE</text>
+    <text x="286" y="180" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="800" fill="url(#wordgrad)" letter-spacing="4">IPTV</text>
+    <rect x="287" y="198" width="252" height="3.5" rx="1.75" fill="url(#brandline)" opacity="0.95"/>
+    <text x="287" y="226" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#b7c2e6" letter-spacing="1.9">YOUR CHANNELS. YOUR UNIVERSE.</text>
   </svg>`
   const bannerDir = path.join(RES, 'drawable-xhdpi')
   fs.mkdirSync(bannerDir, { recursive: true })
-  await sharp(Buffer.from(bannerSvg)).png().toFile(path.join(bannerDir, 'tv_banner.png'))
+  await sharp(Buffer.from(bannerSvg)).png({ palette: true, quality: 95, compressionLevel: 9 }).toFile(path.join(bannerDir, 'tv_banner.png'))
   console.log('[androidtv] icons + banner staged')
 }
 

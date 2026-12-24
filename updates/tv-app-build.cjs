@@ -19,7 +19,7 @@ const UPDATES = __dirname
 const APP_ID = 'com.luciferopensource.iptv.webos'
 const SERVICE_ID = 'com.luciferopensource.iptv.webos.service'
 const BRAND = 'LUCIFER ASTRAX'
-const DEFAULT_VERSION = '0.13.9'
+const DEFAULT_VERSION = '0.13.10'
 const MANIFEST_URL = 'https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/latest.json'
 
 function fail(message) { throw new Error('[tv-app] ' + message) }
@@ -100,7 +100,7 @@ async function writeIcons(destDir, sizes) {
     const name = /\.\w+$/.test(file) ? file : file + '.png'
     await sharp(src)
       .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .png()
+      .png({ palette: true, quality: 95, compressionLevel: 9 })
       .toFile(path.join(destDir, name))
   }
 }
