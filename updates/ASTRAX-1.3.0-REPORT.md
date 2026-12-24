@@ -94,6 +94,21 @@
 | LG webOS IPK | 0.11.0 | 607,898 | `3799b80afb3d642d36113171d6de66b739a4fa63c35a9583f192f7afbb2a6344` |
 | Samsung Tizen WGT (unsigned) | 0.11.0 | 798,051 | `44fb0a164b8b4c676fae4522785ba629f94241a21c18eaf045beddd72d8ce62f` |
 
+## Release & repository
+- Source pushed to GitHub and GitLab `luciferopensource/Lucifer-AstraX`
+  (`main`, `0f5b150`): search/collections overlay, phone Search/Collections/
+  Reorder, metadata parsing, README/screenshots/reports/manifest.
+- GitHub release:
+  `https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-023220`
+  (all 5 artifacts + latest.json uploaded, previous 1.2.0 release pruned).
+- Manifest mirrors verified HTTP 200:
+  `https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/latest.json`
+  and `https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/latest.json`
+  (6,723 chars; android 1.10.0 / windows 1.3.0 / androidtv 0.11.0 / webos 0.11.0 / tizen 0.11.0).
+- Telegram delivery: release note + phone/AndroidTV APKs + webOS IPK + Tizen
+  WGT + 3 screenshots, message IDs 1500–1507 (Windows EXE over bot limit;
+  release link supplied).
+
 ## Notes
 - Old repository `luciferopensource/Lucifer-Open-Source` deletion remains blocked
   by the GitHub token lacking `delete_repo`/admin (HTTP 403). Delete manually at
