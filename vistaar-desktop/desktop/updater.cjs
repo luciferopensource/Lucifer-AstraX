@@ -157,57 +157,55 @@ async function downloadAndInstall(info) {
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error('Update manifest has no SHA-256')
   const out = path.join(app.getPath('temp'), `lucifer-desktop-update-${Date.now()}.exe`)
   send('vistaar:update-progress', { phase: 'downloading', percent: 0, received: 0, total: Number(info.size) || 0 })
-  const res = await fetch(url, {
-    redirect: 'follow',
-    headers: { 'User-Agent': 'LuciferUpdater/' + app.getVersion() },
-    signal: AbortSignal.timeout(10 * 60 * 1000),
-  })
-  if (!res.ok || !res.body) throw new Error('Download failed (HTTP ' + res.status + ')')
-  const declared = Number(res.headers.get('content-length')) || Number(info.size) || 0
-  if (declared > MAX_BYTES) throw new Error('Update file is too large')
-  const hash = crypto.createHash('sha256')
-  let received = 0, lastSent = 0, lastPct = -1
-  const fh = await fs.promises.open(out, 'w')
   try {
-    const reader = res.body.getReader()
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!value || !value.byteLength) continue
-      received += value.byteLength
-      if (received > MAX_BYTES) throw new Error('Update file is too large')
-      hash.update(value)
-      await fh.write(value)
-      const total = declared || Number(info.size) || 0
-      const percent = total > 0 ? Math.min(100, Math.floor(received * 100 / total)) : 0
-      const now = Date.now()
-      if (percent !== lastPct && (percent === 100 || now - lastSent >= 90)) {
-        lastPct = percent; lastSent = now
-        send('vistaar:update-progress', { phase: 'downloading', percent, received, total })
+    const res = await fetch(url, {
+      redirect: 'follow',
+      headers: { 'User-Agent': 'LuciferUpdater/' + app.getVersion() },
+      signal: AbortSignal.timeout(10 * 60 * 1000),
+    })
+    if (!res.ok || !res.body) throw new Error('Download failed (HTTP ' + res.status + ')')
+    const declared = Number(res.headers.get('content-length')) || Number(info.size) || 0
+    if (declared > MAX_BYTES) throw new Error('Update file is too large')
+    const hash = crypto.createHash('sha256')
+    let received = 0, lastSent = 0, lastPct = -1
+    const fh = await fs.promises.open(out, 'w')
+    try {
+      const reader = res.body.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (!value || !value.byteLength) continue
+        received += value.byteLength
+        if (received > MAX_BYTES) throw new Error('Update file is too large')
+        hash.update(value)
+        await fh.write(value)
+        const total = declared || Number(info.size) || 0
+        const percent = total > 0 ? Math.min(100, Math.floor(received * 100 / total)) : 0
+        const now = Date.now()
+        if (percent !== lastPct && (percent === 100 || now - lastSent >= 90)) {
+          lastPct = percent; lastSent = now
+          send('vistaar:update-progress', { phase: 'downloading', percent, received, total })
+        }
       }
+    } finally {
+      await fh.close().catch(() => {})
     }
-  } finally {
-    await fh.close().catch(() => {})
-  }
-  if (Number(info.size) > 0 && received !== Number(info.size)) {
-    cleanTemp(out)
-    throw new Error('Update size mismatch')
-  }
-  send('vistaar:update-progress', { phase: 'verifying', percent: 100, received, total: received })
-  const got = hash.digest('hex')
-  if (got !== sha) {
-    cleanTemp(out)
-    throw new Error('Update verification failed (SHA-256 mismatch)')
-  }
-  try {
+    if (Number(info.size) > 0 && received !== Number(info.size)) {
+      throw new Error('Update size mismatch')
+    }
+    send('vistaar:update-progress', { phase: 'verifying', percent: 100, received, total: received })
+    const got = hash.digest('hex')
+    if (got !== sha) {
+      throw new Error('Update verification failed (SHA-256 mismatch)')
+    }
     const st = fs.statSync(out)
-    if (!st.isFile() || st.size !== received) throw new Error('bad file')
+    if (!st.isFile() || st.size !== received) throw new Error('Update file could not be verified')
+    send('vistaar:update-progress', { phase: 'installing', percent: 100 })
+    launchSilentInstaller(out)
   } catch (e) {
     cleanTemp(out)
-    throw new Error('Update file could not be verified')
+    throw e
   }
-  send('vistaar:update-progress', { phase: 'installing', percent: 100 })
-  launchSilentInstaller(out)
 }
 
 function launchSilentInstaller(installer) {

@@ -20,6 +20,13 @@ import java.security.MessageDigest
  */
 object UpdateInstaller {
     private const val TAG = "LuciferUpdate"
+    private const val MIN_BYTES = 100_000L
+    private const val MAX_BYTES = 250L * 1024 * 1024
+
+    private fun hostAllowed(url: okhttp3.HttpUrl): Boolean {
+        val host = url.host.lowercase()
+        return url.scheme == "https" && (host == "github.com" || host.endsWith(".githubusercontent.com"))
+    }
 
     fun start(activity: Activity, rawUrl: String?, rawVersion: String?, rawSha: String?) {
         val urlStr = rawUrl?.trim().orEmpty()
@@ -29,11 +36,12 @@ object UpdateInstaller {
         val main = Handler(Looper.getMainLooper())
 
         Thread {
+            var partFile: File? = null
             try {
                 val url = urlStr.toHttpUrlOrNull() ?: throw IllegalArgumentException("Invalid update URL")
-                val host = url.host.lowercase()
-                if (url.scheme != "https" || (host != "github.com" && !host.endsWith(".githubusercontent.com"))) {
-                    throw IllegalArgumentException("Update host not allowed")
+                if (!hostAllowed(url)) throw IllegalArgumentException("Update host not allowed")
+                if (!expectedSha.matches(Regex("[0-9a-f]{64}"))) {
+                    throw IllegalArgumentException("Update manifest has no valid SHA-256")
                 }
                 main.post { toast(app, "Downloading Lucifer AstraX update\u2026") }
 
@@ -42,6 +50,7 @@ object UpdateInstaller {
                 val safeVersion = version.replace(Regex("[^0-9A-Za-z._-]"), "_").ifEmpty { "update" }
                 val out = File(dir, "Lucifer-AstraX-AndroidTV-$safeVersion.apk")
                 val part = File(dir, out.name + ".part")
+                partFile = part
                 val req = Request.Builder()
                     .url(url)
                     .header("User-Agent", "lucifer-tv-updater")
@@ -49,12 +58,29 @@ object UpdateInstaller {
                     .get().build()
                 LocalProxy.downloadClient(app).newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
+                    // OkHttp follows redirects; validate the final URL as well so a
+                    // redirect cannot bypass the GitHub host allowlist.
+                    if (!hostAllowed(resp.request.url)) throw RuntimeException("Update redirect host not allowed")
                     val body = resp.body ?: throw RuntimeException("Empty update response")
-                    part.outputStream().use { os -> body.byteStream().copyTo(os, 64 * 1024) }
+                    val declared = body.contentLength()
+                    if (declared > MAX_BYTES) throw RuntimeException("Update file is too large")
+                    var total = 0L
+                    part.outputStream().use { os ->
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                if (n == 0) continue
+                                total += n
+                                if (total > MAX_BYTES) throw RuntimeException("Update file is too large")
+                                os.write(buf, 0, n)
+                            }
+                        }
+                    }
                 }
-                if (part.length() < 100_000L) throw RuntimeException("Update file is too small")
-                if (expectedSha.isNotEmpty() && !sha256(part).equals(expectedSha, ignoreCase = true)) {
-                    part.delete()
+                if (part.length() < MIN_BYTES) throw RuntimeException("Update file is too small")
+                if (!sha256(part).equals(expectedSha, ignoreCase = true)) {
                     throw RuntimeException("Update checksum mismatch")
                 }
                 if (out.exists()) out.delete()
@@ -62,6 +88,7 @@ object UpdateInstaller {
                     part.copyTo(out, overwrite = true)
                     part.delete()
                 }
+                partFile = null
                 Log.i(TAG, "update downloaded: ${out.length()} bytes")
                 main.post {
                     if (activity.isFinishing || activity.isDestroyed) {
@@ -86,6 +113,7 @@ object UpdateInstaller {
                     }
                 }
             } catch (e: Exception) {
+                try { partFile?.delete() } catch (_: Exception) { }
                 Log.e(TAG, "update download failed", e)
                 main.post { toast(app, "Update download failed: ${e.message ?: "network error"}") }
             }

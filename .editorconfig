@@ -1,0 +1,30 @@
+# Lucifer AstraX — EditorConfig
+#
+# Basic cross-editor consistency contract only. The repository does not
+# configure Prettier, ESLint, ktlint, Checkstyle or a similar formatter, so
+# these settings must not be read as a substitute for any language formatter.
+#
+# Observed repository conventions:
+#   4 spaces : Java, Kotlin, Gradle Kotlin DSL, XML
+#   2 spaces : JavaScript/CommonJS, JSON, YAML, Markdown, CSS, HTML
+#   Endings  : LF for source files; CRLF for Windows .bat/.cmd wrappers
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.{java,kt,kts,gradle,xml}]
+indent_size = 4
+
+[*.md]
+# Two trailing spaces are meaningful in Markdown (hard line break).
+trim_trailing_whitespace = false
+
+[*.{bat,cmd}]
+# Matches the CRLF policy for Windows batch files in .gitattributes.
+end_of_line = crlf

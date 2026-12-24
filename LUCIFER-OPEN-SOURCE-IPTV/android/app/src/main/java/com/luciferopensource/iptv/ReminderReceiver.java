@@ -17,6 +17,13 @@ public class ReminderReceiver extends BroadcastReceiver {
         try {
             if (intent == null) return;
             String id = intent.getStringExtra("id");
+            if (id == null || id.isEmpty()) return;
+            // Do not consume the reminder when no notification can be delivered
+            // (permission denied, restricted channel or Wi-Fi-only block); it
+            // stays in the store so the in-app fallback can still surface it.
+            if (!ReminderNotifier.canNotify(context)) return;
+            RemindersStore.Reminder pending = RemindersStore.peek(context, id);
+            if (pending == null || !ReminderNotifier.allowedFor(context, pending)) return;
             RemindersStore.Reminder r = RemindersStore.consumeById(context, id);
             if (r == null) return;
             ReminderNotifier.notify(context, r);

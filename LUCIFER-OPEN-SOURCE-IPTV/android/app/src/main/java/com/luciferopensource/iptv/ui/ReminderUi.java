@@ -17,6 +17,8 @@ import com.luciferopensource.iptv.LuciferApp;
 import com.luciferopensource.iptv.PlayerActivity;
 import com.luciferopensource.iptv.data.Channel;
 import com.luciferopensource.iptv.data.EpgRepository;
+import com.luciferopensource.iptv.data.NetworkPolicy;
+import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.data.RemindersStore;
 
 import java.lang.ref.WeakReference;
@@ -142,11 +144,12 @@ public final class ReminderUi {
         activeTimer = null;
     }
 
-    /** Opens the reminder's channel in the native player. */
-    public static void openTarget(Activity a, RemindersStore.Reminder r) {
+    /** Opens the reminder's channel in the native player, enforcing parental and network policies. */
+    public static void openTarget(final Activity a, final RemindersStore.Reminder r) {
         if (a == null || r == null) return;
         try {
-            LuciferApp app = (LuciferApp) a.getApplication();
+            final LuciferApp app = (LuciferApp) a.getApplication();
+            final Prefs prefs = app.prefs();
             Channel target = app.repo().find(r.channelId);
             if (target == null && !r.channelTvgId.isEmpty()) {
                 for (Channel c : app.repo().channels()) {
@@ -162,17 +165,46 @@ public final class ReminderUi {
                 Ui.toast(a, "Reminder channel is no longer available");
                 return;
             }
+            final Channel chosen = target;
+            final Runnable proceed = () -> {
+                if (a.isFinishing() || a.isDestroyed()) return;
+                if (NetworkPolicy.blockedByWifiOnly(a, prefs)) {
+                    Dialogs.wifiOnlyDialog(a, prefs, () -> openNow(a, chosen));
+                } else {
+                    openNow(a, chosen);
+                }
+            };
+            if (prefs.isChannelBlocked(chosen)) {
+                Dialogs.requireParentPin(a, prefs, "Blocked by Parental Lock",
+                        "Enter parent PIN to watch this channel", proceed);
+            } else {
+                proceed.run();
+            }
+        } catch (Exception e) {
+            try { Ui.toast(a, "Could not open the reminder channel"); } catch (Exception ignored) { }
+        }
+    }
+
+    private static void openNow(final Activity a, final Channel target) {
+        if (a == null || target == null || a.isFinishing() || a.isDestroyed()) return;
+        try {
             Intent i = new Intent(a, PlayerActivity.class);
             i.putExtra(PlayerActivity.EXTRA_ID, target.id);
             ArrayList<String> ids = new ArrayList<>();
             ids.add(target.id);
             i.putStringArrayListExtra(PlayerActivity.EXTRA_IDS, ids);
             i.putExtra(PlayerActivity.EXTRA_INDEX, 0);
-            if (!(a instanceof PlayerActivity)) {
+            if (a instanceof PlayerActivity) {
+                // PlayerActivity is singleTop: start a fresh task root so the
+                // new channel loads instead of reusing the current player via
+                // onNewIntent (which would leave the old channel playing).
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                a.startActivity(i);
+                a.finish();
+            } else {
                 i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                a.startActivity(i);
             }
-            a.startActivity(i);
-            if (a instanceof PlayerActivity) a.finish();
         } catch (Exception e) {
             try { Ui.toast(a, "Could not open the reminder channel"); } catch (Exception ignored) { }
         }

@@ -1,0 +1,175 @@
+# Changelog
+
+All notable changes to **Lucifer AstraX** are recorded here. Entries are derived from repository evidence: the release reports in [`updates/`](updates/), package metadata, the manifest files and the published Git history.
+
+The suite uses a coordinated release number alongside per-platform versions:
+
+- **Lucifer AstraX release number** — desktop/overall release line (`1.x`, `2.x`).
+- **Android phone** — `com.luciferopensource.iptv`, versioned independently.
+- **Android TV, LG webOS and Samsung Tizen** — shared TV release line `0.x`.
+- **Windows desktop** — Electron application version.
+
+Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX Vistaar releases (`0.1`–`0.4`) are documented separately in [`vistaar-desktop/CHANGELOG.md`](vistaar-desktop/CHANGELOG.md).
+
+## [Unreleased]
+
+### Fixed
+
+- Reminders on Android now enforce Parental Lock and Wi-Fi-only policies before opening a channel.
+- Choosing a reminder while already watching a channel now loads the requested channel in a fresh player instance instead of closing the player through `singleTop` reuse.
+- Reminder notifications no longer get consumed silently when notification permission is unavailable, are skipped for restricted channels or blocked mobile-data playback, and use private lock-screen visibility.
+- Manual DVR stops and background VOD download completions now show the saved-file confirmation toast on the phone player.
+- The TV & Desktop Controls Diagnostics row opens the current or last-tuned channel rather than the channel captured when the row was first created.
+- Desktop update downloads remove partial temporary files on any download or verification failure.
+- Desktop VOD and HLS download cancellation now aborts the in-flight request immediately, including before response headers arrive, and HLS write errors are handled without an unhandled stream error.
+- Desktop feed, resolver and key fetches now read responses through a bounded stream reader instead of buffering unbounded bodies first.
+- The desktop playback proxy buffers JSON-like responses up to a fixed 32 MB limit (including chunked and compressed replies) and streams larger bodies instead of reading them without a limit.
+- Desktop source refresh failures are no longer cached as fresh for the full six-hour cache window when every source fails.
+- The Android TV updater validates the final URL after redirects, enforces a download size cap, requires a valid SHA-256 digest and removes partial files on failure.
+
+## [2.1.0] — 2026-12-24
+
+**Platform versions:** Android phone 2.1.0 (code 17) · Windows desktop 2.1.0 · Android TV 0.13.0 (code 14) · LG webOS 0.13.0 · Samsung Tizen 0.13.0.
+
+Release: `updates-20261224-091554` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-091554).
+
+### Added
+
+- **Playback diagnostics (“Channel kyu nahi chal raha?”):**
+  - Android phone: native diagnostics screen (`DiagnosticsActivity`) with network policy, HTTP status and hints, DNS lookup, TLS handshake and certificate details, HLS playlist summary, DRM/ClearKey detection and recent playback logs; copy the full report to the clipboard. Reachable from Settings → Diagnostics and the **Diagnose** button on the player error panel.
+  - Windows desktop: full Node.js checks through `vistaar:diagnose` (DNS, TLS, HTTP with redirects, HLS playlist analysis and DRM/ClearKey inspection) rendered in the shared diagnostics screen; **Copy logs** uses the new `vistaar:copy-text` clipboard bridge.
+  - Android TV, LG webOS and Samsung Tizen: shared WebView diagnostics screen with HTTP/HLS/DRM checks and copyable logs (Android TV uses the new `AndroidTV.copyToClipboard` bridge).
+- **DVR recording and VOD downloads for clear/free streams only:**
+  - Android phone: record clear live streams (direct or followed clear HLS; `.ts` or fMP4 → `.mp4`) and download VOD titles into `Movies/Lucifer AstraX/Recordings` and `Downloads`; new Recordings & Downloads manager with Play and Delete actions. ClearKey/DRM, licence-protected, DASH and encrypted HLS streams are refused with an explanation.
+  - Windows desktop: download clear VOD/HLS streams into `Downloads\Lucifer AstraX` with progress, cancellation and an **Open downloads folder** control; DVR recording timer (Off / 15 / 30 / 60 minutes) auto-stops tray recording.
+- **Update channel:** Stable/Beta selector on phone Settings, Windows/TV **TV & Desktop Controls** and the TV updater overlay; Beta reads the `updates/beta.json` mirror.
+- **Phone data and network controls:** Data saver (caps video to 480p on mobile data), Wi-Fi only guard with Wi-Fi settings / Turn off dialog, and Mobile data quality cap (Off / 480p / 720p / 1080p) applied through Media3 track selection parameters.
+- **Accessibility and captions:** Larger text (phone 125%; desktop/TV approximately 120%), High contrast palette and Captions on by default on phone, Windows and TV.
+- **Voice search:** microphone action in the phone Search screen using Android speech recognition, with a “Voice search is not available on this device” fallback.
+
+### Changed
+
+- Settings on the phone adds Recordings & Downloads, Diagnostics, Update channel, Data & network and Accessibility & captions rows; the value column is capped to keep row descriptions readable.
+- Desktop and TV Controls add Update channel, High contrast, Larger text, Captions on by default and Diagnostics rows (plus the desktop-only DVR recording timer and Open downloads folder actions).
+- Desktop HUD and error paths expose Diagnose and clear-stream Download actions; TV builds add the Diagnose HUD action.
+
+### Fixed
+
+- Phone diagnostics no longer opens scrolled past the first result cards.
+- The Diagnose action on the player error panel is visible in light and dark themes.
+- Separator glyphs in Settings labels, desktop diagnostics reports and download messages render as middle dots instead of placeholder question marks.
+- Desktop diagnostics log copying works in Electron through the main-process clipboard bridge.
+- Desktop VOD/HLS download filenames use a single timestamp separator; DVR list row actions are aligned.
+
+## [2.0.0] — 2026-12-24
+
+**Platform versions:** Android phone 2.0.0 (code 16) · Windows desktop 2.0.0 · Android TV 0.12.0 (code 13) · LG webOS 0.12.0 · Samsung Tizen 0.12.0.
+
+### Added
+
+- **Android TV:** Google Assistant / voice search, Watch Next cards on the Android TV home screen (Android 8.0+), Auto/Hardware/Software decoder mode, tunneled 4K playback toggle and native quick zapping (Ch+/Ch−, direct channel number, last-channel recall, on-screen OSD).
+- **LG webOS, Samsung Tizen and Android TV WebView overlay:** quick channel zapping with numeric OSD, last-channel recall, Recents strip on Home and a floating mini player for native HLS/MP4 streams.
+- **Windows desktop:** always-on-top mini player, Picture-in-Picture, multi-window (`Ctrl+Shift+N`), expanded keyboard shortcuts and system-tray WebM recording into `Videos\Lucifer AstraX`.
+- **Family and Personal/Kids profiles** with separate favourites, folders, language filters and recently watched history.
+- **Parental Lock and Kids Mode** with a 4-digit PIN, adult-content filtering and locked categories/sources.
+- **Six-language interface:** English, Hindi, Marathi, Tamil, Telugu and Bengali.
+- **TV & Desktop Controls** screen for per-platform feature settings.
+
+### Changed
+
+- Hidden and restricted channels are removed from Home, Browse, Search, Favourites, folders, groups and guide results.
+- Opening restricted channels or protected settings requests the parent PIN.
+
+## [1.3.0] — 2026-12-24
+
+**Platform versions:** Android phone 1.10.0 (code 15) · Windows desktop 1.3.0 · Android TV 0.11.0 (code 12) · LG webOS 0.11.0 · Samsung Tizen 0.11.0.
+
+### Added
+
+- **Unified Powerful Search** across live channels, EPG programmes and VOD titles on phone and the TV/desktop overlay.
+- **Search filters:** Favourites only, Language, Category, HD/4K/SD, Source and Country.
+- **Favourites folders and custom groups** with searchable add/remove pickers.
+- **Channel hide and reorder** controls affecting Home, Browse, Search, Favourites, folders, groups and guide results.
+- TV Guide programme results in search with Watch channel / Play catch-up actions where available.
+
+## [1.2.0] — 2026-12-24
+
+**Platform versions:** Android phone 1.9.0 (code 14) · Windows desktop 1.2.0 · Android TV 0.10.0 (code 11) · LG webOS 0.10.0 · Samsung Tizen 0.10.0.
+
+### Added
+
+- **Playback quality selector** (Auto / 1080p / 720p / 480p) with nearest-available fallback.
+- **Audio track and language selection** with per-channel memory.
+- **Subtitles** (Off / Auto / track list) across HLS, DASH and native text tracks.
+- **Aspect ratio modes:** Fit / Fill / Zoom / 16:9 / 4:3.
+- **Auto-reconnect** and configurable buffer size (15 / 30 / 45 / 60 seconds).
+- **Phone gestures:** Picture-in-Picture, double-tap seek, brightness and volume swipes.
+- **Sleep timer** with countdown and auto-pause.
+- **VOD resume and Continue watching** with resume / start-over prompt.
+- **Android TV native playback controls bar** with Quality, Audio, Subtitles, Aspect, Buffer, Sleep and Reconnect options.
+
+## [1.1.0] — 2026-12-24
+
+**Platform versions:** Android phone 1.8.0 (code 13) · Windows desktop 1.1.0 · Android TV 0.9.0 (code 10) · LG webOS 0.9.0 · Samsung Tizen 0.9.0.
+
+### Added
+
+- **Smart Source Failover:** every merged channel keeps all StreamBox sources that carry it; playback automatically switches to the next source or mirror on failure.
+- **Source Health dashboard:** latency, channel counts, last success, expired-ID detection and failure reports.
+- **Replace StreamBox ID** shortcut when a source expires.
+- **Backup file and QR export/import** for sources, favourites, settings and related state.
+
+## [1.0.0] — 2026-12-23
+
+**Platform versions:** Android phone 1.7.0 (code 12) · Windows desktop 1.0.0 · Android TV 0.8.0 (code 9) · LG webOS 0.8.0 · Samsung Tizen 0.8.0.
+
+### Added
+
+- **Lucifer AstraX rebrand:** new gold astral emblem, banner, splash and platform icons; tagline “Your Channels. Your Universe.”.
+- **New repositories and update feeds:** `luciferopensource/Lucifer-AstraX` on GitHub with a GitLab mirror; standardised artifact names (`Lucifer-AstraX-Phone.apk`, `Lucifer-AstraX-Desktop-x64.exe`, `Lucifer-AstraX-AndroidTV.apk`, versioned webOS/Tizen packages).
+- **User-data migration** for the Windows desktop user-data directory while preserving package IDs, signing keys and preference schemas.
+
+### Changed
+
+- Internal Gradle projects and npm package renamed to `LuciferAstraX`, `LuciferAstraXTV` and `lucifer-astrax-desktop`; all platform UI headers, dialogs and release strings now use the Lucifer AstraX identity.
+
+## [0.7.0] — 2026-12-23
+
+**Platform versions:** Android phone 1.6.0 (code 11) · Windows desktop 0.9.0 · Android TV 0.7.0 (code 8) · LG webOS 0.7.0 · Samsung Tizen 0.7.0.
+
+### Added
+
+- **EPG Mini Guide and Reminders** on TV/desktop and Android: timeline grid, day navigation, programme details, NOW/NEXT strip in the player and programme search.
+- **Reminders:** Remind me / Remove reminder, programme-start notification/popup and optional auto-switch; reminders are rescheduled after reboot or app update.
+- **Catch-up:** programme catch-up URLs and M3U `catchup` templates, with an explanatory note where Jio catch-up requires a Jio sign-in.
+
+## [0.6.0] — 2026-12-23
+
+**Platform versions:** Android phone 1.5.0 (code 10) · Windows desktop 0.8.9 · Android TV 0.6.0 (code 7) · LG webOS 0.6.0 · Samsung Tizen 0.6.0.
+
+### Added
+
+- **Phone Remote & Sync:** pairing QR and 6-digit code on Android TV, LG webOS and Windows; phone remote controls (D-pad, OK, Back, Home, Menu, volume, channel keys and search typing).
+- **StreamBox link/ID push** from phone to TV.
+- **Synchronisation and backup:** sources, favourites, appearance sync, JSON backup export/import and backup QR.
+- Security controls for the LAN remote: per-device tokens, pairing-code lockout and a private-network client restriction.
+
+## [0.5.0] — 2026-12-23
+
+**Platform versions:** Android phone 1.4.2 (code 9) · Android TV 0.5.0 (code 6) · LG webOS 0.5.0 · Samsung Tizen 0.5.0.
+
+### Added
+
+- **LUCIFER Open Source IPTV television redesign** with Home / Free TV / HD / Favourites / Settings / Appearance screens and a StreamBox source manager with on-screen keyboard, link validation and Later/Update popup.
+- **Native Media3 ExoPlayer** on Android TV for ClearKey DASH and HLS playback, with a Chrome 52-downlevelled WebView bundle for older Android TV devices.
+- **Phone playback fixes:** StreamBox/JioTv Plus playback through feed `#EXTHTTP` cookie headers and full ClearKey key pairs; the Free TV link dialog accepts a valid StreamBox token even if the resolver is temporarily unavailable.
+- **LG webOS and Samsung Tizen packages** rebuilt with updater fixes and the shared web frontend; LG TV installation verified on real hardware.
+
+### Notes
+
+- Samsung Tizen WGT packages remain unsigned and require signing with a Samsung/Tizen certificate profile before installation.
+- The TV 0.5.0 packages received a final rebuild on 2026-12-24 after the Android TV 0.5.0 work and updater fixes.
+
+## Pre-AstraX history
+
+Releases `0.1`–`0.4` of the underlying open-source Vistaar frontend (Android, LG webOS and experimental Samsung Tizen, including the original phone remote, guide grid, favourites and appearance controls) are documented in [`vistaar-desktop/CHANGELOG.md`](vistaar-desktop/CHANGELOG.md).

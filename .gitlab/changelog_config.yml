@@ -1,0 +1,13 @@
+# GitLab changelog configuration for the GitLab mirror of Lucifer AstraX.
+#
+# Repository evidence:
+#   - Lucifer AstraX is developed on GitHub; GitLab is a source mirror.
+#   - No GitLab CI pipeline, GitLab release or `Changelog:` commit trailer is
+#     used in this repository.
+#   - CHANGELOG.md is maintained manually and uses ISO 8601 dates (YYYY-MM-DD).
+#
+# GitLab's default categories and template are left untouched deliberately;
+# only the date format matches the project's changelog convention. No custom
+# tag_regex is configured because the mirror does not carry release tags and
+# generated GitHub releases use timestamp tags that do not follow SemVer.
+date_format: "%Y-%m-%d"

@@ -469,7 +469,7 @@ if (!gotLock) {
       const h = Object.assign({}, headers || {})
       if (!/^https?:\/\//i.test(String(headers && headers.__url || '')) && !Object.keys(h).some((k) => /^user-agent$/i.test(k))) h['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LuciferAstraX/2.0'
       const req = lib.get(u, { headers: h, timeout: 25000 }, (res) => {
-        job.req = req
+        if (job && job.cancelled) { res.resume(); fail(new Error('cancelled')); return }
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume()
           let next
@@ -487,6 +487,7 @@ if (!gotLock) {
         res.on('end', () => resolve(Buffer.concat(chunks)))
         res.on('error', (e) => fail(new Error(job && job.cancelled ? 'cancelled' : e.message)))
       })
+      if (job) job.req = req
       req.on('timeout', () => { try { req.destroy(new Error('timeout')) } catch { /* ignore */ } })
       req.on('error', (e) => fail(new Error(job && job.cancelled ? 'cancelled' : (e.code || e.message))))
     })
@@ -500,7 +501,7 @@ if (!gotLock) {
       if (!lib) { reject(new Error('Unsupported URL')); return }
       const h = Object.assign({}, headers || {})
       const req = lib.get(u, { headers: h, timeout: 30000 }, (res) => {
-        job.req = req
+        if (job.cancelled) { res.resume(); reject(new Error('cancelled')); return }
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume()
           let next
@@ -519,6 +520,7 @@ if (!gotLock) {
         ws.on('finish', () => resolve({ bytes: received, total }))
         res.pipe(ws)
       })
+      job.req = req
       req.on('timeout', () => { try { req.destroy(new Error('timeout')) } catch { /* ignore */ } })
       req.on('error', (e) => reject(new Error(job.cancelled ? 'cancelled' : (e.code || e.message))))
     })
@@ -563,7 +565,6 @@ if (!gotLock) {
     const name = safeFileName(payload.name || 'video')
     const stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)
     const cleanPath = url.split('?')[0].toLowerCase()
-    const lib = https
     const job = { id, owner, payload, headers: requestHeadersFor(payload), cancelled: false, req: null, ws: null, baseName: name + '_' + stamp, isHls: cleanPath.endsWith('.m3u8'), dir: downloadDirectory(), lastEvent: 0, path: '' }
     activeDownloads.set(id, job)
     runDownloadJob(job).catch((e) => {
@@ -607,7 +608,12 @@ if (!gotLock) {
       job.partPath = job.path + '.part'
       const ws = fs.createWriteStream(job.partPath)
       job.ws = ws
-      const write = (buf) => new Promise((resolve, reject) => { ws.write(buf, (err) => err ? reject(err) : resolve()) })
+      let wsErr = null
+      ws.on('error', (e) => { wsErr = e })
+      const write = (buf) => new Promise((resolve, reject) => {
+        if (wsErr) { reject(wsErr); return }
+        ws.write(buf, (err) => { if (err) reject(err); else if (wsErr) reject(wsErr); else resolve() })
+      })
       if (fmp4 && pl.maps.length) { const init = await fetchDownloadBuffer(pl.maps[0], job.headers, job, 64 * 1024 * 1024); await write(init) }
       for (let i = 0; i < pl.segments.length; i++) {
         if (job.cancelled) throw new Error('cancelled')
@@ -615,7 +621,11 @@ if (!gotLock) {
         await write(seg)
         progress(i + 1, pl.segments.length)
       }
-      await new Promise((resolve, reject) => { ws.end(() => resolve()); ws.on('error', reject) })
+      await new Promise((resolve, reject) => {
+        if (wsErr) { reject(wsErr); return }
+        ws.once('error', reject)
+        ws.end(() => { if (wsErr) reject(wsErr); else resolve() })
+      })
     }
     if (job.cancelled) throw new Error('cancelled')
     if (!fs.existsSync(job.partPath) || fs.statSync(job.partPath).size <= 0) throw new Error('No data was downloaded')

@@ -1,15 +1,89 @@
-node_modules/
-dist/
-build/
-.gradle/
+# Lucifer AstraX — repository ignore policy
+#
+# Ignore only generated, local, secret or machine-specific files. The source
+# trees, lockfiles, manifests, release reports and selected generated assets
+# remain version-controlled; see the "Intentionally tracked" note at the end.
+
+# ---------------------------------------------------------------------------
+# Secrets and local signing configuration — never commit
+# ---------------------------------------------------------------------------
+keystore.properties
+*.keystore.properties
+*.jks
+*.keystore
 local.properties
-*.log
+.env
+.env.*
+!.env.example
+
+# ---------------------------------------------------------------------------
+# Dependencies and package-manager caches
+# ---------------------------------------------------------------------------
+node_modules/
+.npm/
+
+# ---------------------------------------------------------------------------
+# Gradle / Android / Kotlin build output and IDE artefacts
+# (build/ and dist/ also cover updates/build/, updates/dist/ and
+# vistaar-desktop/desktop/dist/.)
+# ---------------------------------------------------------------------------
+.gradle/
+.kotlin/
+build/
+dist/
+out/
+captures/
+.externalNativeBuild/
+.cxx/
+.idea/
+*.iml
+
+# ---------------------------------------------------------------------------
+# Electron / shared web staging output (recreated by npm run stage and
+# updates/remote/inject-overlay.cjs)
+# ---------------------------------------------------------------------------
 vistaar-desktop/desktop/web/
 vistaar-desktop/desktop/web-official/
-updates/build/
-updates/dist/
 updates/webos-stage/
-vistaar-desktop/app/build/
-LUCIFER-OPEN-SOURCE-IPTV/android/app/build/
+
+# ---------------------------------------------------------------------------
+# Packaged release assets and local binary archives
+# (published through GitHub releases, not committed to source control)
+# ---------------------------------------------------------------------------
+vistaar-desktop/releases/
+*.apk
+*.aab
+*.ipk
+*.wgt
+*.exe
+*.msi
+*.sha256
+*.blockmap
+
+# ---------------------------------------------------------------------------
+# Local backups and recovery snapshots (may contain user data and old builds)
+# ---------------------------------------------------------------------------
+checkpoints/
+recovery/
+
+# ---------------------------------------------------------------------------
+# Logs, temporary files and OS metadata
+# ---------------------------------------------------------------------------
+*.log
+npm-debug.log*
+*.tmp
+*.bak
 .DS_Store
 Thumbs.db
+Desktop.ini
+
+# ---------------------------------------------------------------------------
+# Intentionally tracked — do NOT add ignore rules for these paths:
+#   updates/latest.json, updates/beta.json, updates/SHA256SUMS.txt
+#   updates/screenshots/, updates/branding/
+#   updates/family/i18n-table.js, updates/i18n/strings.json
+#   updates/i18n/strings.data.js, updates/i18n/build-i18n.cjs
+#   vistaar-desktop/desktop/overlay/desktop-overlay.js
+#   vistaar-desktop/app/src/main/assets/web/
+#   LUCIFER-OPEN-SOURCE-IPTV/android/app/src/main/res/raw/*.pem
+# ---------------------------------------------------------------------------

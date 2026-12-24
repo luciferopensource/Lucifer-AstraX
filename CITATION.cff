@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use Lucifer AstraX in research, teaching or derivative projects, please cite this software using the metadata below."
+title: "Lucifer AstraX"
+abstract: >-
+  Lucifer AstraX is an open-source, multi-platform IPTV client for Windows
+  desktop, Android phones, Android TV, LG webOS and Samsung Tizen TVs. It
+  combines multi-source StreamBox catalogues, free TV playlists, phone remote
+  and sync, an EPG mini guide with reminders, playback quality, audio,
+  subtitle, aspect-ratio and reconnect controls, smart source failover,
+  ClearKey-protected playback support, profiles with parental controls, a
+  six-language interface, playback diagnostics, and DVR/VOD downloads for
+  clear streams.
+type: software
+authors:
+  - name: "Lucifer AstraX contributors"
+version: "2.1.0"
+date-released: "2026-12-24"
+license: MIT
+repository-code: "https://github.com/luciferopensource/Lucifer-AstraX"
+url: "https://github.com/luciferopensource/Lucifer-AstraX"
+keywords:
+  - IPTV
+  - media player
+  - Android
+  - Android TV
+  - LG webOS
+  - Samsung Tizen
+  - Windows desktop
+  - electronic programme guide
+  - DVR
+  - diagnostics

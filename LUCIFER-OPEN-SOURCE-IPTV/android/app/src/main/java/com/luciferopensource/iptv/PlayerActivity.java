@@ -985,9 +985,14 @@ public class PlayerActivity extends BaseActivity {
         dvrRecorder = new DvrRecorder(getApplicationContext(), ref, channel == null ? "channel" : channel.name, false, new DvrRecorder.Listener() {
             @Override public void onUpdate(String message) { if (seq == transferSeq && !isFinishing()) { /* progress in logs */ } }
             @Override public void onDone(boolean ok, String path, String message) {
-                if (seq != transferSeq) return;
-                dvrRecording = false; dvrRecorder = null; tintTransferIcons(); updateTransferControls();
-                Ui.toast(PlayerActivity.this, message);
+                if (seq == transferSeq) {
+                    dvrRecording = false; dvrRecorder = null; tintTransferIcons(); updateTransferControls();
+                    Ui.toast(PlayerActivity.this, message);
+                } else if (ok && !isFinishing() && !isDestroyed()) {
+                    // A manual stop advances transferSeq before the recorder finishes;
+                    // still confirm where the saved recording went.
+                    Ui.toast(PlayerActivity.this, message);
+                }
             }
         });
         dvrRecorder.start();
@@ -1015,10 +1020,13 @@ public class PlayerActivity extends BaseActivity {
         dvrRecorder = new DvrRecorder(getApplicationContext(), ref, channel.name, true, new DvrRecorder.Listener() {
             @Override public void onUpdate(String message) { if (seq == transferSeq && !isFinishing()) { try { meta.setText(message); } catch (Exception ignored) { } } }
             @Override public void onDone(boolean ok, String path, String message) {
-                if (seq != transferSeq) return;
-                vodDownloading = false; dvrRecorder = null; tintTransferIcons(); updateTransferControls();
-                if (channel != null) { try { meta.setText(channel.meta()); } catch (Exception ignored) { } }
-                Ui.toast(PlayerActivity.this, message);
+                if (seq == transferSeq) {
+                    vodDownloading = false; dvrRecorder = null; tintTransferIcons(); updateTransferControls();
+                    if (channel != null) { try { meta.setText(channel.meta()); } catch (Exception ignored) { } }
+                    Ui.toast(PlayerActivity.this, message);
+                } else if (ok && !isFinishing() && !isDestroyed()) {
+                    Ui.toast(PlayerActivity.this, message);
+                }
             }
         });
         dvrRecorder.start();
@@ -2477,6 +2485,19 @@ public class PlayerActivity extends BaseActivity {
             updatePipParams();
         } else if (ACTION_PIP_CLOSE.equals(action)) {
             finish();
+        } else if (intent.hasExtra(EXTRA_ID)) {
+            // singleTop reuse with a different channel (for example a reminder or
+            // notification intent) must load the requested channel in a fresh
+            // instance instead of silently keeping the previous stream.
+            String requested = intent.getStringExtra(EXTRA_ID);
+            if (requested != null && !requested.isEmpty() && (channel == null || !requested.equals(channel.id))) {
+                try {
+                    Intent relaunch = new Intent(intent);
+                    relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(relaunch);
+                } catch (Exception ignored) { }
+                finish();
+            }
         }
     }
 

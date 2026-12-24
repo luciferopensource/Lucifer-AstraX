@@ -88,28 +88,6 @@ function collectLanAddresses() {
   return out
 }
 
-/** Best guess for the LAN IPv4 the phone can reach. */
-function chooseLanAddress() {
-  const list = collectLanAddresses()
-  if (!list.length) return ''
-  // Prefer the interface the OS would use to reach the internet (without
-  // sending a packet: UDP connect only selects a route).
-  try {
-    const sock = dgram.createSocket('udp4')
-    let picked = ''
-    try {
-      sock.connect(53, '8.8.8.8', () => {
-        try { picked = sock.address().address || '' } catch (e) { picked = '' }
-      })
-      // dgram connect callback is async; wait briefly with a sync-ish busy check
-      // is not possible cleanly, so use a cached helper below instead.
-    } finally {
-      setTimeout(() => { try { sock.close() } catch (e) {} }, 1500).unref?.()
-    }
-  } catch (e) { /* ignore */ }
-  return list[0].addr
-}
-
 function chooseLanAddressAsync(callback) {
   const list = collectLanAddresses()
   const fallback = list.length ? list[0].addr : ''

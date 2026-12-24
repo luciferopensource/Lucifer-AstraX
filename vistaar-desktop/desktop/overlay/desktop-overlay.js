@@ -11027,7 +11027,7 @@ function tp2EnsureDiagSettingsRow() {
     var m = tpCurrentMeta() || tpLastDiagId ? tpFindMeta(tpCurrentMeta() && tpCurrentMeta().id || tpLastDiagId) : null
     if (!m) m = tpLiveMetas()[0] || null
     val.textContent = m ? m.name : 'Run'
-    row.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); tp2OpenDiagnostics(m ? m.id : null) })
+    row.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); tp2OpenDiagnostics(null) })
     tpRow.parentNode.insertBefore(row, tpRow.nextSibling)
   }
   try { famI18nApply(row) } catch (e) { /* ignore */ }

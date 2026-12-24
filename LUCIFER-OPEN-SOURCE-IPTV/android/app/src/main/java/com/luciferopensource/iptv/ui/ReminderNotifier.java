@@ -12,9 +12,12 @@ import android.os.Build;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
+import com.luciferopensource.iptv.LuciferApp;
 import com.luciferopensource.iptv.PlayerActivity;
 import com.luciferopensource.iptv.R;
+import com.luciferopensource.iptv.data.Channel;
 import com.luciferopensource.iptv.data.EpgRepository;
+import com.luciferopensource.iptv.data.NetworkPolicy;
 import com.luciferopensource.iptv.data.RemindersStore;
 
 import java.util.ArrayList;
@@ -45,8 +48,22 @@ public final class ReminderNotifier {
         return true;
     }
 
+    /** True when the reminder may be delivered now without bypassing app policies. */
+    public static boolean allowedFor(Context c, RemindersStore.Reminder r) {
+        if (c == null || r == null) return false;
+        try {
+            Context appCtx = c.getApplicationContext();
+            if (!(appCtx instanceof LuciferApp)) return true;
+            LuciferApp app = (LuciferApp) appCtx;
+            if (NetworkPolicy.blockedByWifiOnly(appCtx, app.prefs())) return false;
+            Channel ch = app.repo().find(r.channelId);
+            if (ch != null && app.prefs().isChannelBlocked(ch)) return false;
+        } catch (Exception ignored) { }
+        return true;
+    }
+
     public static void notify(Context c, RemindersStore.Reminder r) {
-        if (r == null || !canNotify(c)) return;
+        if (r == null || !canNotify(c) || !allowedFor(c, r)) return;
         try {
             ensureChannel(c);
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -73,6 +90,7 @@ public final class ReminderNotifier {
                             body + (r.desc.isEmpty() ? "" : "\n" + r.desc)))
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setAutoCancel(true)
                     .setContentIntent(pi)
                     .addAction(R.drawable.ic_play, "Watch now", pi);

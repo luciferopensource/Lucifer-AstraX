@@ -225,6 +225,13 @@ public final class RemindersStore {
         sp(c).edit().putString(KEY_FIRED, arr.toString()).apply();
     }
 
+    /** Returns the stored reminder without consuming it (alarm pre-checks). */
+    public static synchronized Reminder peek(Context c, String id) {
+        if (id == null || id.isEmpty()) return null;
+        for (Reminder r : load(c)) if (r.id.equals(id)) return r;
+        return null;
+    }
+
     /** Used by the alarm receiver: take the reminder only if still scheduled and not yet fired. */
     public static synchronized Reminder consumeById(Context c, String id) {
         if (id == null || id.isEmpty()) return null;

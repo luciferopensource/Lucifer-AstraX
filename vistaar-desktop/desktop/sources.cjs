@@ -178,6 +178,29 @@ function parseFeed(text, source) {
   return []
 }
 
+async function readResponseLimited(r, max, tooLargeMessage) {
+  if (!r.body) return Buffer.alloc(0)
+  const reader = r.body.getReader()
+  const chunks = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || !value.byteLength) continue
+      total += value.byteLength
+      if (total > max) {
+        try { await reader.cancel() } catch { /* ignore */ }
+        throw new Error(tooLargeMessage || 'response too large')
+      }
+      chunks.push(Buffer.from(value))
+    }
+  } finally {
+    try { reader.releaseLock() } catch { /* ignore */ }
+  }
+  return Buffer.concat(chunks, total)
+}
+
 async function fetchText(url, max = MAX_FEED) {
   const u = new URL(String(url))
   if (u.protocol !== 'https:') throw new Error('not https')
@@ -192,8 +215,7 @@ async function fetchText(url, max = MAX_FEED) {
     if (!r.ok) throw new Error('HTTP ' + r.status)
     const n = Number(r.headers.get('content-length') || 0)
     if (n > max) throw new Error('feed too large')
-    const buf = Buffer.from(await r.arrayBuffer())
-    if (buf.length > max) throw new Error('feed too large')
+    const buf = await readResponseLimited(r, max, 'feed too large')
     return buf.toString('utf8')
   } finally { clearTimeout(timer) }
 }
@@ -267,7 +289,10 @@ async function getSources(force) {
       }
     }))
     rememberCookies(feeds)
-    writeCache(feeds)
+    // Cache only when at least one source refreshed successfully. If every
+    // source failed, keep any older cache untouched so the next launch retries
+    // instead of serving a failed/empty result for the full cache TTL.
+    if (feeds.some((f) => f && !f.error)) writeCache(feeds)
     return feeds
   })().finally(() => { pending = null })
   return pending
@@ -298,8 +323,7 @@ async function fetchBytes(payload) {
       const final = new URL(r.url)
       if (final.protocol !== 'https:' || !allowedHost(final.hostname)) return { returnValue: false, errorText: 'redirect host not allowed' }
     } catch { return { returnValue: false, errorText: 'bad redirect' } }
-    const buf = Buffer.from(await r.arrayBuffer())
-    if (buf.length > 65536) return { returnValue: false, errorText: 'response too large' }
+    const buf = await readResponseLimited(r, 65536, 'response too large')
     return { returnValue: true, status: r.status, length: buf.length, base64: buf.toString('base64') }
   } catch (e) {
     return { returnValue: false, errorText: String((e && e.message) || 'fetch failed') }
@@ -352,8 +376,8 @@ async function proxyFetch(payload) {
       if (!isResolver && !feedHosts.has(finalHost)) return { ok: false, error: 'redirect host not allowed' }
       if (!isResolver) feedHosts.add(finalHost)
     }
-    let text = await r.text()
-    if (text.length > MAX_FEED) return { ok: false, error: 'response too large' }
+    const buf = await readResponseLimited(r, MAX_FEED, 'response too large')
+    let text = buf.toString('utf8')
     if (!isResolver) text = normalizeFeed(text)
     if (isResolver) {
       try { const j = JSON.parse(text); if (j && j.url) feedHosts.add(new URL(String(j.url)).hostname) } catch { /* not a resolver reply */ }
@@ -572,26 +596,62 @@ async function handlePlaybackRequest (req, res) {
     const mediaExt = /\.(mp4|m4s|m4a|m4v|webm|ts|aac|mp3|ogg|wav|vtt|srt|mpd|m3u8|m3u|key|pkey|jpg|jpeg|png|gif|webp|svg)$/.test(targetPath)
     const binaryCt = /^(video|audio|image)\//.test(ct) || /dash\+xml|mpegurl|x-mpegurl/.test(ct)
     const maybeJson = noRange && !mediaExt && !binaryCt
-    const clNum = Number(upstream.headers.get('content-length') || 0)
     if (req.method === 'HEAD') {
       res.writeHead(upstream.status, outHeaders)
       res.end()
       try { if (upstream.body) upstream.body.cancel() } catch {}
       return
     }
-    if (maybeJson && (clNum === 0 || clNum <= PLAYBACK_JSON_LIMIT)) {
-      const buf = Buffer.from(await upstream.arrayBuffer())
-      if (buf.length > PLAYBACK_JSON_LIMIT) {
-        outHeaders['content-length'] = buf.length
-        res.writeHead(upstream.status, outHeaders)
-        res.end(buf)
+    // JSON-like responses may need feed normalisation. Buffer at most
+    // PLAYBACK_JSON_LIMIT bytes (regardless of declared Content-Length, so
+    // chunked or compressed replies cannot grow memory without bound); larger
+    // bodies stream whatever was buffered plus the remainder.
+    if (maybeJson && upstream.body) {
+      const reader = upstream.body.getReader()
+      const chunks = []
+      let total = 0
+      let done = false
+      let overflow = null
+      try {
+        for (;;) {
+          const r = await reader.read()
+          if (r.done) { done = true; break }
+          if (res.destroyed) { try { reader.cancel() } catch {} ; return }
+          if (!r.value || !r.value.byteLength) continue
+          if (total + r.value.byteLength > PLAYBACK_JSON_LIMIT) {
+            overflow = Buffer.from(r.value)
+            break
+          }
+          const b = Buffer.from(r.value)
+          chunks.push(b)
+          total += b.length
+        }
+      } catch {
+        fail(500, 'Proxy error')
         return
       }
-      let text = buf.toString('utf8')
-      if (buf.length <= MAX_FEED) text = normalizeFeed(text)
-      outHeaders['content-length'] = Buffer.byteLength(text)
+      if (done) {
+        const buf = Buffer.concat(chunks, total)
+        let text = buf.toString('utf8')
+        if (buf.length <= MAX_FEED) text = normalizeFeed(text)
+        outHeaders['content-length'] = Buffer.byteLength(text)
+        res.writeHead(upstream.status, outHeaders)
+        res.end(text)
+        return
+      }
+      delete outHeaders['content-length']
       res.writeHead(upstream.status, outHeaders)
-      res.end(text)
+      for (const b of chunks) res.write(b)
+      if (overflow) res.write(overflow)
+      try {
+        for (;;) {
+          const r = await reader.read()
+          if (r.done) break
+          if (res.destroyed) { try { reader.cancel() } catch {} ; break }
+          res.write(Buffer.from(r.value))
+        }
+      } catch { /* aborted or upstream error */ }
+      try { res.end() } catch {}
       return
     }
     // Streaming media / manifests. Drop Content-Length when fetch may have
