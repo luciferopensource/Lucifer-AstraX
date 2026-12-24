@@ -11,6 +11,24 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.2] — 2026-12-24
+
+**Platform versions:** Android phone 2.1.2 (code 19) · Windows desktop 2.1.2 · Android TV 0.13.2 (code 16) · LG webOS 0.13.2 · Samsung Tizen 0.13.2.
+
+Release: `updates-20261224-115155` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-115155).
+
+### Added
+
+- **Automatic live TV guide on every channel:** current programme titles now appear under Home channel cards and in Browse channel rows, and the guide screen and player NOW/NEXT work for Free TV and StreamBox/JioTV channels. A compact EPG index built from Open-EPG, OTT EPG/JioTV, BDIX and IPTV-EPG India sources (`updates/epg/epg-india.json`) is refreshed daily by the **Refresh EPG index** GitHub Actions workflow; the apps fetch it in the background and cache it for six hours.
+- **Android phone:** channel cards (Home, Browse, Search, Favourites, View All), the EPG guide and player NOW/NEXT now include Free TV schedule data; the index is cached in the app's files directory.
+- **Windows / Android TV / LG webOS / Samsung Tizen:** the shared overlay loads the compact index, decorates channel cards/rows, and extends the guide, reminders and player EPG engine to free-channel keys.
+- **EPG tooling:** `updates/epg/build-epg.cjs` and `.github/workflows/epg-refresh.yml`.
+
+### Changed
+
+- Package versions bumped to phone **2.1.2 (code 19)**, desktop **2.1.2** and TV **0.13.2 (code 16)**; package IDs and signing keys unchanged (in-place updates, data kept).
+- Includes all 2.1.1 fixes (Recent channels bar close/Back, See all focus restore, branding and audit hardening).
+
 ## [2.1.1] — 2026-12-24
 
 **Platform versions:** Android phone 2.1.1 (code 18) · Windows desktop 2.1.1 · Android TV 0.13.1 (code 15) · LG webOS 0.13.1 · Samsung Tizen 0.13.1.
