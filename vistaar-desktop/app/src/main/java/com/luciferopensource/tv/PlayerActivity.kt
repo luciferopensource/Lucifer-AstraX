@@ -99,6 +99,11 @@ class PlayerActivity : Activity() {
     private var tvgId = ""
     private var epgText = ""
     private var lastEpgFetch = 0L
+    private data class Mirror(val sourceId: String, val sourceName: String, val url: String, val dash: Boolean,
+                              val licenseUrl: String, val headers: Map<String, String>, val clearKeys: Map<String, String>)
+    private var mirrors: List<Mirror> = emptyList()
+    private var mirrorIndex = 0
+    private var readyReported = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -249,6 +254,86 @@ class PlayerActivity : Activity() {
             }
         }
         clearKeys = keys
+        val list = ArrayList<Mirror>()
+        val primary = Mirror(o.optString("sourceId", ""), o.optString("sourceName", ""), streamUrl,
+                isDash, licenseUrl, requestHeaders, clearKeys)
+        val arr = o.optJSONArray("mirrors")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val parsed = parseMirror(m)
+                if (parsed.url.isEmpty()) continue
+                var dup = false
+                for (x in list) if (x.url == parsed.url && x.sourceId == parsed.sourceId) { dup = true; break }
+                if (!dup) list.add(parsed)
+            }
+        }
+        if (list.isEmpty()) list.add(primary)
+        else if (list[0].url != primary.url) list.add(0, primary)
+        mirrors = list
+        mirrorIndex = 0
+        applyMirror(mirrors[0])
+    }
+
+    private fun parseMirror(o: JSONObject): Mirror {
+        val url = o.optString("url", "").trim()
+        val headersIn = o.optJSONObject("headers")
+        val hdr = LinkedHashMap<String, String>()
+        if (headersIn != null) {
+            val it = headersIn.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                putHeader(hdr, k, headersIn.optString(k, ""))
+            }
+        }
+        putHeader(hdr, "User-Agent", o.optString("ua", ""))
+        putHeader(hdr, "Referer", o.optString("ref", ""))
+        if (hdr.keys.none { it.equals("User-Agent", true) }) hdr["User-Agent"] = DEFAULT_UA
+        val keys = LinkedHashMap<String, String>()
+        val srcKeys = o.optJSONObject("clearKeys")
+        if (srcKeys != null) {
+            val it = srcKeys.keys()
+            while (it.hasNext()) {
+                val rawKey = it.next()
+                val kid = rawKey.replace("-", "").lowercase()
+                val key = srcKeys.optString(rawKey, "").lowercase()
+                if (Regex("^[0-9a-f]{32}$").matches(kid) && Regex("^[0-9a-f]{32}$").matches(key)) keys[kid] = key
+            }
+        }
+        return Mirror(o.optString("sourceId", ""), o.optString("sourceName", ""), url,
+                o.optBoolean("dash", false) || url.lowercase().contains(".mpd"),
+                o.optString("licenseUrl", "").trim(), hdr, keys)
+    }
+
+    private fun applyMirror(m: Mirror) {
+        streamUrl = m.url
+        isDash = m.dash || m.url.lowercase().contains(".mpd")
+        licenseUrl = m.licenseUrl
+        requestHeaders = m.headers
+        clearKeys = m.clearKeys
+        readyReported = false
+    }
+
+    private fun reportHealth(ok: Boolean, reason: String) {
+        try {
+            val m = mirrors.getOrNull(mirrorIndex)
+            RemoteServer.reportSourceHealth(m?.sourceId ?: "", ok, reason)
+        } catch (e: Exception) { }
+    }
+
+    private fun tryFailover(reason: String): Boolean {
+        reportHealth(false, reason)
+        if (mirrorIndex + 1 >= mirrors.size) return false
+        val old = mirrors[mirrorIndex]
+        mirrorIndex++
+        val next = mirrors[mirrorIndex]
+        applyMirror(next)
+        val oldName = old.sourceName.ifEmpty { "Source" }
+        val nextName = next.sourceName.ifEmpty { "next source" }
+        Log.i(TAG, "failover: $oldName -> $nextName ($reason)")
+        try { Toast.makeText(this, "$oldName failed - trying $nextName", Toast.LENGTH_SHORT).show() } catch (e: Exception) { }
+        handler.post { if (!isFinishing && !isDestroyed) buildPlayer() }
+        return true
     }
 
     private fun putHeader(out: MutableMap<String, String>, rawKey: String, rawValue: String) {
@@ -278,10 +363,17 @@ class PlayerActivity : Activity() {
 
     private fun buildPlayer() {
         val gen = generation.incrementAndGet()
+        try { player?.release() } catch (e: Exception) { }
+        player = null
+        try { playerView.player = null } catch (e: Exception) { }
         lastError = null
         errorView.visibility = View.GONE
         spinner.visibility = View.VISIBLE
-        if (streamUrl.isEmpty()) { showError("No stream is available for this channel."); return }
+        if (streamUrl.isEmpty()) {
+            if (tryFailover("No stream URL")) return
+            showError("No stream is available for this channel.")
+            return
+        }
         val localKeys = LinkedHashMap(clearKeys)
         val needLicense = isDash && localKeys.isEmpty() && licenseUrl.isNotEmpty()
         Thread {
@@ -299,7 +391,7 @@ class PlayerActivity : Activity() {
             val ffail = failure
             handler.post {
                 if (gen != generation.get() || isFinishing || isDestroyed) return@post
-                if (ffail != null) { showError(ffail); return@post }
+                if (ffail != null) { if (tryFailover(ffail)) return@post; showError(ffail); return@post }
                 startExo(gen, fk)
             }
         }.start()
@@ -357,6 +449,7 @@ class PlayerActivity : Activity() {
                         lastError = null
                         errorView.visibility = View.GONE
                         showHudTemporarily()
+                        if (!readyReported) { readyReported = true; reportHealth(true, "") }
                     }
                     if (state == Player.STATE_ENDED) showHudTemporarily()
                 }
@@ -373,6 +466,7 @@ class PlayerActivity : Activity() {
                         lower.contains("network") || lower.contains("timeout") -> friendly = "Network unavailable or the stream timed out."
                         lower.contains("decod") -> friendly = "This TV cannot decode this stream."
                     }
+                    if (tryFailover("$code $msg")) return
                     showError("$friendly\n$code")
                 }
             })
@@ -386,6 +480,7 @@ class PlayerActivity : Activity() {
             showHudTemporarily()
         } catch (e: Exception) {
             Log.e(TAG, "player setup failed", e)
+            if (tryFailover(e.message ?: "player setup failed")) return
             showError(e.message ?: "This stream cannot be played on this device.")
         }
     }
@@ -420,7 +515,14 @@ class PlayerActivity : Activity() {
     /** Phone remote OK / arrows / Back while this native player is in front. */
     fun remoteKey(key: String): Boolean {
         when (key) {
-            "ok", "play", "pause" -> { if (lastError != null) buildPlayer() else togglePlayPause(); return true }
+            "ok", "play", "pause" -> {
+                if (lastError != null) {
+                    mirrorIndex = 0
+                    if (mirrors.isNotEmpty()) applyMirror(mirrors[0])
+                    buildPlayer()
+                } else togglePlayPause()
+                return true
+            }
             "left" -> { seekBy(-10000L); return true }
             "right" -> { seekBy(10000L); return true }
             "back", "home" -> { finish(); return true }

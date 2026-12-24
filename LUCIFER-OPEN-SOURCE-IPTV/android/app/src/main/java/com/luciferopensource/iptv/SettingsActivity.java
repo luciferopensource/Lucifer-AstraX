@@ -58,8 +58,15 @@ public class SettingsActivity extends BaseActivity {
     private void rebuild() {
         if (content == null) return;
         content.removeAllViews();
-        int ok = 0;
-        for (CatalogRepository.SourceState s : repo().sources()) if (s.ok()) ok++;
+        int ok = 0, expired = 0, slow = 0;
+        for (CatalogRepository.SourceState s : repo().sources()) {
+            if (s.expired) expired++;
+            else if (s.ok()) ok++;
+            if (s.latencyMs > 1500) slow++;
+        }
+        String healthValue = expired > 0
+                ? expired + " expired · " + ok + "/" + Sources.ALL.size() + " healthy"
+                : ok + "/" + Sources.ALL.size() + " healthy" + (slow > 0 ? " · " + slow + " slow" : "");
         addSection("Library");
         addRow(R.drawable.ic_source, "StreamBox sources",
                 "Choose active sources · add, edit links or remove",
@@ -68,13 +75,13 @@ public class SettingsActivity extends BaseActivity {
                 "Paste a StreamBox link and save it as the Main source",
                 mainSourceLabel(), v -> Dialogs.freeTvLinkDialog(this, prefs, repo(), this::rebuild));
         addRow(R.drawable.ic_source, "Phone remote & sync",
-                "Scan TV QR, control TV, send StreamBox links and sync data",
+                "Scan TV QR, control TV, send StreamBox links, sync and backup file/QR",
                 remoteLabel(), v -> Ui.start(this, RemoteActivity.class));
         addRow(R.drawable.ic_search, "TV Guide & Reminders",
                 "EPG timeline grid, programme search, reminders and catch-up",
                 guideLabel(), v -> Ui.start(this, EpgActivity.class));
-        addRow(R.drawable.ic_refresh, "Source status", "See per-source counts and failures",
-                ok + " / " + Sources.ALL.size() + " available", v -> Dialogs.status(this, repo()));
+        addRow(R.drawable.ic_refresh, "Source health", "Latency, channel counts, last success and expired ID detection",
+                healthValue, v -> Dialogs.sourceHealth(this, prefs, repo(), this::rebuild));
         addRow(R.drawable.ic_language, "Languages", "Multi-select channel languages",
                 Ui.languageLabel(this), v -> Dialogs.languagePicker(this, prefs, repo(), this::rebuild));
         addRow(R.drawable.ic_appearance, "Appearance", "Fonts, theme and liquid glass",

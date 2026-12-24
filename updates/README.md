@@ -40,6 +40,28 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
+## Smart Source Failover, Source Health & Backup QR (1.1.0 / TV 0.9.0 / phone 1.8.0)
+
+- **Channel mirror failover:** every merged channel keeps all StreamBox sources
+  that carry it. Phones try active sources first, then remaining configured
+  sources ordered by health; Android TV native ExoPlayer receives the full
+  mirror list from the WebView bridge and automatically switches on playback
+  errors; TV/desktop web player switches source views on error
+  (`__luciferFailoverTake`/`FailoverOk`, patched into `tv-base` player).
+- **Source health dashboard:** Settings → **Source health** (phone) / Library →
+  **Source health** (TV/desktop) shows per-source latency, channel count, last
+  success, last failure/error and **EXPIRED ID** detection. TV/desktop overlay
+  observes the app's own resolver/feed `fetch` calls, and native Android TV
+  player reports mirror results back via `__luciferSourceHealthReport`.
+- **Replace StreamBox ID shortcut:** expired/offline source rows in the
+  dashboard and source manager expose **Replace ID / Replace StreamBox ID**
+  which edits only the link/token, keeping name and position, then reloads.
+- **Backup file / QR:** phone keeps JSON file export/import and adds **Export
+  backup QR / Import backup QR** (`BackupQr` compact deflate + URL-safe base64,
+  ZXing generator/scanner). TV/desktop Phone Remote & Sync dialog adds a
+  **Backup QR** toggle (pairing QR ↔ backup QR) scannable by the phone's Import
+  backup QR (`ASTRAX-BACKUP1:` / `ASTRAX-BACKUP1Z:`).
+
 ## Features
 
 - **Multi-source StreamBox** library: merged channel catalogues from multiple
@@ -68,11 +90,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 1.7.0 (code 12) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 1.0.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.8.0 (code 9) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.8.0 | `Lucifer-AstraX-webOS-0.8.0.ipk` |
-| Samsung Tizen (unsigned) | 0.8.0 | `Lucifer-AstraX-Tizen-0.8.0.wgt` |
+| Android phone | 1.8.0 (code 13) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 1.1.0 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.9.0 (code 10) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.9.0 | `Lucifer-AstraX-webOS-0.9.0.ipk` |
+| Samsung Tizen (unsigned) | 0.9.0 | `Lucifer-AstraX-Tizen-0.9.0.wgt` |
 
 ## Source layout
 
@@ -102,16 +124,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as old VISTAAR)
-node updates\build-androidtv.cjs 0.8.0 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.8.0.apk
+node updates\build-androidtv.cjs 0.9.0 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.9.0.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.8.0
-# -> updates\build\Lucifer-AstraX-webOS-0.8.0.ipk
+node updates\build-tv-ipk.cjs 0.9.0
+# -> updates\build\Lucifer-AstraX-webOS-0.9.0.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.8.0
-# -> updates\build\Lucifer-AstraX-Tizen-0.8.0.wgt
+node updates\build-tv-wgt.cjs 0.9.0
+# -> updates\build\Lucifer-AstraX-Tizen-0.9.0.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

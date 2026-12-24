@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION") s.allowUniversalAccessFromFileURLs = true
         s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         s.cacheMode = WebSettings.LOAD_DEFAULT
-        s.userAgentString = s.userAgentString + " LuciferAstraX-AndroidTV/0.8.0"
+        s.userAgentString = s.userAgentString + " LuciferAstraX-AndroidTV/0.9.0"
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false

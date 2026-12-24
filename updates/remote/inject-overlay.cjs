@@ -9,6 +9,7 @@ const ROOT = path.resolve(__dirname, '..', '..')
 const OVERLAY = path.join(ROOT, 'vistaar-desktop', 'desktop', 'overlay', 'desktop-overlay.js')
 const REMOTE_SECTION = path.join(ROOT, 'updates', 'remote', 'overlay-remote-section.js')
 const EPG_SECTION = path.join(ROOT, 'updates', 'epg', 'overlay-epg-section.js')
+const HEALTH_SECTION = path.join(ROOT, 'updates', 'failover', 'overlay-failover-section.js')
 const QR = path.join(ROOT, 'updates', 'remote', 'qrcode-generator.min.js')
 
 function replaceBlock(text, begin, end, body, label) {
@@ -23,9 +24,11 @@ let qr = fs.readFileSync(QR, 'utf8').trim()
 if (qr.endsWith(';')) qr = qr.slice(0, -1)
 const remote = fs.readFileSync(REMOTE_SECTION, 'utf8')
 const epg = fs.readFileSync(EPG_SECTION, 'utf8')
+const health = fs.existsSync(HEALTH_SECTION) ? fs.readFileSync(HEALTH_SECTION, 'utf8') : ''
 overlay = replaceBlock(overlay, '/* LUCIFER_REMOTE_BEGIN */', '/* LUCIFER_REMOTE_END */',
   '  /* QR generator: qrcode-generator 1.4.4 (c) Kazuhiko Arase, MIT license. */\n  ' + qr + ';\n' + remote, 'remote')
 overlay = replaceBlock(overlay, '/* LUCIFER_EPG_BEGIN */', '/* LUCIFER_EPG_END */', epg, 'epg')
+if (health) overlay = replaceBlock(overlay, '/* LUCIFER_HEALTH_BEGIN */', '/* LUCIFER_HEALTH_END */', health, 'health')
 fs.writeFileSync(OVERLAY, overlay)
 try {
   const esbuild = require(path.join(ROOT, 'vistaar-desktop', 'web', 'node_modules', 'esbuild'))

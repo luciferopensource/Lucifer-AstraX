@@ -124,8 +124,13 @@ app = replaceOnce(app,
 
 app = replaceOnce(app,
   'function __msView(c,id){var m=c&&c.__srcMap&&c.__srcMap[id];if(!m)return c;var o=Object.assign({},c);o.url=m.url!==undefined?m.url:o.url;o.ua=m.ua||"";o.ref=m.ref||"";o.headers=m.headers||{};o.clearKeys=m.clearKeys||{};return o}',
-  'function __msChannelIn(c,id){var ids=__msIds(id);if(!ids.length)return true;return ids.some(function(x){return c.__srcIds&&c.__srcIds.indexOf(x)>=0})}\nfunction __msView(c,id){var m=null;if(c&&c.__srcMap){var ids=__msIds(id);for(var i=0;i<ids.length;i++){if(c.__srcMap[ids[i]]){m=c.__srcMap[ids[i]];break}}}if(!m)return c;var o=Object.assign({},c);o.url=m.url!==undefined?m.url:o.url;o.ua=m.ua||"";o.ref=m.ref||"";o.headers=m.headers||{};o.clearKeys=m.clearKeys||{};o.licenseUrl=m.licenseUrl!==undefined?m.licenseUrl:(o.licenseUrl||"");return o}',
+  'function __msChannelIn(c,id){var ids=__msIds(id);if(!ids.length)return true;return ids.some(function(x){return c.__srcIds&&c.__srcIds.indexOf(x)>=0})}\nfunction __msView(c,id){var m=null,__sid="";if(c&&c.__srcMap){var ids=__msIds(id);for(var i=0;i<ids.length;i++){if(c.__srcMap[ids[i]]){m=c.__srcMap[ids[i]];__sid=ids[i];break}}}if(!m)return c;var o=Object.assign({},c);o.url=m.url!==undefined?m.url:o.url;o.ua=m.ua||"";o.ref=m.ref||"";o.headers=m.headers||{};o.clearKeys=m.clearKeys||{};o.licenseUrl=m.licenseUrl!==undefined?m.licenseUrl:(o.licenseUrl||"");o.__srcCurrent=__sid;return o}',
   'view')
+app = replaceOnce(app,
+  'c.onFirstFrame=()=>{bi.textContent="",ve.clearBad(o[u].id),S=0},c.onTracks=()=>De(),c.onError=nt=>{bi.textContent=String(nt).slice(0,90);let Le=o[u];if(y.delete(Le.id),S++<2){',
+  'c.onFirstFrame=()=>{bi.textContent="",ve.clearBad(o[u].id),S=0,window.__luciferFailoverOk&&window.__luciferFailoverOk(o[u])},c.onTracks=()=>De(),c.onError=nt=>{bi.textContent=String(nt).slice(0,90);let Le=o[u];let __nv=window.__luciferFailoverTake?window.__luciferFailoverTake(Le,String(nt)):null;if(__nv){o[u]=__nv,S=0,Ne("Source failed - trying next source\\u2026"),Qe(!0),ms(u);return}if(y.delete(Le.id),S++<2){',
+  'player failover')
+
 app = replaceOnce(app,
   'c.__srcMap[id]={url:c.url,ua:c.ua,ref:c.ref,headers:c.headers,clearKeys:c.clearKeys}',
   'c.__srcMap[id]={url:c.url,ua:c.ua,ref:c.ref,headers:c.headers,clearKeys:c.clearKeys,licenseUrl:c.licenseUrl||""}',

@@ -42,7 +42,7 @@ object RemoteServer {
     private const val LOCK_MS = 60_000L
     private const val LOCK_FAILS = 5
     private const val MAX_CLIENTS = 16
-    private const val SERVICE_VERSION = "0.8.0"
+    private const val SERVICE_VERSION = "0.9.0"
 
     private val main = Handler(Looper.getMainLooper())
     private val rng = SecureRandom()
@@ -256,6 +256,15 @@ object RemoteServer {
                 webView?.evaluateJavascript(js) { res -> Log.i(TAG, "openChannelInWeb result=$res") }
             } catch (e: Exception) { Log.w(TAG, "openChannelInWeb: ${e.message}") }
         }, 700)
+    }
+
+    /** Native player reports mirror success/failure back to the TV UI health store. */
+    fun reportSourceHealth(sourceId: String?, ok: Boolean, error: String?) {
+        val js = "window.__luciferSourceHealthReport && window.__luciferSourceHealthReport(" +
+                JSONObject.quote(sourceId ?: "") + "," + (if (ok) "true" else "false") + "," + JSONObject.quote(error ?: "") + ")"
+        main.post {
+            try { webView?.evaluateJavascript(js, null) } catch (e: Exception) { Log.w(TAG, "reportSourceHealth: ${e.message}") }
+        }
     }
 
     fun forgetAllRemote(): String {

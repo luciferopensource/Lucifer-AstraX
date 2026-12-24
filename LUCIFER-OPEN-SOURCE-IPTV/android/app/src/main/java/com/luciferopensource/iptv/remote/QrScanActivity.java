@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Camera QR scanner for pairing with the Lucifer AstraX TV phone remote. */
 public class QrScanActivity extends Activity implements SurfaceHolder.Callback {
     public static final String EXTRA_RESULT = "scan_result";
+    public static final String EXTRA_MODE = "scan_mode";
     private static final int REQ_CAMERA = 731;
 
     private SurfaceView preview;
@@ -76,8 +77,9 @@ public class QrScanActivity extends Activity implements SurfaceHolder.Callback {
         ScannerOverlay overlay = new ScannerOverlay(this);
         root.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        boolean backupMode = "backup".equals(getIntent() == null ? null : getIntent().getStringExtra(EXTRA_MODE));
         TextView title = new TextView(this);
-        title.setText("Scan TV QR");
+        title.setText(backupMode ? "Scan backup QR" : "Scan TV QR");
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
@@ -93,6 +95,7 @@ public class QrScanActivity extends Activity implements SurfaceHolder.Callback {
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(26), dp(12), dp(26), dp(28));
         hint.setLineSpacing(0, 1.15f);
+        if (backupMode) hint.setText("Point the camera at the Lucifer AstraX backup QR shown on the other device.");
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         root.addView(hint, hlp);
 

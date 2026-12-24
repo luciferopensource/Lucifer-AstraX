@@ -121,7 +121,7 @@ public final class Dialogs {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 8), Ui.dp(ctx, 20), Ui.dp(ctx, 8));
         TextView hint = Ui.text(ctx, "Check the sources to show; leave every source unchecked for "
-                + "All Sources (merged). Tap Edit to rename, replace a link/token or remove a source.",
+                + "All Sources (merged). Tap Edit to rename/remove; use Replace ID when a source is expired or failing.",
                 12, p.text2);
         hint.setLineSpacing(0, 1.08f);
         hint.setPadding(0, 0, 0, Ui.dp(ctx, 6));
@@ -206,8 +206,20 @@ public final class Dialogs {
                 TextView sub = Ui.text(ctx, "ID: " + s.id + "  ·  " + maskLink(s.uri), 11, p.muted);
                 texts.addView(name);
                 texts.addView(sub);
+                CatalogRepository.SourceState hst = repo.sourceState(s.id);
+                TextView replace = null;
+                if (hst != null && (!hst.error.isEmpty() || hst.expired)) {
+                    String healthText = hst.expired ? "EXPIRED ID — tap Replace ID" : hst.error;
+                    if (hst.latencyMs >= 0) healthText += "  ·  " + hst.latencyMs + " ms";
+                    TextView health = Ui.text(ctx, healthText, 11, p.live);
+                    texts.addView(health);
+                    replace = actionText(ctx, "Replace ID", p.accent);
+                    replace.setContentDescription("Replace StreamBox ID for " + s.name);
+                    replace.setOnClickListener(v -> replaceSourceDialog(ctx, prefs, repo, s, () -> renderRef[0].run()));
+                }
                 row.addView(texts, new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                if (replace != null) row.addView(replace);
 
                 TextView edit = actionText(ctx, "Edit", p.accent);
                 edit.setContentDescription("Edit " + s.name);
@@ -750,7 +762,147 @@ public final class Dialogs {
         dlg.show();
     }
 
+    private static String healthWhen(long ms) {
+        if (ms <= 0) return "never";
+        long d = System.currentTimeMillis() - ms;
+        if (d < 0) d = 0;
+        if (d < 60000L) return "just now";
+        if (d < 3600000L) return (d / 60000L) + "m ago";
+        if (d < 86400000L) return (d / 3600000L) + "h ago";
+        return new java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.US).format(new java.util.Date(ms));
+    }
+
+    private static String healthBadge(CatalogRepository.SourceState st) {
+        if (st == null) return "UNKNOWN";
+        if (st.expired) return "EXPIRED ID";
+        if (!st.error.isEmpty()) return "OFFLINE";
+        if (st.latencyMs > 1500) return "SLOW";
+        return "HEALTHY";
+    }
+
+    /** Source health dashboard: latency, channel count, last success and expired-ID detection. */
+    public static void sourceHealth(final Context c, final Prefs prefs, final CatalogRepository repo, final Done after) {
+        final Ui.Palette p = Ui.palette(c);
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(c, 20), Ui.dp(c, 8), Ui.dp(c, 20), Ui.dp(c, 8));
+        final TextView hint = Ui.text(c, "Latency, channel count, last success and expired StreamBox ID detection. Use Replace ID when a source is expired or failing.", 12, p.text2);
+        hint.setLineSpacing(0, 1.08f);
+        box.addView(hint);
+        final LinearLayout listBox = new LinearLayout(c);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setPadding(0, Ui.dp(c, 6), 0, 0);
+        box.addView(listBox);
+        ScrollView scroll = new ScrollView(c);
+        scroll.addView(box);
+
+        final AlertDialog dlg = new MaterialAlertDialogBuilder(c)
+                .setTitle("Source health")
+                .setView(scroll)
+                .setNegativeButton("Close", null)
+                .setNeutralButton("Refresh", null)
+                .setPositiveButton("Replace StreamBox ID", null)
+                .create();
+        final Runnable[] renderRef = new Runnable[1];
+        renderRef[0] = () -> {
+            listBox.removeAllViews();
+            List<CatalogRepository.SourceState> states = repo.sources();
+            for (final CatalogRepository.SourceState st : states) {
+                LinearLayout card = new LinearLayout(c);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 12), Ui.dp(c, 10));
+                float rr = Ui.dp(c, 14);
+                card.setBackground(Ui.surface(c, rr));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.setMargins(0, 0, 0, Ui.dp(c, 8));
+                card.setLayoutParams(clp);
+
+                LinearLayout top = new LinearLayout(c);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                TextView name = Ui.text(c, st.name, 15, p.text);
+                name.setTypeface(name.getTypeface(), Typeface.BOLD);
+                top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView badge = Ui.text(c, healthBadge(st), 11, st.expired ? p.live : (st.error.isEmpty() ? p.accent2 : p.star));
+                badge.setTypeface(badge.getTypeface(), Typeface.BOLD);
+                top.addView(badge);
+                card.addView(top);
+
+                String latency = st.latencyMs >= 0 ? st.latencyMs + " ms" : "—";
+                TextView stats = Ui.text(c, "Latency: " + latency + "  ·  Channels: " + Ui.fmtCount(st.count)
+                        + "\nLast success: " + healthWhen(st.lastSuccess), 12, p.text2);
+                stats.setLineSpacing(0, 1.08f);
+                stats.setPadding(0, Ui.dp(c, 4), 0, 0);
+                card.addView(stats);
+                if (!st.error.isEmpty()) {
+                    TextView err = Ui.text(c, (st.expired ? "Expired / rejected: " : "Last error: ") + st.error, 12, p.live);
+                    err.setPadding(0, Ui.dp(c, 4), 0, 0);
+                    card.addView(err);
+                }
+                LinearLayout actions = new LinearLayout(c);
+                actions.setOrientation(LinearLayout.HORIZONTAL);
+                actions.setGravity(Gravity.END);
+                TextView replace = actionText(c, "Replace ID", p.accent);
+                replace.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), 0, Ui.dp(c, 2));
+                replace.setOnClickListener(v -> {
+                    SourceConfig cfg = Sources.byId(st.id);
+                    if (cfg != null) replaceSourceDialog(c, prefs, repo, cfg, () -> {
+                        renderRef[0].run();
+                        if (after != null) after.done();
+                    });
+                });
+                actions.addView(replace);
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                alp.topMargin = Ui.dp(c, 4);
+                card.addView(actions, alp);
+                listBox.addView(card);
+            }
+            Ui.applyTypography(listBox);
+            String sum = "Last checked: " + healthWhen(repo.lastUpdated());
+            hint.setText("Latency, channel count, last success and expired StreamBox ID detection. " + sum);
+        };
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> dlg.dismiss());
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                if (repo.isLoading()) { toast(c, "Already checking sources…"); return; }
+                toast(c, "Checking source health…");
+                renderRef[0].run();
+                repo.refreshAll((ok, msg) -> {
+                    toast(c, ok ? "Source health updated" : (msg.isEmpty() ? "No source could be refreshed" : msg));
+                    renderRef[0].run();
+                    if (after != null) after.done();
+                });
+            });
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                dlg.dismiss();
+                sourceManager(c, prefs, repo, after);
+            });
+        });
+        renderRef[0].run();
+        dlg.show();
+        if (!repo.isLoading() && (repo.lastUpdated() == 0L
+                || System.currentTimeMillis() - repo.lastUpdated() > 2 * 60 * 1000L)) {
+            hint.setText("Checking source health…");
+            repo.refreshAll((ok, msg) -> {
+                try { renderRef[0].run(); } catch (Exception ignored) { }
+                if (after != null) after.done();
+            });
+        }
+    }
+
     public static void status(Context c, CatalogRepository repo) {
+        status(c, null, repo, null);
+    }
+
+    public static void status(Context c, Prefs prefs, CatalogRepository repo, Done after) {
+        if (prefs != null) { sourceHealth(c, prefs, repo, after); return; }
         Ui.Palette p = Ui.palette(c);
         StringBuilder b = new StringBuilder();
         for (CatalogRepository.SourceState s : repo.sources()) {
@@ -768,6 +920,69 @@ public final class Dialogs {
             Ui.styleDialog(dlg);
             Ui.applyTypography(dlg.getWindow().getDecorView());
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+        });
+        dlg.show();
+    }
+
+    /** Shortcut: replace only the StreamBox link/token of an existing source. */
+    public static void replaceSourceDialog(final Context ctx, final Prefs prefs, final CatalogRepository repo,
+                                           final SourceConfig existing, final Runnable onChanged) {
+        final Ui.Palette p = Ui.palette(ctx);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 8), Ui.dp(ctx, 20), Ui.dp(ctx, 4));
+        TextView hint = Ui.text(ctx, "Paste a new streambox://open/ link or 32-character token for \""
+                + existing.name + "\". The source name and position stay the same; its channels refresh immediately.", 12, p.text2);
+        hint.setLineSpacing(0, 1.08f);
+        box.addView(hint);
+        box.addView(fieldLabel(ctx, "NEW STREAMBOX ID / LINK", p));
+        final EditText input = editText(ctx, existing.uri, "streambox://open/… or 32-char token", false);
+        box.addView(input);
+        final TextView error = Ui.text(ctx, "", 12, p.live);
+        error.setVisibility(View.GONE);
+        error.setPadding(0, Ui.dp(ctx, 6), 0, 0);
+        box.addView(error);
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.addView(box);
+        final AlertDialog dlg = new MaterialAlertDialogBuilder(ctx)
+                .setTitle("Replace StreamBox ID")
+                .setView(scroll)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Replace ID", null)
+                .create();
+        dlg.setOnShowListener(x -> {
+            resizeForKeyboard(dlg);
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String uri = SourceConfig.normalizeUri(input.getText().toString());
+                if (uri.isEmpty()) {
+                    error.setText("Enter a valid streambox://open/… link or 32-character token.");
+                    error.setVisibility(View.VISIBLE);
+                    input.requestFocus();
+                    return;
+                }
+                String token = new SourceConfig("x", existing.name, uri).token().toLowerCase(Locale.ROOT);
+                List<SourceConfig> list = new ArrayList<>(prefs.sources());
+                for (SourceConfig s : list) {
+                    if (!s.id.equals(existing.id) && s.token().equalsIgnoreCase(token)) {
+                        error.setText("This StreamBox link is already used by \"" + s.name + "\".");
+                        error.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                }
+                List<SourceConfig> next = new ArrayList<>();
+                for (SourceConfig s : list) {
+                    next.add(s.id.equals(existing.id) ? new SourceConfig(s.id, s.name, uri) : s);
+                }
+                prefs.saveSources(next);
+                repo.refreshAll(null);
+                dlg.dismiss();
+                toast(ctx, "StreamBox ID replaced — refreshing…");
+                if (onChanged != null) onChanged.run();
+            });
         });
         dlg.show();
     }

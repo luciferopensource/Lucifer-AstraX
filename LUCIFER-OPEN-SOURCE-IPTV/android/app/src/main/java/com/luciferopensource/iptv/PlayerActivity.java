@@ -50,8 +50,10 @@ import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
 import com.bumptech.glide.Glide;
+import com.luciferopensource.iptv.data.CatalogRepository;
 import com.luciferopensource.iptv.data.Channel;
 import com.luciferopensource.iptv.data.EpgRepository;
+import com.luciferopensource.iptv.data.Sources;
 import com.luciferopensource.iptv.data.StreamRef;
 import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.player.ClearKey;
@@ -123,6 +125,17 @@ public class PlayerActivity extends BaseActivity {
     private long lastReminderCheck;
     private boolean resumed;
     private boolean catchupSession;
+    private static final class StreamCandidate {
+        final String sourceId, sourceName;
+        final StreamRef ref;
+        StreamCandidate(String sid, String name, StreamRef r) { sourceId = sid; sourceName = name; ref = r; }
+    }
+    private final List<StreamCandidate> candidates = new ArrayList<>();
+    private int candidateIndex = -1;
+    private StreamCandidate currentCandidate;
+    private String candidateChannelId = "";
+    private boolean candidateReadyReported;
+    private boolean failoverDialogShown;
 
     private final AtomicInteger playGeneration = new AtomicInteger();
     private final OkHttpClient licenseHttp = new OkHttpClient.Builder()
@@ -721,6 +734,76 @@ public class PlayerActivity extends BaseActivity {
         }
     }
 
+    private static boolean looksExpiredPlayback(String raw) {
+        if (raw == null) return false;
+        String m = raw.toLowerCase(Locale.ROOT);
+        return m.contains("expired") || m.contains("http 401") || m.contains("http 403")
+                || m.contains("unauthor") || m.contains("forbidden") || m.contains("token");
+    }
+
+    private List<StreamCandidate> buildCandidates() {
+        List<StreamCandidate> out = new ArrayList<>();
+        if (channel == null) return out;
+        LinkedHashSet<String> order = new LinkedHashSet<>();
+        List<String> active = prefs.activeSources();
+        if (active != null) for (String id : active) if (channel.streams.containsKey(id)) order.add(id);
+        for (com.luciferopensource.iptv.data.SourceConfig s : Sources.ALL) {
+            if (!channel.streams.containsKey(s.id) || order.contains(s.id)) continue;
+            CatalogRepository.SourceState st = repo().sourceState(s.id);
+            if (st == null || (st.ok() && st.count > 0)) order.add(s.id);
+        }
+        for (com.luciferopensource.iptv.data.SourceConfig s : Sources.ALL) {
+            if (channel.streams.containsKey(s.id) && !order.contains(s.id)) order.add(s.id);
+        }
+        for (String sid : order) {
+            StreamRef ref = channel.streams.get(sid);
+            if (ref == null || ref.url == null || ref.url.isEmpty()) continue;
+            com.luciferopensource.iptv.data.SourceConfig cfg = Sources.byId(sid);
+            out.add(new StreamCandidate(sid, cfg == null ? sid : cfg.name, ref));
+        }
+        for (Map.Entry<String, StreamRef> e : channel.streams.entrySet()) {
+            if (order.contains(e.getKey())) continue;
+            StreamRef ref = e.getValue();
+            if (ref == null || ref.url == null || ref.url.isEmpty()) continue;
+            out.add(new StreamCandidate(e.getKey(), catchupSession ? "Catch-up" : e.getKey(), ref));
+        }
+        return out;
+    }
+
+    private boolean tryFailover(String error) {
+        if (currentCandidate == null) return false;
+        boolean expired = looksExpiredPlayback(error);
+        String shortErr = error == null ? "" : error;
+        if (shortErr.length() > 120) shortErr = shortErr.substring(0, 120);
+        repo().reportPlayback(currentCandidate.sourceId, false,
+                expired ? "StreamBox ID expired" : (shortErr.isEmpty() ? "Playback failed" : shortErr), expired);
+        int next = candidateIndex + 1;
+        if (next >= candidates.size()) return false;
+        StreamCandidate old = currentCandidate;
+        candidateIndex = next;
+        currentCandidate = candidates.get(next);
+        candidateReadyReported = false;
+        Ui.toast(this, old.sourceName + " failed — trying " + currentCandidate.sourceName);
+        handler.post(this::buildPlayer);
+        return true;
+    }
+
+    private void showFailoverDialog(String error) {
+        if (failoverDialogShown || isFinishing() || catchupSession) return;
+        failoverDialogShown = true;
+        String msg = "Every available source failed for " + (channel == null ? "this channel" : channel.name)
+                + ".\n\nLast error: " + (error == null || error.isEmpty() ? "unknown" : error)
+                + "\n\nReplace an expired StreamBox ID in Source health, or add another source.";
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("All sources failed")
+                .setMessage(msg)
+                .setPositiveButton("Source health / Replace ID", (d, w) -> {
+                    try { Dialogs.sourceHealth(this, prefs, repo(), null); } catch (Exception ignored) { }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
     private void buildPlayer() {
         releasePlayer();
         final int gen = playGeneration.get();
@@ -730,11 +813,21 @@ public class PlayerActivity extends BaseActivity {
             showError("No channel selected.");
             return;
         }
-        final StreamRef ref = channel.streamFor(prefs.activeSource());
+        if (!channel.id.equals(candidateChannelId) || candidates.isEmpty()) {
+            candidateChannelId = channel.id;
+            candidates.clear();
+            candidates.addAll(buildCandidates());
+            candidateIndex = 0;
+            currentCandidate = candidates.isEmpty() ? null : candidates.get(0);
+            failoverDialogShown = false;
+        }
+        if (currentCandidate == null && !candidates.isEmpty()) currentCandidate = candidates.get(0);
+        final StreamRef ref = currentCandidate == null ? null : currentCandidate.ref;
         if (ref == null || ref.url == null || ref.url.isEmpty()) {
             showError("No stream is available for this channel.");
             return;
         }
+        candidateReadyReported = false;
         final Map<String, String> requestHeaders = buildRequestHeaders(ref.headers);
         final String licenseUrl = ref.isDash() ? ref.licenseUrl : "";
         final boolean needsLicense = ref.isDash() && !licenseUrl.isEmpty() && ref.clearKeys.isEmpty();
@@ -771,7 +864,9 @@ public class PlayerActivity extends BaseActivity {
             handler.post(() -> {
                 if (gen != playGeneration.get() || isFinishing() || isDestroyed()) return;
                 if (finalError != null) {
+                    if (tryFailover(finalError)) return;
                     showError(finalError);
+                    showFailoverDialog(finalError);
                 } else {
                     startPlayer(gen, ref, finalUrl, mimeType, finalToken, finalHost,
                             finalKeys, requestHeaders);
@@ -1001,6 +1096,7 @@ public class PlayerActivity extends BaseActivity {
                         .build(callback);
                 sources.setDrmSessionManagerProvider(mediaItem -> drm);
             } catch (Exception e) {
+                if (tryFailover("ClearKey licence setup failed")) return;
                 showError("ClearKey licence setup failed");
                 return;
             }
@@ -1025,6 +1121,10 @@ public class PlayerActivity extends BaseActivity {
                     errorBox.setVisibility(View.GONE);
                     updateProgress();
                     scheduleHide();
+                    if (!candidateReadyReported && currentCandidate != null) {
+                        candidateReadyReported = true;
+                        repo().reportPlayback(currentCandidate.sourceId, true, "", false);
+                    }
                 }
                 if (state == Player.STATE_ENDED) {
                     showControls();
@@ -1038,7 +1138,9 @@ public class PlayerActivity extends BaseActivity {
             @Override public void onPlayerError(@NonNull PlaybackException error) {
                 String m = error.getErrorCodeName();
                 if (error.getMessage() != null) m += ": " + error.getMessage();
+                if (tryFailover(m)) return;
                 showError(m);
+                showFailoverDialog(m);
             }
         });
         MediaItem.Builder item = new MediaItem.Builder().setUri(Uri.parse(url));
@@ -1059,6 +1161,11 @@ public class PlayerActivity extends BaseActivity {
 
     private void retry() {
         errorBox.setVisibility(View.GONE);
+        candidateChannelId = "";
+        candidates.clear();
+        candidateIndex = -1;
+        currentCandidate = null;
+        failoverDialogShown = false;
         buildPlayer();
         showControls();
     }

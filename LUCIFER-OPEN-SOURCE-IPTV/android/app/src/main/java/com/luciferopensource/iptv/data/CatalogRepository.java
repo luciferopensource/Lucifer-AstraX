@@ -54,11 +54,20 @@ public final class CatalogRepository {
         public volatile int count;
         public volatile String error = "";
         public volatile long updated;
+        /** Last successful refresh/source check time (ms). */
+        public volatile long lastSuccess;
+        /** Resolver/feed latency of the last check (ms), -1 if unknown. */
+        public volatile long latencyMs = -1;
+        /** True when the StreamBox ID / feed link looks expired or rejected. */
+        public volatile boolean expired;
+        /** Last failed check or playback failure time (ms). */
+        public volatile long lastFailure;
         SourceState(String id, String name) {
             this.id = id;
             this.name = name;
         }
-        public boolean ok() { return error.isEmpty(); }
+        public boolean ok() { return error.isEmpty() && !expired; }
+        public boolean healthy() { return ok() && count > 0; }
     }
 
     /** Result of resolving and parsing a candidate source link before saving. */
@@ -156,6 +165,10 @@ public final class CatalogRepository {
                 copy.count = st.count;
                 copy.error = st.error;
                 copy.updated = st.updated;
+                copy.lastSuccess = st.lastSuccess;
+                copy.latencyMs = st.latencyMs;
+                copy.expired = st.expired;
+                copy.lastFailure = st.lastFailure;
                 out.put(s.id, copy);
             }
         }
@@ -175,6 +188,37 @@ public final class CatalogRepository {
     }
 
     public boolean isLoading() { return loading.get(); }
+
+    public SourceState sourceState(String sourceId) {
+        if (sourceId == null) return null;
+        synchronized (states) { return states.get(sourceId); }
+    }
+
+    /**
+     * Records runtime playback success/failure against a source so the health
+     * dashboard reflects expired links or dead mirrors even between refreshes.
+     */
+    public void reportPlayback(String sourceId, boolean ok, String error, boolean expired) {
+        if (sourceId == null || sourceId.isEmpty()) return;
+        synchronized (states) {
+            SourceState st = states.get(sourceId);
+            if (st == null) return;
+            long now = System.currentTimeMillis();
+            if (ok) {
+                st.error = "";
+                st.expired = false;
+                st.lastSuccess = now;
+                st.updated = now;
+            } else {
+                String msg = error == null ? "" : error.trim();
+                if (msg.length() > 140) msg = msg.substring(0, 140);
+                if (msg.isEmpty()) msg = expired ? "StreamBox ID expired" : "Playback failed";
+                st.error = msg;
+                st.lastFailure = now;
+                if (expired) st.expired = true;
+            }
+        }
+    }
 
     public long lastUpdated() { return lastUpdated; }
 
@@ -350,15 +394,28 @@ public final class CatalogRepository {
     }
 
     private SourceResult load(SourceConfig source) {
+        long t0 = System.nanoTime();
         try {
             String feedUrl = resolve(source);
             String body = fetch(feedUrl);
             List<ParsedChannel> parsed = parseFeed(body, source);
-            if (parsed.isEmpty()) return SourceResult.fail(source, "No playable channels");
-            return SourceResult.ok(source, parsed);
+            long ms = Math.max(0, (System.nanoTime() - t0) / 1000000L);
+            if (parsed.isEmpty()) return SourceResult.fail(source, "No playable channels", ms, false);
+            return SourceResult.ok(source, parsed, ms);
         } catch (Exception e) {
-            return SourceResult.fail(source, friendly(e));
+            long ms = Math.max(0, (System.nanoTime() - t0) / 1000000L);
+            String raw = e == null ? "" : String.valueOf(e.getMessage());
+            boolean expired = looksExpired(raw);
+            return SourceResult.fail(source, friendly(e), ms, expired);
         }
+    }
+
+    private static boolean looksExpired(String raw) {
+        if (raw == null) return false;
+        String m = raw.toLowerCase(Locale.ROOT);
+        return m.contains("expired") || m.contains("invalid") || m.contains("revoked")
+                || m.contains("http 401") || m.contains("http 403") || m.contains("rejected")
+                || m.contains("unauthor");
     }
 
     private String resolve(SourceConfig source) throws Exception {
@@ -370,10 +427,15 @@ public final class CatalogRepository {
                 .header("Accept", "application/json")
                 .build();
         try (Response r = http.newCall(req).execute()) {
+            if (r.code() == 401 || r.code() == 403) throw new IOException("StreamBox ID expired or rejected (HTTP " + r.code() + ")");
             if (!r.isSuccessful() || r.body() == null) throw new IOException("Resolver HTTP " + r.code());
             String body = r.body().string();
             JSONObject o = new JSONObject(body);
-            if (!o.optBoolean("ok")) throw new IOException("Resolver rejected");
+            if (!o.optBoolean("ok")) {
+                String why = o.optString("message", o.optString("error", "")).trim();
+                if (why.length() > 80) why = why.substring(0, 80);
+                throw new IOException(looksExpired(why) || why.isEmpty() ? "StreamBox ID expired or rejected" : "Resolver rejected: " + why);
+            }
             String feed = o.optString("url", "").trim();
             if (!isHttp(feed)) throw new IOException("Resolver returned no feed");
             return feed;
@@ -387,6 +449,7 @@ public final class CatalogRepository {
                 .header("Accept", "application/json,text/plain,*/*")
                 .build();
         try (Response r = http.newCall(req).execute()) {
+            if (r.code() == 401 || r.code() == 403) throw new IOException("StreamBox ID expired or feed rejected (HTTP " + r.code() + ")");
             if (!r.isSuccessful() || r.body() == null) throw new IOException("Feed HTTP " + r.code());
             long len = r.body().contentLength();
             if (len > MAX_FEED) throw new IOException("Feed too large");
@@ -437,6 +500,10 @@ public final class CatalogRepository {
                 SourceState before = oldStates.get(source.id);
                 st.count = before == null ? 0 : before.count;
                 st.error = r == null ? "Unavailable" : r.error;
+                st.latencyMs = r == null ? -1 : r.latencyMs;
+                st.expired = r != null && r.expired;
+                st.lastFailure = System.currentTimeMillis();
+                if (before != null) st.lastSuccess = before.lastSuccess;
                 continue;
             }
             int added = 0;
@@ -464,6 +531,10 @@ public final class CatalogRepository {
             st.count = added;
             st.error = "";
             st.updated = System.currentTimeMillis();
+            st.lastSuccess = st.updated;
+            st.latencyMs = r.latencyMs;
+            st.expired = false;
+            st.lastFailure = 0;
         }
 
         List<Channel> out = new ArrayList<>();
@@ -544,17 +615,24 @@ public final class CatalogRepository {
         final List<ParsedChannel> channels;
         final boolean ok;
         final String error;
-        SourceResult(SourceConfig source, List<ParsedChannel> channels, boolean ok, String error) {
+        final long latencyMs;
+        final boolean expired;
+        SourceResult(SourceConfig source, List<ParsedChannel> channels, boolean ok, String error, long latencyMs, boolean expired) {
             this.source = source;
             this.channels = channels;
             this.ok = ok;
             this.error = error == null ? "" : error;
+            this.latencyMs = latencyMs;
+            this.expired = expired;
         }
-        static SourceResult ok(SourceConfig s, List<ParsedChannel> list) {
-            return new SourceResult(s, list, true, "");
+        static SourceResult ok(SourceConfig s, List<ParsedChannel> list, long latencyMs) {
+            return new SourceResult(s, list, true, "", latencyMs, false);
         }
         static SourceResult fail(SourceConfig s, String error) {
-            return new SourceResult(s, Collections.emptyList(), false, error);
+            return new SourceResult(s, Collections.emptyList(), false, error, -1, false);
+        }
+        static SourceResult fail(SourceConfig s, String error, long latencyMs, boolean expired) {
+            return new SourceResult(s, Collections.emptyList(), false, error, latencyMs, expired);
         }
     }
 
@@ -934,9 +1012,11 @@ public final class CatalogRepository {
 
     private static String friendly(Exception e) {
         String m = e == null ? "" : String.valueOf(e.getMessage());
-        if (m.contains("HTTP 401") || m.contains("HTTP 403")) return "Rejected (401/403)";
+        String ml = m.toLowerCase(Locale.ROOT);
+        if (ml.contains("expired")) return "StreamBox ID expired";
+        if (m.contains("HTTP 401") || m.contains("HTTP 403")) return "ID expired (401/403)";
         if (m.contains("HTTP 404")) return "Not found (404)";
-        if (m.toLowerCase(Locale.ROOT).contains("timeout")) return "Timeout";
+        if (ml.contains("timeout")) return "Timeout";
         if (m.contains("No playable") || m.contains("No channels")) return "No channels";
         if (m.contains("Resolver rejected")) return "Link rejected by resolver";
         if (m.contains("Resolver")) return "Resolver unavailable";
@@ -964,6 +1044,8 @@ public final class CatalogRepository {
                     JSONObject o = new JSONObject();
                     o.put("id", s.id); o.put("name", s.name); o.put("count", s.count);
                     o.put("error", s.error); o.put("updated", s.updated);
+                    o.put("lastSuccess", s.lastSuccess); o.put("latencyMs", s.latencyMs);
+                    o.put("expired", s.expired); o.put("lastFailure", s.lastFailure);
                     statesJson.put(o);
                 }
             }
@@ -1035,6 +1117,10 @@ public final class CatalogRepository {
                             s.count = o.optInt("count");
                             s.error = o.optString("error", "");
                             s.updated = o.optLong("updated");
+                            s.lastSuccess = o.optLong("lastSuccess", 0L);
+                            s.latencyMs = o.optLong("latencyMs", -1L);
+                            s.expired = o.optBoolean("expired", false);
+                            s.lastFailure = o.optLong("lastFailure", 0L);
                         }
                     }
                 }

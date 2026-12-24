@@ -2,6 +2,8 @@ package com.luciferopensource.iptv.remote;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -15,6 +17,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -49,6 +52,7 @@ public class RemoteActivity extends BaseActivity {
     private static final int REQ_SCAN = 901;
     private static final int REQ_EXPORT = 902;
     private static final int REQ_IMPORT = 903;
+    private static final int REQ_SCAN_BACKUP = 904;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -441,13 +445,17 @@ public class RemoteActivity extends BaseActivity {
         // Sync
         LinearLayout sync = card();
         sync.addView(heading("Sync & backup"));
-        sync.addView(desc("Sources, favourites and appearance move between this phone and the TV. Favourites match by channel name; TV-only settings are carried when hopping between TVs."));
+        sync.addView(desc("Sources, favourites and appearance move between this phone and the TV. Favourites match by channel name; TV-only settings are carried when hopping between TVs. Export/import a JSON backup file or a backup QR."));
         sync.addView(button("Pull from TV → Phone", false, v -> pullSync()), rowLp());
         sync.addView(button("Push Phone → TV", false, v -> pushSync()), rowLp());
         LinearLayout br = row();
         addRowButton(br, button("Export backup file", false, v -> exportBackup()), 0);
         addRowButton(br, button("Import backup file", false, v -> importBackup()), 8);
         sync.addView(br, rowLp());
+        LinearLayout qrRow = row();
+        addRowButton(qrRow, button("Export backup QR", false, v -> exportBackupQr()), 0);
+        addRowButton(qrRow, button("Import backup QR", false, v -> importBackupQr()), 8);
+        sync.addView(qrRow, rowLp());
         content.addView(sync);
 
         statusLine.setText("Connected");
@@ -642,6 +650,58 @@ public class RemoteActivity extends BaseActivity {
         }
     }
 
+    private void exportBackupQr() {
+        try {
+            JSONObject snapshot = SyncMapper.exportPhone(prefs, repo(), store);
+            String code = BackupQr.encode(snapshot);
+            Bitmap bmp = BackupQr.qrBitmap(code, 900);
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setGravity(Gravity.CENTER_HORIZONTAL);
+            box.setPadding(dp(20), dp(16), dp(20), dp(8));
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(bmp);
+            iv.setBackgroundColor(Color.WHITE);
+            iv.setPadding(dp(10), dp(10), dp(10), dp(10));
+            int size = Math.min(dp(230), getResources().getDisplayMetrics().widthPixels - dp(96));
+            box.addView(iv, new LinearLayout.LayoutParams(size, size));
+            TextView t = Ui.text(this, "Scan with Lucifer AstraX on the other phone:\nPhone remote & sync → Import backup QR.", 12, ui.text2);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(4), dp(10), dp(4), dp(2));
+            box.addView(t);
+            TextView tiny = Ui.text(this, "Includes sources, favourites, appearance and settings · " + code.length() + " chars", 10, ui.muted);
+            tiny.setGravity(Gravity.CENTER);
+            tiny.setPadding(dp(4), dp(4), dp(4), 0);
+            box.addView(tiny);
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("Export backup QR")
+                    .setView(box)
+                    .setPositiveButton("Close", null)
+                    .show();
+        } catch (Exception e) {
+            Ui.toast(this, e.getMessage() == null ? "Could not create backup QR" : e.getMessage());
+        }
+    }
+
+    private void importBackupQr() {
+        Intent i = new Intent(this, QrScanActivity.class);
+        i.putExtra(QrScanActivity.EXTRA_MODE, "backup");
+        startActivityForResult(i, REQ_SCAN_BACKUP);
+    }
+
+    private void applyBackupSync(JSONObject sync) {
+        try {
+            store.setLastSync(sync.toString());
+            final SyncMapper.ApplyResult res = SyncMapper.applyToPhone(prefs, repo(), store, sync);
+            setStatus(res.summary);
+            Ui.toast(this, res.summary);
+            try { repo().refreshAll(null); } catch (Exception ignored) { }
+            if (res.appearanceChanged) main.postDelayed(() -> { try { recreate(); } catch (Exception ignored) { } }, 350);
+        } catch (Exception e) {
+            Ui.toast(this, e.getMessage() == null ? "Could not apply backup" : e.getMessage());
+        }
+    }
+
     private void importBackup() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -653,6 +713,21 @@ public class RemoteActivity extends BaseActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SCAN_BACKUP && resultCode == RESULT_OK && data != null) {
+            final String text = data.getStringExtra(QrScanActivity.EXTRA_RESULT);
+            io.execute(() -> {
+                try {
+                    final JSONObject sync = BackupQr.decode(text);
+                    main.post(() -> applyBackupSync(sync));
+                } catch (final Exception e) {
+                    main.post(() -> {
+                        setStatus("Backup QR not recognised");
+                        Ui.toast(RemoteActivity.this, e.getMessage() == null ? "That QR is not a Lucifer AstraX backup code" : e.getMessage());
+                    });
+                }
+            });
+            return;
+        }
         if (requestCode == REQ_SCAN && resultCode == RESULT_OK && data != null) {
             String text = data.getStringExtra(QrScanActivity.EXTRA_RESULT);
             String[] pair = parsePairQr(text);

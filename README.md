@@ -16,9 +16,9 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 1.7.0 (code 12) | `Lucifer-AstraX-Phone.apk` |
+| Android phone | 1.8.0 (code 13) | `Lucifer-AstraX-Phone.apk` |
 | Windows desktop | 1.0.0 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.8.0 (code 9) | `Lucifer-AstraX-AndroidTV.apk` |
+| Android TV | 0.9.0 (code 10) | `Lucifer-AstraX-AndroidTV.apk` |
 | LG webOS TV | 0.8.0 | `Lucifer-AstraX-webOS-0.8.0.ipk` |
 | Samsung Tizen TV (unsigned WGT) | 0.8.0 | `Lucifer-AstraX-Tizen-0.8.0.wgt` |
 
@@ -35,6 +35,9 @@ All builds are published with SHA-256 hashes in
 > inbound LAN phone-remote server (the app explains this).
 
 ## Features
+
+- **Smart Source Failover & Source Health** — every channel automatically tries its next StreamBox source/mirror when playback fails; Settings → Source health shows latency, channel count, last success, expired-ID detection and a Replace StreamBox ID shortcut. Works on Android phone, Android TV, LG webOS, Windows desktop and Tizen.
+- **Backup file & QR** — export/import a JSON backup file or a compact backup QR (phone displays/scans QR; TV/desktop Phone Remote & Sync can show a backup QR for the phone to scan).
 
 - **Multi-source StreamBox + Free TV library** — multiple StreamBox feeds plus
   Free TV playlists in one merged channel catalogue; source manager, free TV
@@ -60,6 +63,14 @@ All builds are published with SHA-256 hashes in
   Android TV SHA-256 installers, Windows NSIS updater and TV updater popup.
 
 ## Screenshots
+
+| Source health (Windows/TV) | Source health (Android) |
+|---|---|
+| ![Source health](updates/screenshots/astrax-source-health.png) | ![Phone source health](updates/screenshots/astrax-phone-source-health.png) |
+
+| Backup QR (TV/Desktop) | Backup QR (Phone) |
+|---|---|
+| ![Backup QR](updates/screenshots/astrax-backup-qr.png) | ![Phone backup QR](updates/screenshots/astrax-phone-backup-qr.png) |
 
 | Windows / TV home | Android TV |
 |---|---|
@@ -112,14 +123,14 @@ gradle :app:assembleRelease
 # -> app/build/outputs/apk/release/app-release.apk
 
 # Android TV (same debug signing key as previous builds)
-node updates/build-androidtv.cjs 0.8.0 --build
-# -> updates/build/Lucifer-AstraX-AndroidTV-0.8.0.apk
+node updates/build-androidtv.cjs 0.9.0 --build
+# -> updates/build/Lucifer-AstraX-AndroidTV-0.9.0.apk
 
 # LG webOS IPK
-node updates/build-tv-ipk.cjs 0.8.0
+node updates/build-tv-ipk.cjs 0.9.0
 
 # Samsung Tizen WGT (unsigned)
-node updates/build-tv-wgt.cjs 0.8.0
+node updates/build-tv-wgt.cjs 0.9.0
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
 node updates/publish-update.cjs --github

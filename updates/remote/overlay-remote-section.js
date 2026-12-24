@@ -16,6 +16,7 @@ let remoteLoopTimer = 0
 let remotePollCount = 0
 let remoteLoopBusy = false
 let remoteRetryTimer = 0
+let remoteBackupQrMode = false
 
 function remoteHostKind() {
   if (window.AndroidTV && typeof window.AndroidTV.lunaCall === 'function') return 'androidtv'
@@ -692,9 +693,9 @@ function remoteEnsureStyle() {
   document.head.appendChild(st)
 }
 
-function remoteQrSvg(text, px) {
+function remoteQrSvg(text, px, ecl) {
   try {
-    const qr = qrcode(0, 'M')
+    const qr = qrcode(0, ecl || 'M')
     qr.addData(String(text))
     qr.make()
     const n = qr.getModuleCount()
@@ -712,6 +713,16 @@ function remoteQrSvg(text, px) {
   }
 }
 
+function remoteBackupCode() {
+  try {
+    const json = remoteExportSync()
+    if (!json) return ''
+    let b = btoa(unescape(encodeURIComponent(String(json))))
+    b = b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    return 'ASTRAX-BACKUP1:' + b
+  } catch { return '' }
+}
+
 function remoteClientNames(info) {
   if (!info || !Array.isArray(info.clients)) return []
   return info.clients.map((c) => String((c && c.name) || 'Phone')).filter(Boolean)
@@ -724,6 +735,31 @@ function remoteRenderDialogInfo() {
   const info = remoteInfoCache
   ui.exportBtn && (ui.exportBtn.style.display = kind === 'desktop' ? '' : 'none')
   ui.importBtn && (ui.importBtn.style.display = kind === 'desktop' ? '' : 'none')
+  if (ui.backupQrBtn) ui.backupQrBtn.textContent = remoteBackupQrMode ? 'Pairing QR' : 'Backup QR'
+  if (remoteBackupQrMode) {
+    const code = remoteBackupCode()
+    ui.status.classList.remove('bad')
+    if (!code || code.length > 2300) {
+      ui.status.textContent = 'Backup is too large for a QR code'
+      ui.status.classList.add('bad')
+      ui.code.textContent = ''
+      ui.addr.textContent = ''
+      ui.clients.textContent = 'Use Export backup on desktop, or push phone data from the Lucifer AstraX phone app (Sync & backup).'
+      ui.qr.innerHTML = '<div class="vs-remote-qr-empty">Backup too large for QR. Use a backup file instead.</div>'
+      ui.qrUrl = ''
+      return
+    }
+    const key = 'backup:' + code
+    if (ui.qrUrl !== key) {
+      const svg = remoteQrSvg(code, 340, 'L')
+      if (svg) { ui.qr.innerHTML = svg; ui.qrUrl = key }
+    }
+    ui.status.textContent = 'Backup QR ready - scan with the Lucifer AstraX phone app'
+    ui.code.innerHTML = 'Backup snapshot<b>' + code.length + ' chars</b>'
+    ui.addr.textContent = 'Sources, favourites, appearance and settings'
+    ui.clients.textContent = 'On the phone: Phone remote & sync \u2192 Import backup QR.'
+    return
+  }
   if (kind === 'unsupported' || (info && info.unsupported)) {
     ui.status.textContent = 'Phone Remote not supported on this TV'
     ui.status.classList.add('bad')
@@ -773,6 +809,7 @@ function remoteRenderDialogInfo() {
 
 function openRemoteDialog() {
   if (remoteDialog) { remoteRenderDialogInfo(); return }
+  remoteBackupQrMode = false
   const screen = $('.screen') || document.getElementById('app') || document.body
   remoteEnsureStyle()
   const bg = document.createElement('div')
@@ -804,6 +841,11 @@ function openRemoteDialog() {
     actions.appendChild(b)
     return b
   }
+  const backupQrBtn = mkBtn('Backup QR', 'ghost', () => {
+    remoteBackupQrMode = !remoteBackupQrMode
+    if (remoteDialog) remoteDialog.qrUrl = ''
+    remoteRenderDialogInfo()
+  })
   let exportBtn = null, importBtn = null
   if (remoteHostKind() === 'desktop') {
     exportBtn = mkBtn('Export backup', 'ghost', () => remoteDesktopExport())
@@ -815,7 +857,7 @@ function openRemoteDialog() {
   bg.appendChild(dlg); screen.appendChild(bg)
   let prevFocus = null
   try { prevFocus = window.__v && typeof window.__v.focused === 'function' ? window.__v.focused() : null } catch { prevFocus = null }
-  remoteDialog = { bg: bg, dlg: dlg, qr: qr, status: status, code: code, addr: addr, clients: clients, exportBtn: exportBtn, importBtn: importBtn, forgetBtn: forgetBtn, doneBtn: doneBtn, prevFocus: prevFocus, qrUrl: '' }
+  remoteDialog = { bg: bg, dlg: dlg, qr: qr, status: status, code: code, addr: addr, clients: clients, backupQrBtn: backupQrBtn, exportBtn: exportBtn, importBtn: importBtn, forgetBtn: forgetBtn, doneBtn: doneBtn, prevFocus: prevFocus, qrUrl: '' }
   try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
   try { if (window.__v && typeof window.__v.focus === 'function') window.__v.focus(doneBtn) } catch { /* ignore */ }
   bg.addEventListener('click', (ev) => { if (ev.target === bg) closeRemoteDialog(true) })
@@ -827,6 +869,7 @@ function closeRemoteDialog(restoreFocus) {
   const ui = remoteDialog
   if (!ui) return
   remoteDialog = null
+  remoteBackupQrMode = false
   try { if (ui.bg && ui.bg.parentNode) ui.bg.parentNode.removeChild(ui.bg) } catch { /* ignore */ }
   try {
     const api = window.__vistaarSourceApi
@@ -887,6 +930,7 @@ window.__luciferRemote = {
   _test: {
     key: remoteHandleKey, search: remoteSearch, streamBox: remoteSendStreamBox, sync: remoteImportSync,
     poll: remotePollOnce, exportSync: remoteExportSync, qrSvg: remoteQrSvg, hostKind: remoteHostKind,
+    backupCode: remoteBackupCode, setBackupMode: (v) => { remoteBackupQrMode = !!v; if (remoteDialog) remoteDialog.qrUrl = ''; remoteRenderDialogInfo() },
   },
 }
 

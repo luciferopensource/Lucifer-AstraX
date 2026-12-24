@@ -31,6 +31,53 @@
           var send = function (play) {
             try {
               var p = play || {};
+              var srcMap = (view && view.__srcMap) || (chosen && chosen.__srcMap) || {};
+              var srcIds = (view && view.__srcIds) || (chosen && chosen.__srcIds) || Object.keys(srcMap);
+              var curSrc = (view && view.__srcCurrent) || '';
+              var srcNames = {};
+              try {
+                var sl = (window.__vistaarSourceApi && typeof window.__vistaarSourceApi.list === 'function') ? window.__vistaarSourceApi.list() : [];
+                for (var si = 0; si < sl.length; si++) srcNames[sl[si].id] = sl[si].name || sl[si].id;
+              } catch (sx) {}
+              var mirrors = [], seenMirror = {};
+              function addMirror(sid, m) {
+                if (!m || !m.url || !/^https?:\/\//i.test(String(m.url))) return;
+                var key = String(sid || '') + '|' + String(m.url);
+                if (seenMirror[key]) return;
+                seenMirror[key] = 1;
+                mirrors.push({
+                  sourceId: String(sid || ''),
+                  sourceName: String(srcNames[sid] || sid || 'Source'),
+                  url: String(m.url),
+                  dash: !!m.dash || /\.mpd(\?|$)/i.test(String(m.url)),
+                  headers: m.headers || {},
+                  ua: m.ua || '',
+                  ref: m.ref || '',
+                  clearKeys: m.clearKeys || {},
+                  licenseUrl: m.licenseUrl || ''
+                });
+              }
+              if (curSrc && srcMap[curSrc]) addMirror(curSrc, srcMap[curSrc]);
+              for (var mi = 0; mi < srcIds.length; mi++) {
+                var sid = srcIds[mi];
+                if (sid === curSrc) continue;
+                if (srcMap[sid]) addMirror(sid, srcMap[sid]);
+              }
+              for (var sk in srcMap) if (Object.prototype.hasOwnProperty.call(srcMap, sk) && sk !== curSrc) addMirror(sk, srcMap[sk]);
+              var primaryUrl = p.url || view.url || '';
+              if (primaryUrl && !seenMirror[String(view.__srcCurrent || curSrc || '') + '|' + String(primaryUrl)]) {
+                var hasPrimary = false;
+                for (var mj = 0; mj < mirrors.length; mj++) if (mirrors[mj].url === String(primaryUrl)) { hasPrimary = true; break; }
+                if (!hasPrimary) mirrors.unshift({
+                  sourceId: String(view.__srcCurrent || curSrc || ''),
+                  sourceName: String(srcNames[view.__srcCurrent || curSrc] || view.__srcCurrent || curSrc || 'Source'),
+                  url: String(primaryUrl),
+                  dash: !!p.dash || /\.mpd(\?|$)/i.test(String(primaryUrl)),
+                  headers: view.headers || {}, ua: view.ua || '', ref: view.ref || '',
+                  clearKeys: p.clearKeys || view.clearKeys || {},
+                  licenseUrl: p.clearKeyUrl || view.licenseUrl || view.clearKeyUrl || ''
+                });
+              }
               var payload = {
                 name: view.name || chosen && chosen.name || '',
                 id: view.id || chosen && chosen.id || '',
@@ -41,7 +88,10 @@
                 ua: view.ua || '',
                 ref: view.ref || '',
                 clearKeys: p.clearKeys || view.clearKeys || {},
-                licenseUrl: p.clearKeyUrl || view.licenseUrl || view.clearKeyUrl || ''
+                licenseUrl: p.clearKeyUrl || view.licenseUrl || view.clearKeyUrl || '',
+                sourceId: String(view.__srcCurrent || curSrc || ''),
+                sourceName: String(srcNames[view.__srcCurrent || curSrc] || ''),
+                mirrors: mirrors
               };
               window.AndroidTV.playStream(JSON.stringify(payload));
             } catch (e) {
