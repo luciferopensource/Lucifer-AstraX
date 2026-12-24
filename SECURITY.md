@@ -10,11 +10,11 @@ Security fixes are applied to the current released line. Older releases are not 
 
 | Platform | Supported version | Released |
 |---|---|---|
-| Android phone (`com.luciferopensource.iptv`) | **2.1.2** (code 19) | 2026-12-24 |
-| Windows desktop (`com.vistaar.desktop`) | **2.1.2** | 2026-12-24 |
-| Android TV (`com.vistaar.tv`) | **0.13.2** (code 16) | 2026-12-24 |
-| LG webOS (`com.luciferopensource.iptv.webos`) | **0.13.2** | 2026-12-24 |
-| Samsung Tizen (`LuciferOpenSrc.LuciferTV`) | **0.13.2** (unsigned WGT) | 2026-12-24 |
+| Android phone (`com.luciferopensource.iptv`) | **2.1.3** (code 20) | 2026-12-24 |
+| Windows desktop (`com.vistaar.desktop`) | **2.1.3** | 2026-12-24 |
+| Android TV (`com.vistaar.tv`) | **0.13.3** (code 17) | 2026-12-24 |
+| LG webOS (`com.luciferopensource.iptv.webos`) | **0.13.3** | 2026-12-24 |
+| Samsung Tizen (`LuciferOpenSrc.LuciferTV`) | **0.13.3** (unsigned WGT) | 2026-12-24 |
 
 The **Beta** update channel is a pre-release preview and is not supported for security-critical deployments.
 
@@ -30,7 +30,7 @@ Because no dedicated security contact is published in this repository, use the f
 
 ### What to Include
 
-- Affected component and platform (for example, Android phone 2.1.2, Android TV 0.13.2, desktop 2.1.2, webOS/Tizen 0.13.2, LAN remote server, overlay, build/publish scripts).
+- Affected component and platform (for example, Android phone 2.1.3, Android TV 0.13.3, desktop 2.1.3, webOS/Tizen 0.13.3, LAN remote server, overlay, build/publish scripts).
 - A concise description of the issue and its security impact.
 - Reproduction steps or a proof of concept sufficient to confirm the findings, without exploiting third-party systems or other users.
 - Whether the issue is already public and any suggested mitigation.
@@ -50,7 +50,7 @@ This is a community open-source project. No response-time SLA, bug bounty, payme
 - **Desktop installer launch:** after SHA-256 verification, the Windows updater runs the downloaded NSIS installer through a generated command script (`cmd.exe /d /s /c`). Contributing changes in this area requires particular care.
 - **Tizen packages are unsigned** in the repository and must be signed externally with a Samsung/Tizen certificate profile before installation.
 
-### Windows Desktop (Electron 2.1.2)
+### Windows Desktop (Electron 2.1.3)
 
 - Renderer windows run with `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true` and `webSecurity: true`; DevTools are disabled in packaged builds unless `VISTAAR_DEVTOOLS=1`.
 - The app is served from a custom `vistaar://app/` protocol with a path-traversal guard and a restrictive Content-Security-Policy; external navigation and new-window requests are restricted, and HTTPS links open in the system browser.
@@ -59,7 +59,7 @@ This is a community open-source project. No response-time SLA, bug bounty, payme
 - The playback proxy binds to `127.0.0.1` on a random port and serves remembered stream URLs with per-session tokens/headers.
 - File exports and imports use native save/open dialogs; the remote sync backup import accepts JSON files and should be validated before use.
 
-### Android Phone (2.1.2)
+### Android Phone (2.1.3)
 
 - Packages: `com.luciferopensource.iptv`; `allowBackup=false`; no exported activities other than the launcher activity; `ReminderBootReceiver` is exported only for the required system broadcasts (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, `TIMEZONE_CHANGED`).
 - Permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA` (QR pairing scan), `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` and `REQUEST_INSTALL_PACKAGES` (in-app update installation).
@@ -68,14 +68,14 @@ This is a community open-source project. No response-time SLA, bug bounty, payme
 - Parental controls and Kids Mode are parental-guidance features, not a security boundary against a determined device owner with root access.
 - DVR/download files are written to the app's external files directory (`Movies/Lucifer AstraX/`) and shared via `FileProvider` with read permission only where required; DRM/ClearKey/DASH/encrypted HLS recording is refused.
 
-### Android TV (0.13.2)
+### Android TV (0.13.3)
 
 - WebView loads local assets from `file:///android_asset/web/index.html` only. The WebView has JavaScript enabled, file and content access enabled, file-URL access enabled, mixed content allowed, and WebView remote debugging is gated on the application's debuggable flag in `MainActivity` (the published Android TV APK is a debug-signed build, so remote debugging is available in those packages; non-debuggable builds keep it disabled).
 - A JavaScript interface named `AndroidTV` exposes a Luna-style bridge, clipboard copy, voice search, update download, Watch Next sync, native player launch and remote-control operations. `shouldOverrideUrlLoading` restricts navigation to the application's local assets; external URLs are opened via system intents rather than inside the WebView.
 - The local WebView HTTP proxy (`LocalProxy`) binds to `127.0.0.1` with a random per-process token in the path and allows only configured hosts; it exists to forward stream headers to the WebView player.
 - LAN Phone Remote server and pairing behaviour match the shared remote protocol described below.
 
-### LG webOS / Samsung Tizen (0.13.2)
+### LG webOS / Samsung Tizen (0.13.3)
 
 - Both platforms run the shared TV web bundle. The webOS package includes the helper Node service (`updates/webos-service/service.js`, `remote-server.js`) that provides the LAN remote server and service integration.
 - Tizen widgets cannot host the inbound LAN remote server; the application explains this.

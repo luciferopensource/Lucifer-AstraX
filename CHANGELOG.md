@@ -11,6 +11,19 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.3] — 2026-12-24
+
+**Platform versions:** Android phone 2.1.3 (code 20) · Windows desktop 2.1.3 · Android TV 0.13.3 (code 17) · LG webOS 0.13.3 · Samsung Tizen 0.13.3.
+
+Release: `updates-20261224-121023` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261224-121023).
+
+### Fixed
+
+- **Favourites & Collections and Playback Diagnostics theme:** both screens no longer force a hardcoded dark background; they now use the active Light/Dark theme background and text colours. Titles/descriptions are readable in both themes and change immediately when switching theme.
+- **Other custom screens:** TV & Desktop Controls, Profiles/Language and Search & Collections now use theme-aware backgrounds, selected-row/chip colours and text contrast. The white strip on the right side (letterbox mismatch between a dark custom screen and the Light theme page) is removed.
+- **Diagnostics details:** status badges and the log panel now use theme-aware surfaces and readable light-theme contrast.
+- Includes all 2.1.2 automatic live TV guide features and 2.1.1/audit fixes.
+
 ## [2.1.2] — 2026-12-24
 
 **Platform versions:** Android phone 2.1.2 (code 19) · Windows desktop 2.1.2 · Android TV 0.13.2 (code 16) · LG webOS 0.13.2 · Samsung Tizen 0.13.2.

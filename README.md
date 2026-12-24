@@ -16,11 +16,11 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.2 (code 19) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.2 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.2 (code 16) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS TV | 0.13.2 | `Lucifer-AstraX-webOS-0.13.2.ipk` |
-| Samsung Tizen TV (unsigned WGT) | 0.13.2 | `Lucifer-AstraX-Tizen-0.13.2.wgt` |
+| Android phone | 2.1.3 (code 20) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.3 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.3 (code 17) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS TV | 0.13.3 | `Lucifer-AstraX-webOS-0.13.3.ipk` |
+| Samsung Tizen TV (unsigned WGT) | 0.13.3 | `Lucifer-AstraX-Tizen-0.13.3.wgt` |
 
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
@@ -34,7 +34,14 @@ All builds are published with SHA-256 hashes in
 > certificate profile before installing. Tizen web widgets cannot host the
 > inbound LAN phone-remote server (the app explains this).
 
-## Latest update — 2.1.2 / TV 0.13.2 / phone 2.1.2
+## Latest update — 2.1.3 / TV 0.13.3 / phone 2.1.3
+
+- **Theme & readability fix:** Favourites & Collections, Playback Diagnostics, TV & Desktop Controls, Profiles/Language and Search screens now follow the selected Light/Dark theme instead of using a hardcoded dark background. Titles, descriptions, cards, badges, diagnostics logs and selected rows update immediately when switching theme; the white strip on the right side (theme letterbox mismatch) is fixed.
+- **Includes 2.1.2:** automatic live TV guide — current programme titles under Home channel cards and in Browse rows, plus guide/player NOW/NEXT for Free TV and StreamBox/JioTV channels; compact EPG index refreshed daily by GitHub Actions and cached for 6 hours.
+- **Includes 2.1.1 / audit fixes:** closable Recent channels bar, See all focus/Back fix, Recent channels strip toggle, complete Lucifer AstraX branding and security/reliability hardening.
+- Package IDs and signing keys are unchanged so existing installs update in place and keep data. Samsung Tizen WGT remains unsigned.
+
+## Previous update — 2.1.2 / TV 0.13.2 / phone 2.1.2
 
 - **Automatic live TV guide on every channel:** current programme titles now appear under Home channel cards and in Browse channel rows, and the guide screen and player NOW/NEXT work for Free TV and StreamBox/JioTV channels. A compact EPG index (Open-EPG, OTT EPG/JioTV, BDIX and IPTV-EPG India sources) is refreshed daily by GitHub Actions, fetched in the background and cached for 6 hours — on Windows, Android phones, Android TV, LG webOS and Samsung Tizen.
 - **Previous 2.1.1 fixes included:** closable Recent channels bar with Back/Escape support, restored See all focus/Back navigation, Recent channels strip toggle in TV & Desktop Controls, complete Lucifer AstraX branding and the security/reliability audit fixes.
@@ -217,19 +224,20 @@ cd LUCIFER-OPEN-SOURCE-IPTV\android
 gradle :app:assembleRelease
 
 # Android TV (same debug signing key as previous builds)
-node updates\build-androidtv.cjs 0.13.2 --build
+node updates\build-androidtv.cjs 0.13.3 --build
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.2
+node updates\build-tv-ipk.cjs 0.13.3
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.2
+node updates\build-tv-wgt.cjs 0.13.3
 
 # Publish manifest + artifacts to GitHub releases and mirror latest.json
 node updates\publish-update.cjs --github
 ```
 
 See [`updates/README.md`](updates/README.md),
+[`updates/ASTRAX-2.1.3-REPORT.md`](updates/ASTRAX-2.1.3-REPORT.md),
 [`updates/ASTRAX-2.1.2-REPORT.md`](updates/ASTRAX-2.1.2-REPORT.md),
 [`updates/ASTRAX-2.1.1-REPORT.md`](updates/ASTRAX-2.1.1-REPORT.md),
 [`updates/ASTRAX-2.1.0-REPORT.md`](updates/ASTRAX-2.1.0-REPORT.md),
