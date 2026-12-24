@@ -1,6 +1,7 @@
 'use strict'
-/* Generates the Lucifer AstraX premium brand assets (SVG source + PNG variants)
- * and applies launcher/splash icons to the Windows/TV and Android phone sources. */
+/* Generates the Lucifer AstraX professional brand assets (SVG source + PNG
+ * variants) and applies launcher/splash icons to the Windows/TV and Android
+ * phone sources. Also refreshes the overlay brand mark used in the shared UI. */
 const fs = require('fs')
 const path = require('path')
 const sharp = require(path.resolve(__dirname, '../../lucifer-astrax/desktop/node_modules/sharp'))
@@ -13,83 +14,57 @@ function iconSvg(opts = {}) {
   const tx = 512 - 512 * scale
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="40%" r="82%">
-      <stop offset="0" stop-color="#1D2256"/>
-      <stop offset="0.42" stop-color="#0C0F26"/>
-      <stop offset="0.78" stop-color="#060812"/>
-      <stop offset="1" stop-color="#03040A"/>
-    </radialGradient>
-    <radialGradient id="nebula" cx="50%" cy="44%" r="50%">
-      <stop offset="0" stop-color="#8B6BFF" stop-opacity="0.34"/>
-      <stop offset="0.52" stop-color="#38E8FF" stop-opacity="0.09"/>
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111B36"/>
+      <stop offset="0.48" stop-color="#080D1C"/>
+      <stop offset="1" stop-color="#03050B"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="72%" cy="18%" r="75%">
+      <stop offset="0" stop-color="#4F7DFF" stop-opacity="0.26"/>
+      <stop offset="0.42" stop-color="#6F5CFF" stop-opacity="0.09"/>
       <stop offset="1" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="gold" x1="0" y1="0.1" x2="0.9" y2="1">
-      <stop offset="0" stop-color="#FFF8E3"/>
-      <stop offset="0.22" stop-color="#F8E1A2"/>
-      <stop offset="0.46" stop-color="#DCAE55"/>
-      <stop offset="0.68" stop-color="#A06E26"/>
-      <stop offset="0.84" stop-color="#E7BB60"/>
-      <stop offset="1" stop-color="#FFF1C8"/>
+    <radialGradient id="warm" cx="18%" cy="86%" r="62%">
+      <stop offset="0" stop-color="#E8B45A" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0.10" y1="0" x2="0.88" y2="1">
+      <stop offset="0" stop-color="#FFF8E4"/>
+      <stop offset="0.24" stop-color="#F7DC9A"/>
+      <stop offset="0.52" stop-color="#E1B15B"/>
+      <stop offset="0.76" stop-color="#B77F2F"/>
+      <stop offset="1" stop-color="#F3D085"/>
     </linearGradient>
     <linearGradient id="goldEdge" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FFFDF3"/>
-      <stop offset="0.5" stop-color="#F1CE7E"/>
-      <stop offset="1" stop-color="#8C5E1E"/>
+      <stop offset="0" stop-color="#FFFDF5" stop-opacity="0.85"/>
+      <stop offset="0.5" stop-color="#F3D58E" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#7D521A" stop-opacity="0.55"/>
     </linearGradient>
-    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#38E8FF"/>
-      <stop offset="0.48" stop-color="#7C5CFF"/>
-      <stop offset="1" stop-color="#F7DE9A"/>
+    <linearGradient id="ice" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.55" stop-color="#C6ECFF"/>
+      <stop offset="1" stop-color="#72CAFF"/>
     </linearGradient>
-    <linearGradient id="xRay" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#C4B5FD" stop-opacity="0.05"/>
-      <stop offset="0.5" stop-color="#38E8FF" stop-opacity="0.75"/>
-      <stop offset="1" stop-color="#7C5CFF" stop-opacity="0.05"/>
-    </linearGradient>
-    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+    <radialGradient id="starGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#8FE4FF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#8FE4FF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%">
       <feGaussianBlur stdDeviation="16"/>
     </filter>
-    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="5"/>
-    </filter>
   </defs>
-  ${bg ? `<rect width="1024" height="1024" fill="url(#bg)"/>
-  <rect width="1024" height="1024" fill="url(#nebula)"/>
-  <g fill="#DCE8FF">
-    <circle cx="168" cy="184" r="2.4" opacity=".55"/><circle cx="842" cy="146" r="2" opacity=".5"/>
-    <circle cx="906" cy="698" r="2.6" opacity=".45"/><circle cx="132" cy="724" r="2.2" opacity=".4"/>
-    <circle cx="760" cy="852" r="1.8" opacity=".45"/><circle cx="268" cy="864" r="2" opacity=".35"/>
-    <circle cx="712" cy="116" r="1.6" opacity=".45"/><circle cx="312" cy="132" r="1.6" opacity=".4"/>
-  </g>` : ''}
+  ${bg ? `<rect width="1024" height="1024" fill="url(#plate)"/>
+  <rect width="1024" height="1024" fill="url(#halo)"/>
+  <rect width="1024" height="1024" fill="url(#warm)"/>
+  <rect x="28" y="28" width="968" height="968" rx="216" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3"/>
+  <rect x="46" y="46" width="932" height="932" rx="200" fill="none" stroke="#F5D58C" stroke-opacity="0.18" stroke-width="2"/>` : ''}
   <g transform="translate(${tx} ${tx}) scale(${scale})">
-    <g transform="rotate(-27 512 528)">
-      <ellipse cx="512" cy="528" rx="404" ry="152" fill="none" stroke="url(#ring)" stroke-width="14" opacity=".55" filter="url(#glow)"/>
-      <ellipse cx="512" cy="528" rx="404" ry="152" fill="none" stroke="url(#ring)" stroke-width="5.5" opacity=".95"/>
-      <circle cx="914" cy="528" r="9" fill="#F8FBFF"/>
-      <circle cx="110" cy="528" r="5" fill="#7C5CFF"/>
-    </g>
-    <g transform="rotate(27 512 528)" opacity=".28">
-      <ellipse cx="512" cy="528" rx="356" ry="122" fill="none" stroke="#C4B5FD" stroke-width="2.5"/>
-    </g>
-    <g stroke="url(#xRay)" stroke-width="18" stroke-linecap="round" fill="none" opacity=".7">
-      <line x1="300" y1="316" x2="724" y2="740"/>
-      <line x1="724" y1="316" x2="300" y2="740"/>
-    </g>
-    <path d="M512 214 L826 806 H706 L654 706 H370 L318 806 H198 Z M512 402 L424 602 H600 Z" fill="#E7BB60" fill-rule="evenodd" opacity=".45" filter="url(#glow)"/>
-    <path d="M512 214 L826 806 H706 L654 706 H370 L318 806 H198 Z M512 402 L424 602 H600 Z" fill="url(#gold)" fill-rule="evenodd" stroke="url(#goldEdge)" stroke-width="6" stroke-linejoin="round"/>
-    <path d="M498 250 L232 764" stroke="#FFFDF2" stroke-width="5" stroke-linecap="round" opacity=".6"/>
-    <path d="M512 214 L826 806" stroke="#FFF3D0" stroke-width="4" stroke-linecap="round" opacity=".5"/>
-    <path d="M382 686 H634" stroke="#7A4F16" stroke-width="4" stroke-linecap="round" opacity=".5"/>
-    <g transform="translate(512 174)">
-      <path d="M0 -88 C9 -28 24 -14 84 0 C24 14 9 28 0 88 C-9 28 -24 14 -84 0 C-24 -14 -9 -28 0 -88 Z" fill="#BFEFFF" filter="url(#glow)"/>
-      <path d="M0 -78 C8 -25 21 -12 74 0 C21 12 8 25 0 78 C-8 25 -21 12 -74 0 C-21 -12 -8 -25 0 -78 Z" fill="#F6FDFF"/>
-      <path d="M0 -52 C4 -16 12 -8 42 0 C12 8 4 16 0 52 C-4 16 -12 8 -42 0 C-12 -8 -4 -16 0 -52 Z" fill="#FFFFFF"/>
-    </g>
-    <g fill="#F6FDFF" filter="url(#soft)">
-      <path d="M846 262 C850 284 856 290 878 294 C856 298 850 304 846 326 C842 304 836 298 814 294 C836 290 842 284 846 262 Z" opacity=".95"/>
-      <path d="M196 742 C199 758 204 763 220 766 C204 769 199 774 196 790 C193 774 188 769 172 766 C188 763 193 758 196 742 Z" opacity=".85"/>
-    </g>
+    <path d="M512 190 L818 818 H706 L650 692 H374 L318 818 H206 Z" fill="#000000" opacity="0.45" filter="url(#softShadow)" transform="translate(0 18)"/>
+    <path d="M512 190 L818 818 H706 L650 692 H374 L318 818 H206 Z M512 348 L412 602 H612 Z" fill="url(#gold)" fill-rule="evenodd" stroke="url(#goldEdge)" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M214 808 H706" stroke="#FFF3D2" stroke-opacity="0.25" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="512" cy="512" r="74" fill="url(#starGlow)" opacity="0.8"/>
+    <path d="M512 462 C518 498 527 508 558 512 C527 516 518 526 512 562 C506 526 497 516 466 512 C497 508 506 498 512 462 Z" fill="url(#ice)"/>
+    <circle cx="512" cy="512" r="5" fill="#FFFFFF"/>
   </g>
 </svg>`
 }
@@ -147,6 +122,17 @@ async function writeAll() {
   for (const f of ['ic_splash_mark.xml', 'ic_launcher_foreground.xml', 'ic_launcher_monochrome.xml']) {
     const p = path.join(phoneRes, 'drawable', f)
     if (fs.existsSync(p)) fs.unlinkSync(p)
+  }
+
+  // Keep the shared UI overlay brand mark in sync with the generated logo.
+  const overlayPath = path.join(ROOT, 'lucifer-astrax', 'desktop', 'overlay', 'desktop-overlay.js')
+  if (fs.existsSync(overlayPath)) {
+    const markB64 = fs.readFileSync(path.join(OUT, 'astraX-mark-320.png')).toString('base64')
+    const ov = fs.readFileSync(overlayPath, 'utf8')
+    const next = ov.replace(/const ASTRAX_MARK_DATA = 'data:image\/png;base64,[^']*'/, "const ASTRAX_MARK_DATA = 'data:image/png;base64," + markB64 + "'")
+    if (next === ov) throw new Error('overlay ASTRAX_MARK_DATA not found')
+    fs.writeFileSync(overlayPath, next)
+    console.log('updated overlay ASTRAX_MARK_DATA (' + markB64.length + ' base64 chars)')
   }
   console.log('brand assets generated and applied to desktop + phone icon sources')
 }
