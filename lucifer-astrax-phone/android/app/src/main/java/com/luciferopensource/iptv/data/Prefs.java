@@ -44,7 +44,14 @@ public final class Prefs {
         }
         // Install the persisted editable source list before any screen loads
         // the catalogue. Existing installs without a saved list get the new
-        // built-in defaults; user data (favourites/languages/settings) is kept.
+        // built-in defaults; older saved lists get the PlugX playlist defaults
+        // once, without duplicating entries or discarding custom sources.
+        List<SourceConfig> initialSources = sources();
+        if (!plain.getBoolean("sourcesPlugxV1", false)) {
+            List<SourceConfig> merged = Sources.withPlugxDefaults(initialSources);
+            if (merged.size() != initialSources.size()) saveSources(merged);
+            plain.edit().putBoolean("sourcesPlugxV1", true).apply();
+        }
         Sources.setAll(sources());
         ensureProfiles();
     }

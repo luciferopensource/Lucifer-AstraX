@@ -2574,14 +2574,27 @@
 
   function normalizeSourceUri(value) {
     const s = String(value == null ? '' : value).trim()
+    if (!s) return ''
     let m = /^([0-9a-fA-F]{32})$/.exec(s)
     if (m) return 'streambox://open/' + m[1].toLowerCase()
     m = /^streambox:\/\/open\/([0-9a-fA-F]{32})\/?$/i.exec(s)
-    return m ? 'streambox://open/' + m[1].toLowerCase() : ''
+    if (m) return 'streambox://open/' + m[1].toLowerCase()
+    if (/^https?:\/\/[^\s]+$/i.test(s) && s.length <= 2048) return s
+    return ''
+  }
+  function isPlaylistUri(uri) { return /^https?:\/\//i.test(String(uri || '')) }
+  function sourceShortUri(uri) {
+    const s = String(uri || '')
+    if (!isPlaylistUri(s)) return s.slice(-32)
+    try {
+      const u = new URL(s)
+      const p = u.pathname && u.pathname !== '/' ? u.pathname : ''
+      return (u.hostname + p + (u.search ? '?' + u.search.slice(1) : '')).slice(0, 46)
+    } catch { return s.slice(0, 46) }
   }
   function cleanSourceName(value, fallback) {
     const s = String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 48)
-    return s || fallback || 'StreamBox'
+    return s || fallback || 'Source'
   }
   function readSourceList() {
     const api = window.__vistaarSourceApi
@@ -2589,7 +2602,7 @@
     if (api && typeof api.list === 'function') { try { live = api.list() || [] } catch { live = [] } }
     return live.map((s) => ({
       id: String(s.id),
-      name: cleanSourceName(s.name, 'StreamBox'),
+      name: cleanSourceName(s.name, 'Source'),
       uri: normalizeSourceUri(s.uri) || String(s.uri || ''),
     }))
   }
@@ -2612,7 +2625,7 @@
     const list = readSourceList()
     const main = list.find((s) => s.id === 'main-streambox')
     const cur = normalizeSourceUri(v.store.playlistUrl)
-    if (main && cur && main.uri !== cur) {
+    if (main && /^streambox:\/\//i.test(cur) && main.uri !== cur) {
       main.uri = cur
       pushSourceList(list)
     }
@@ -2620,14 +2633,14 @@
   function nextSourceName(list) {
     const names = new Set((list || []).map((s) => String(s.name || '').toLowerCase()))
     let n = (list || []).length + 1
-    let name = 'StreamBox ' + n
-    while (names.has(name.toLowerCase())) { n++; name = 'StreamBox ' + n }
+    let name = 'Source ' + n
+    while (names.has(name.toLowerCase())) { n++; name = 'Source ' + n }
     return name
   }
   function sourceStatusText(s, Bt) {
-    const token = s.uri.slice(-32)
-    const short = token.length >= 32 ? token.slice(0, 6) + '\u2026' + token.slice(-4) : token
-    const state = sourceAvailable(s.id, Bt) ? 'StreamBox source' : (Bt && Bt.loading ? 'Loading feed\u2026' : 'Unavailable right now')
+    const short = sourceShortUri(s.uri)
+    const kind = isPlaylistUri(s.uri) ? 'Playlist link' : 'StreamBox source'
+    const state = sourceAvailable(s.id, Bt) ? kind : (Bt && Bt.loading ? 'Loading feed\u2026' : 'Unavailable right now')
     let htxt = ''
     try { htxt = typeof healthStatusText === 'function' ? healthStatusText(s.id) : '' } catch { htxt = '' }
     return state + '  \u00b7  ' + short + (htxt ? '  \u00b7  ' + htxt : '')
@@ -2696,8 +2709,7 @@
     const main = nextList.find((s) => s.id === 'main-streambox')
     const streamOn = /^streambox:\/\/open\//i.test(String(he.playlistUrl || ''))
     if (nextList.length) {
-      if (main) he.playlistUrl = main.uri
-      else if (!streamOn) he.playlistUrl = nextList[0].uri
+      he.playlistUrl = main ? main.uri : nextList[0].uri
     } else if (streamOn) {
       he.playlistUrl = typeof Bt.normalUrl === 'function' ? Bt.normalUrl() : (he.freeBaseUrl || '')
     }
@@ -2712,7 +2724,7 @@
       toast('Refreshing sources\u2026')
       refreshManagedSources()
     } else if (structural && !nextList.length) {
-      toast('All StreamBox sources removed')
+      toast('All sources removed')
     }
   }
   function dialogButton(label, cls, key, onClick) {
@@ -2776,31 +2788,31 @@
     dlg.className = 'dlg srcdlg vs-srcedit' + (isTV ? ' tv' : '')
 
     const title = document.createElement('h3')
-    title.textContent = isEdit ? 'Edit StreamBox Source' : 'Add StreamBox Source'
+    title.textContent = isEdit ? 'Edit Source' : 'Add Source'
     const lead = document.createElement('div')
     lead.className = 'lead'
     lead.textContent = isTV
       ? (isEdit
-        ? 'Choose Title or StreamBox ID, type with the on-screen keyboard, then select Save changes. Changing the ID reloads its channels.'
-        : 'Choose Title or StreamBox ID, type with the on-screen keyboard, then select Add source. Title is optional.')
+        ? 'Choose Title or Link, type with the on-screen keyboard, then select Save changes. Changing the link reloads its channels.'
+        : 'Choose Title or Link, type with the on-screen keyboard, then select Add source. Title is optional.')
       : (isEdit
-        ? 'Rename this source or replace its StreamBox ID. Changing the ID reloads its channels after saving.'
-        : 'Give the new source a title and paste its StreamBox link or 32-character token. Ctrl+V paste works in both fields.')
+        ? 'Rename this source or replace its link. Changing the link reloads its channels after saving. Ctrl+V paste works in both fields.'
+        : 'Give the new source a title and paste an M3U/M3U8/PHP playlist URL, a StreamBox link or its 32-character token.')
 
     const f1 = document.createElement(isTV ? 'div' : 'label'); f1.className = 'vs-field'
     const l1 = document.createElement('span'); l1.className = 'vs-flabel'; l1.textContent = 'Title'
     const in1 = document.createElement('input')
     in1.className = 'vs-text-input'; in1.type = 'text'; in1.maxLength = 48
-    in1.spellcheck = false; in1.autocomplete = 'off'; in1.placeholder = 'e.g. Main StreamBox'
+    in1.spellcheck = false; in1.autocomplete = 'off'; in1.placeholder = 'e.g. PlugX JIO TV'
     in1.value = isEdit ? source.name : ''
     f1.appendChild(l1); f1.appendChild(in1)
 
     const f2 = document.createElement(isTV ? 'div' : 'label'); f2.className = 'vs-field'
-    const l2 = document.createElement('span'); l2.className = 'vs-flabel'; l2.textContent = 'StreamBox ID / link'
+    const l2 = document.createElement('span'); l2.className = 'vs-flabel'; l2.textContent = 'Playlist URL / StreamBox link'
     const in2 = document.createElement('input')
-    in2.className = 'vs-text-input mono'; in2.type = 'text'; in2.maxLength = 200
+    in2.className = 'vs-text-input mono'; in2.type = 'text'; in2.maxLength = 2048
     in2.spellcheck = false; in2.autocomplete = 'off'; in2.autocapitalize = 'off'
-    in2.placeholder = 'streambox://open/\u2026 or 32-character token'
+    in2.placeholder = 'https://\u2026.m3u | .m3u8 | .php or streambox://open/\u2026'
     in2.value = isEdit ? source.uri : ''
     f2.appendChild(l2); f2.appendChild(in2)
 
@@ -2819,7 +2831,7 @@
     const tvAppend = (ch) => {
       if (!tv) return
       const target = tvActiveInput()
-      const max = target === in1 ? 48 : 200
+      const max = target === in1 ? 48 : 2048
       if (target.value.length >= max) return
       target.value += ch
       target.dispatchEvent(new Event('input', { bubbles: true }))
@@ -2846,8 +2858,8 @@
     function tvPaint() {
       if (!tv) return
       const pairs = [
-        [tv.box1, in1, 'Optional title — e.g. JioTv Plus'],
-        [tv.box2, in2, 'streambox://open/… or 32-character token'],
+        [tv.box1, in1, 'Optional title — e.g. PlugX JIO TV'],
+        [tv.box2, in2, 'https://… .m3u | .m3u8 | .php or streambox://open/…'],
       ]
       pairs.forEach(([box, input, placeholder]) => {
         const val = String(input.value || '')
@@ -2906,6 +2918,7 @@
         'QWERTYUIOP'.split(''),
         'ASDFGHJKL'.split(''),
         ['Z', 'X', 'C', 'V', 'B', 'N', 'M', '-', '_', '.', '/', ':'],
+        ['?', '&', '=', '%', '+', '#', '@', '~', ',', ';'],
       ].forEach((chars, ri) => addRow(chars.map((ch) => makeKey(ch, () => tvAppend(ch), '', 'ch' + ri + ':' + ch))))
       addRow([
         makeKey('Space', () => tvAppend(' '), 'wide', 'space'),
@@ -2930,7 +2943,7 @@
       const name = cleanSourceName(in1.value, isEdit ? source.name : nextSourceName(ui.state.list))
       const uri = normalizeSourceUri(in2.value)
       if (!uri) {
-        msg.textContent = 'Enter a full streambox://open/\u2026 link or its 32-character token.'
+        msg.textContent = 'Enter an http(s):// playlist URL, a streambox://open/\u2026 link or its 32-character token.'
         msg.classList.add('err')
         if (tv) tvFocusField('uri', true)
         else { in2.focus(); in2.select() }
@@ -2938,7 +2951,7 @@
       }
       const dup = ui.state.list.find((s) => s.uri === uri && (!isEdit || s.id !== source.id))
       if (dup) {
-        msg.textContent = 'That StreamBox link is already used by "' + dup.name + '".'
+        msg.textContent = 'That link is already used by "' + dup.name + '".'
         msg.classList.add('err')
         if (tv) tvFocusField('uri', true)
         else { in2.focus(); in2.select() }
@@ -3010,13 +3023,13 @@
     bg.className = 'dlg-bg vs-dlg vs-srcmgr-bg'
     const dlg = document.createElement('div')
     dlg.className = 'dlg srcdlg vs-srcmgr'
-    const h = document.createElement('h3'); h.textContent = 'StreamBox Sources'
+    const h = document.createElement('h3'); h.textContent = 'Playlist Sources'
     const lead = document.createElement('div'); lead.className = 'lead'
-    lead.textContent = 'Tick the sources to merge, then Apply. Edit renames a source or replaces its StreamBox ID; Remove deletes it; Add Source accepts a new link or 32-character token.'
+    lead.textContent = 'Tick the sources to merge, then Apply. Edit renames a source or replaces its link; Remove deletes it; Add Source accepts an M3U/M3U8/PHP playlist URL, a StreamBox link or 32-character token.'
     const listEl = document.createElement('div'); listEl.className = 'vs-src-list'
     const emptyEl = document.createElement('div'); emptyEl.className = 'vs-src-empty'
     emptyEl.style.marginTop = '8px'
-    emptyEl.textContent = 'No StreamBox sources are configured. Add a StreamBox link or 32-character token to restore channels.'
+    emptyEl.textContent = 'No sources are configured. Add a playlist URL or StreamBox link to restore channels.'
     const foot = document.createElement('div'); foot.className = 'vs-src-foot'
     const addBtn = document.createElement('div'); addBtn.className = 'btn vs-addbtn'
     addBtn.setAttribute('data-f', ''); addBtn.setAttribute('role', 'button'); addBtn.setAttribute('data-vs-key', 'add')
@@ -3117,7 +3130,7 @@
       const edit = document.createElement('div')
       edit.className = 'vs-src-act'
       edit.setAttribute('data-f', ''); edit.setAttribute('role', 'button')
-      edit.setAttribute('title', 'Edit title or replace StreamBox ID')
+      edit.setAttribute('title', 'Edit title or replace playlist link')
       edit.setAttribute('data-vs-key', 'edit:' + s.id)
       edit.innerHTML = svgIcon(SRC_EDIT_ICON, 18) + '<span>' + ((typeof healthSourceBad === 'function' && healthSourceBad(s.id)) ? 'Replace ID' : 'Edit') + '</span>'
       edit.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); disarmRemove(); openSourceEditor(s, 'edit') })
@@ -3150,7 +3163,7 @@
       const allInfo = document.createElement('div'); allInfo.className = 'vs-src-info'
       const allName = document.createElement('div'); allName.className = 'vs-src-name'; allName.textContent = 'All Sources (Merged)'
       const allSub = document.createElement('div'); allSub.className = 'vs-src-sub'
-      allSub.textContent = state.list.length ? 'Every configured StreamBox source (' + state.list.length + ')' : 'No StreamBox sources configured'
+      allSub.textContent = state.list.length ? 'Every configured source (' + state.list.length + ')' : 'No sources configured'
       allInfo.appendChild(allName); allInfo.appendChild(allSub)
       allMain.appendChild(allBox); allMain.appendChild(allInfo)
       allMain.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); disarmRemove(); state.selected = []; paint() })
@@ -3687,7 +3700,7 @@ function remoteApplySources(sync) {
     if (!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(id) || seenId[id]) id = 'src-remote-' + (list.length + 1) + '-' + Date.now().toString(36)
     seenId[id] = 1
     seenUri[uri] = 1
-    list.push({ id: id, name: cleanSourceName(raw.name, 'StreamBox'), uri: uri })
+    list.push({ id: id, name: cleanSourceName(raw.name, 'Source'), uri: uri })
   }
   if (!list.length) return false
   applyManagedSourceList(list, null)
@@ -3914,13 +3927,13 @@ function remoteSearch(text) {
 
 function remoteSendStreamBox(uriRaw, nameRaw, modeRaw) {
   const uri = normalizeSourceUri(uriRaw)
-  if (!uri) { toast('Phone sent an invalid StreamBox link'); return { ok: false, error: 'invalid_link' } }
+  if (!uri) { toast('Phone sent an invalid playlist link'); return { ok: false, error: 'invalid_link' } }
   const isAdd = modeRaw === 'add'
   const list = readSourceList()
   const mainId = 'main-streambox'
   const dup = list.find((s) => s.uri === uri && s.id !== (isAdd ? '' : mainId))
   if (dup) {
-    toast('StreamBox link already used by "' + dup.name + '"')
+    toast('That link is already used by "' + dup.name + '"')
     return { ok: false, error: 'duplicate', name: dup.name }
   }
   const nm = cleanSourceName(nameRaw, '')
@@ -3931,12 +3944,12 @@ function remoteSendStreamBox(uriRaw, nameRaw, modeRaw) {
     if (idx >= 0) {
       next = list.map((s) => s.id === mainId ? { id: mainId, name: nm || s.name, uri: uri } : s)
     } else {
-      next = [{ id: mainId, name: nm || 'Main StreamBox', uri: uri }].concat(list)
+      next = [{ id: mainId, name: nm || 'Main Source', uri: uri }].concat(list)
     }
   } else {
     changedId = 'src-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
     while (list.some((s) => s.id === changedId)) changedId += 'x'
-    next = list.concat([{ id: changedId, name: nm || 'StreamBox', uri: uri }])
+    next = list.concat([{ id: changedId, name: nm || 'Source', uri: uri }])
   }
   applyManagedSourceList(next, 'row:' + changedId)
   if (isAdd) {
@@ -3952,7 +3965,7 @@ function remoteSendStreamBox(uriRaw, nameRaw, modeRaw) {
       }
     } catch { /* ignore */ }
   }
-  toast(isAdd ? 'New StreamBox source received from phone' : 'StreamBox link updated from phone')
+  toast(isAdd ? 'New source received from phone' : 'Source link updated from phone')
   return { ok: true, id: changedId }
 }
 

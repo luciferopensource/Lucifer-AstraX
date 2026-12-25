@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -416,6 +417,8 @@ public final class CatalogRepository {
         } catch (Exception e) {
             long ms = Math.max(0, (System.nanoTime() - t0) / 1000000L);
             String raw = e == null ? "" : String.valueOf(e.getMessage());
+            DiagLog.log("source", source.name + " failed: " + raw);
+            Log.w("LuciferCatalog", source.name + " failed: " + raw);
             boolean expired = looksExpired(raw);
             return SourceResult.fail(source, friendly(e), ms, expired);
         }
@@ -430,6 +433,7 @@ public final class CatalogRepository {
     }
 
     private String resolve(SourceConfig source) throws Exception {
+        if (source != null && source.isDirectPlaylist()) return source.uri.trim();
         String url = RESOLVER + "?token=" + Uri.encode(source.token());
         Request req = new Request.Builder()
                 .url(url)
@@ -712,6 +716,7 @@ public final class CatalogRepository {
         String info = null, ua = "", ref = "";
         Map<String, String> clearKeys = new LinkedHashMap<>();
         String licenseUrl = "";
+        String manifestType = "";
         Map<String, String> extraHeaders = new LinkedHashMap<>();
         for (String raw : text.split("\\r?\\n")) {
             String line = raw.trim();
@@ -721,6 +726,7 @@ public final class CatalogRepository {
                 ref = "";
                 clearKeys = new LinkedHashMap<>();
                 licenseUrl = "";
+                manifestType = "";
                 extraHeaders = new LinkedHashMap<>();
                 continue;
             }
@@ -768,6 +774,9 @@ public final class CatalogRepository {
                 if (eq > 0) {
                     String key = kv.substring(0, eq).trim().toLowerCase(Locale.ROOT);
                     String value = kv.substring(eq + 1).trim();
+                    if (key.equals("inputstream.adaptive.manifest_type")) {
+                        manifestType = value.toLowerCase(Locale.ROOT);
+                    }
                     if (key.equals("inputstream.adaptive.license_key")) {
                         if (value.regionMatches(true, 0, "http://", 0, 7)
                                 || value.regionMatches(true, 0, "https://", 0, 8)) {
@@ -790,10 +799,12 @@ public final class CatalogRepository {
             String inf = info;
             Map<String, String> channelKeys = clearKeys;
             String channelLicense = licenseUrl;
+            String channelManifest = manifestType;
             Map<String, String> channelExtra = extraHeaders;
             info = null;
             clearKeys = new LinkedHashMap<>();
             licenseUrl = "";
+            manifestType = "";
             extraHeaders = new LinkedHashMap<>();
             PipeUrl pipe = splitPipeUrl(line);
             String url = pipe.url;
@@ -811,8 +822,9 @@ public final class CatalogRepository {
             if (lang.isEmpty()) lang = languageOf(name);
             int capDays = 0;
             try { capDays = Integer.parseInt(attr(inf, "catchup-days")); } catch (Exception ignored) { }
+            String format = "mpd".equals(channelManifest) ? "dash" : formatOf(url, "");
             out.add(new ParsedChannel(name, url, attr(inf, "tvg-logo"), attr(inf, "group-title"),
-                    lang, formatOf(url, ""), isHd(name), headers, channelKeys, channelLicense,
+                    lang, format, isHd(name), headers, channelKeys, channelLicense,
                     attr(inf, "tvg-id"), attr(inf, "catchup"), capDays, attr(inf, "catchup-source"),
                     attr(inf, "tvg-country"), isVodUrl(url), Channel.looks4k(name)));
         }

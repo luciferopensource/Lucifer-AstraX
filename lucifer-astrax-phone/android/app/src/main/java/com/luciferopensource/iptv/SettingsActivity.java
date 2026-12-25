@@ -69,11 +69,11 @@ public class SettingsActivity extends BaseActivity {
                 ? expired + " expired · " + ok + "/" + Sources.ALL.size() + " healthy"
                 : ok + "/" + Sources.ALL.size() + " healthy" + (slow > 0 ? " · " + slow + " slow" : "");
         addSection("Library");
-        addRow(R.drawable.ic_source, "StreamBox sources",
+        addRow(R.drawable.ic_source, "Playlist sources",
                 "Choose active sources · add, edit links or remove",
                 Ui.sourceLabel(this), v -> gate(() -> Dialogs.sourceManager(this, prefs, repo(), this::rebuild)));
         addRow(R.drawable.ic_source, "Free TV playlist link",
-                "Paste a StreamBox link and save it as the Main source",
+                "Paste an M3U/M3U8/PHP URL or StreamBox link as the Main source",
                 mainSourceLabel(), v -> gate(() -> Dialogs.freeTvLinkDialog(this, prefs, repo(), this::rebuild)));
         addRow(R.drawable.ic_source, "Phone remote & sync",
                 "Scan TV QR, control TV, send StreamBox links, sync and backup file/QR",

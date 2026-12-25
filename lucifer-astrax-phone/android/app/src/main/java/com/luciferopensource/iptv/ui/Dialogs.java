@@ -71,7 +71,7 @@ public final class Dialogs {
             checked[i + 1] = all || initial.contains(s.id);
         }
         AlertDialog dlg = new MaterialAlertDialogBuilder(c)
-                .setTitle("StreamBox sources")
+                .setTitle("Playlist sources")
                 .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
                     if (which == 0) {
                         checked[0] = isChecked;
@@ -127,7 +127,7 @@ public final class Dialogs {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 8), Ui.dp(ctx, 20), Ui.dp(ctx, 8));
         TextView hint = Ui.text(ctx, "Check the sources to show; leave every source unchecked for "
-                + "All Sources (merged). Tap Edit to rename/remove; use Replace ID when a source is expired or failing.",
+                + "All Sources (merged). Tap Edit to rename or replace a link; Remove deletes a source.",
                 12, p.text2);
         hint.setLineSpacing(0, 1.08f);
         hint.setPadding(0, 0, 0, Ui.dp(ctx, 6));
@@ -148,7 +148,7 @@ public final class Dialogs {
         scroll.addView(box);
 
         AlertDialog dlg = new MaterialAlertDialogBuilder(ctx)
-                .setTitle("StreamBox sources")
+                .setTitle("Playlist sources")
                 .setView(scroll)
                 .setNegativeButton("Close", null)
                 .setNeutralButton("Add source", null)
@@ -219,8 +219,8 @@ public final class Dialogs {
                     if (hst.latencyMs >= 0) healthText += "  ·  " + hst.latencyMs + " ms";
                     TextView health = Ui.text(ctx, healthText, 11, p.live);
                     texts.addView(health);
-                    replace = actionText(ctx, "Replace ID", p.accent);
-                    replace.setContentDescription("Replace StreamBox ID for " + s.name);
+                    replace = actionText(ctx, "Replace link", p.accent);
+                    replace.setContentDescription("Replace link for " + s.name);
                     replace.setOnClickListener(v -> replaceSourceDialog(ctx, prefs, repo, s, () -> renderRef[0].run()));
                 }
                 row.addView(texts, new LinearLayout.LayoutParams(
@@ -258,9 +258,8 @@ public final class Dialogs {
             });
             dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
                     sourceEditor(ctx, prefs, repo, null, () -> renderRef[0].run()));
-            reset.setOnClickListener(v -> confirm(ctx, "Reset StreamBox sources",
-                    "Restore the three built-in sources (JioTv Plus, Airtel Digital and Zee "
-                            + "Network) and discard custom names, links and added sources?",
+            reset.setOnClickListener(v -> confirm(ctx, "Reset built-in sources",
+                    "Restore the built-in StreamBox and Premium PlugX playlist sources and discard custom names, links and added sources?",
                     "Reset", () -> {
                         prefs.saveSources(Sources.defaults());
                         allSelected[0] = true;
@@ -268,7 +267,7 @@ public final class Dialogs {
                         prefs.setActiveSources(new ArrayList<>());
                         repo.refreshAll(null);
                         renderRef[0].run();
-                        toast(ctx, "Built-in StreamBox sources restored");
+                        toast(ctx, "Built-in sources restored");
                         if (after != null) after.done();
                     }));
         });
@@ -285,8 +284,8 @@ public final class Dialogs {
         box.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 8), Ui.dp(ctx, 20), Ui.dp(ctx, 4));
 
         TextView hint = Ui.text(ctx, existing == null
-                ? "Add a custom StreamBox source. Paste a streambox://open/ link or its 32-character token."
-                : "Rename this source, replace its StreamBox link/token, or remove it from the source list.",
+                ? "Add a playlist source. Paste an http(s) M3U / M3U8 / PHP / JSON playlist URL, a streambox://open/ link or its 32-character token."
+                : "Rename this source, replace its playlist URL / StreamBox link, or remove it from the source list.",
                 12, p.text2);
         hint.setLineSpacing(0, 1.08f);
         box.addView(hint);
@@ -296,9 +295,11 @@ public final class Dialogs {
                 "Source name", true);
         box.addView(nameInput);
 
-        box.addView(fieldLabel(ctx, "STREAMBOX LINK / TOKEN", p));
-        final EditText linkInput = editText(ctx, existing == null ? "streambox://open/" : existing.uri,
-                "streambox://open/… or 32-char token", false);
+        box.addView(fieldLabel(ctx, "PLAYLIST URL / STREAMBOX LINK", p));
+        final EditText linkInput = editText(ctx, existing == null ? "https://" : existing.uri,
+                "https://… .m3u | .m3u8 | .php or streambox://open/…", false);
+        linkInput.setMinLines(2);
+        linkInput.setMaxLines(4);
         box.addView(linkInput);
 
         final TextView error = Ui.text(ctx, "", 12, p.live);
@@ -310,7 +311,7 @@ public final class Dialogs {
         scroll.addView(box);
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(ctx)
-                .setTitle(existing == null ? "Add StreamBox source" : "Edit StreamBox source")
+                .setTitle(existing == null ? "Add playlist source" : "Edit playlist source")
                 .setView(scroll)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", null);
@@ -333,17 +334,16 @@ public final class Dialogs {
                     return;
                 }
                 if (uri.isEmpty()) {
-                    error.setText("Enter a valid streambox://open/… link or 32-character token.");
+                    error.setText("Enter an http(s):// playlist URL, a streambox://open/… link or a 32-character token.");
                     error.setVisibility(View.VISIBLE);
                     linkInput.requestFocus();
                     return;
                 }
-                String token = new SourceConfig("x", name, uri).token().toLowerCase(Locale.ROOT);
                 List<SourceConfig> list = new ArrayList<>(prefs.sources());
                 for (SourceConfig s : list) {
                     if (existing != null && s.id.equals(existing.id)) continue;
-                    if (s.token().equalsIgnoreCase(token)) {
-                        error.setText("This StreamBox link is already in the source list.");
+                    if (s.uri.equalsIgnoreCase(uri)) {
+                        error.setText("This playlist / StreamBox link is already in the source list.");
                         error.setVisibility(View.VISIBLE);
                         return;
                     }
@@ -379,7 +379,7 @@ public final class Dialogs {
                                 "Remove", () -> {
                                     List<SourceConfig> list = new ArrayList<>(prefs.sources());
                                     if (list.size() <= 1) {
-                                        toast(ctx, "Keep at least one StreamBox source");
+                                        toast(ctx, "Keep at least one source");
                                         return;
                                     }
                                     List<SourceConfig> next = new ArrayList<>();
@@ -407,14 +407,14 @@ public final class Dialogs {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 8), Ui.dp(ctx, 20), Ui.dp(ctx, 4));
 
-        TextView desc = Ui.text(ctx, "Paste a StreamBox share link (streambox://open/…) or its "
-                + "32-character token. Saving checks the link with the resolver and stores it as the "
-                + "Main StreamBox source.", 12, p.text2);
+        TextView desc = Ui.text(ctx, "Paste an http(s) playlist URL (M3U / M3U8 / PHP / JSON), a "
+                + "StreamBox share link (streambox://open/…) or its 32-character token. Saving checks "
+                + "the link and stores it as the Main source.", 12, p.text2);
         desc.setLineSpacing(0, 1.08f);
         box.addView(desc);
 
-        box.addView(fieldLabel(ctx, "FREE TV · STREAMBOX LINK", p));
-        final EditText linkInput = editText(ctx, currentMainUri(prefs), "streambox://open/…", false);
+        box.addView(fieldLabel(ctx, "FREE TV · PLAYLIST / STREAMBOX LINK", p));
+        final EditText linkInput = editText(ctx, currentMainUri(prefs), "https://…m3u or streambox://open/…", false);
         linkInput.setMinLines(2);
         linkInput.setMaxLines(4);
         linkInput.setGravity(Gravity.TOP | Gravity.START);
@@ -478,14 +478,14 @@ public final class Dialogs {
             save.setOnClickListener(v -> {
                 final String uri = SourceConfig.normalizeUri(linkInput.getText().toString());
                 if (uri.isEmpty()) {
-                    error.setText("Enter a valid streambox://open/… link or 32-character token.");
+                    error.setText("Enter an http(s):// playlist URL, a streambox://open/… link or a 32-character token.");
                     error.setVisibility(View.VISIBLE);
                     return;
                 }
                 error.setVisibility(View.GONE);
                 save.setEnabled(false);
                 save.setAlpha(0.5f);
-                status.setText("Checking link with the resolver…");
+                status.setText("Checking playlist link…");
                 status.setVisibility(View.VISIBLE);
                 final SourceConfig candidate = new SourceConfig(Sources.MAIN_ID, "JioTv Plus", uri);
                 new Thread(() -> {
@@ -521,7 +521,7 @@ public final class Dialogs {
                         }
                         dlg.dismiss();
                         if (result.ok) {
-                            toast(ctx, "Link saved to Main StreamBox source ("
+                            toast(ctx, "Link saved to Main source ("
                                     + Ui.fmtCount(result.channels) + " channels)");
                         } else {
                             toast(ctx, "Link saved — feed check failed ("
@@ -624,6 +624,10 @@ public final class Dialogs {
     }
 
     private static String maskLink(String uri) {
+        if (Sources.isPlaylistUrl(uri)) {
+            String s = uri == null ? "" : uri.trim();
+            return s.length() <= 62 ? s : s.substring(0, 30) + "…" + s.substring(s.length() - 24);
+        }
         String token = new SourceConfig("x", "x", uri).token();
         if (token.length() <= 4) return "streambox://open/…";
         return "streambox://open/…" + token.substring(token.length() - 4);
@@ -1066,19 +1070,19 @@ public final class Dialogs {
         dlg.show();
     }
 
-    /** Shortcut: replace only the StreamBox link/token of an existing source. */
+    /** Shortcut: replace only the playlist URL / StreamBox link of an existing source. */
     public static void replaceSourceDialog(final Context ctx, final Prefs prefs, final CatalogRepository repo,
                                            final SourceConfig existing, final Runnable onChanged) {
         final Ui.Palette p = Ui.palette(ctx);
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 8), Ui.dp(ctx, 20), Ui.dp(ctx, 4));
-        TextView hint = Ui.text(ctx, "Paste a new streambox://open/ link or 32-character token for \""
+        TextView hint = Ui.text(ctx, "Paste a new http(s) playlist URL, a streambox://open/ link or its 32-character token for \""
                 + existing.name + "\". The source name and position stay the same; its channels refresh immediately.", 12, p.text2);
         hint.setLineSpacing(0, 1.08f);
         box.addView(hint);
-        box.addView(fieldLabel(ctx, "NEW STREAMBOX ID / LINK", p));
-        final EditText input = editText(ctx, existing.uri, "streambox://open/… or 32-char token", false);
+        box.addView(fieldLabel(ctx, "NEW PLAYLIST URL / STREAMBOX LINK", p));
+        final EditText input = editText(ctx, existing.uri, "https://… .m3u | .m3u8 | .php or streambox://open/…", false);
         box.addView(input);
         final TextView error = Ui.text(ctx, "", 12, p.live);
         error.setVisibility(View.GONE);
@@ -1087,10 +1091,10 @@ public final class Dialogs {
         ScrollView scroll = new ScrollView(ctx);
         scroll.addView(box);
         final AlertDialog dlg = new MaterialAlertDialogBuilder(ctx)
-                .setTitle("Replace StreamBox ID")
+                .setTitle("Replace source link")
                 .setView(scroll)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Replace ID", null)
+                .setPositiveButton("Replace link", null)
                 .create();
         dlg.setOnShowListener(x -> {
             resizeForKeyboard(dlg);
@@ -1101,16 +1105,15 @@ public final class Dialogs {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 String uri = SourceConfig.normalizeUri(input.getText().toString());
                 if (uri.isEmpty()) {
-                    error.setText("Enter a valid streambox://open/… link or 32-character token.");
+                    error.setText("Enter an http(s):// playlist URL, a streambox://open/… link or a 32-character token.");
                     error.setVisibility(View.VISIBLE);
                     input.requestFocus();
                     return;
                 }
-                String token = new SourceConfig("x", existing.name, uri).token().toLowerCase(Locale.ROOT);
                 List<SourceConfig> list = new ArrayList<>(prefs.sources());
                 for (SourceConfig s : list) {
-                    if (!s.id.equals(existing.id) && s.token().equalsIgnoreCase(token)) {
-                        error.setText("This StreamBox link is already used by \"" + s.name + "\".");
+                    if (!s.id.equals(existing.id) && s.uri.equalsIgnoreCase(uri)) {
+                        error.setText("This link is already used by \"" + s.name + "\".");
                         error.setVisibility(View.VISIBLE);
                         return;
                     }
@@ -1122,7 +1125,7 @@ public final class Dialogs {
                 prefs.saveSources(next);
                 repo.refreshAll(null);
                 dlg.dismiss();
-                toast(ctx, "StreamBox ID replaced — refreshing…");
+                toast(ctx, "Source link replaced — refreshing…");
                 if (onChanged != null) onChanged.run();
             });
         });

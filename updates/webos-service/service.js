@@ -84,12 +84,13 @@ service.register('fetchBytes', function (message) {
 var PROXY_TOKEN = crypto.randomBytes(16).toString('hex');
 var proxyPort = 0;
 var waiting = [];
+var hdneaTokens = Object.create(null);
 
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
-  res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type, X-Lucifer-Final-Url');
 }
 
 function decodeHeaders(s) {
@@ -128,6 +129,20 @@ function fetchUpstream(target, headers, method, depth, res) {
   var u;
   try { u = url.parse(target); } catch (e) { return fail(res, 400, 'bad url'); }
   if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) return fail(res, 400, 'bad protocol');
+  var hostKey = String(u.hostname || '').toLowerCase();
+  var tm = /(?:^|&)__hdnea__=([^&#]+)/.exec(String(u.query || ''));
+  if (tm) hdneaTokens[hostKey] = tm[1];
+  else if (hdneaTokens[hostKey]) {
+    var tok = hdneaTokens[hostKey];
+    target += (u.search ? '&' : '?') + '__hdnea__=' + tok;
+    u = url.parse(target);
+    headers = Object.assign({}, headers || {});
+    var ck = '';
+    Object.keys(headers).forEach(function (k) { if (k.toLowerCase() === 'cookie') ck = String(headers[k] || ''); });
+    if (!/__hdnea__=/.test(ck)) {
+      headers.Cookie = ck ? ck.replace(/;\s*$/, '') + '; __hdnea__=' + tok : '__hdnea__=' + tok;
+    }
+  }
   var transport = u.protocol === 'https:' ? https : http;
   var opts = {
     protocol: u.protocol,
@@ -146,6 +161,7 @@ function fetchUpstream(target, headers, method, depth, res) {
       return fetchUpstream(next, headers, method, depth + 1, res);
     }
     res.statusCode = up.statusCode || 502;
+    res.setHeader('X-Lucifer-Final-Url', target);
     ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'expires', 'last-modified', 'etag', 'content-encoding'].forEach(function (h) { copyHeader(res, up, h); });
     if (method === 'HEAD') { up.resume(); res.end(); return; }
     up.pipe(res);

@@ -7,8 +7,9 @@ LAN server and the Windows auto-updater.
 
 ## Features
 
-- Three StreamBox sources (JioTv Plus, Airtel Digital, Zee Network) plus
-  editable Free TV playlist; multi-source source manager and merged catalogue.
+- Built-in JioTv Plus, Airtel Digital and Zee Network StreamBox sources plus
+  four Premium PlugX JIO playlist sources; editable direct M3U/M3U8/PHP/JSON
+  playlist URLs in the multi-source manager and merged catalogue.
 - Lucifer AstraX EPG Mini Guide & Reminders, player NOW/NEXT HUD, reminder
   popup + auto-switch, catch-up URLs/templates.
 - Phone Remote & Sync LAN server (QR + 6-digit pairing, token auth, D-pad,

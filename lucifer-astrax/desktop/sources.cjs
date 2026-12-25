@@ -20,6 +20,10 @@ const FETCH_TIMEOUT = 30_000
 
 const SOURCES = [
   { id: 'main-streambox', name: 'JioTv Plus', uri: 'streambox://open/7580fe07fe7e827a9e5f71ae4c6d59e0' },
+  { id: 'plugx-jiotv-ott', name: 'PlugX JIO TV (OTT/NS)', uri: 'https://premiumplugx.live/jiotv/playlist.php' },
+  { id: 'plugx-jiotv-tivimate', name: 'PlugX JIO TV (TiviMate)', uri: 'https://premiumplugx.net' },
+  { id: 'plugx-stb-ott', name: 'PlugX JIO STB (OTT/NS)', uri: 'https://premiumplugx.live/stb/playlist.php' },
+  { id: 'plugx-stb-tivimate', name: 'PlugX JIO TV+ STB (TiviMate)', uri: 'https://stb.premiumplugx.net/' },
   { id: 'airtel-digital', name: 'Airtel Digital', uri: 'streambox://open/545a22f02c227ace98af6ea7c5ca8ad9' },
   { id: 'zee-network', name: 'Zee Network', uri: 'streambox://open/ce1698e8ddbe13ce6bb31899df3110a7' },
 ]
@@ -65,7 +69,7 @@ function clearKeyOf(text) {
   const m = /^([0-9a-f]{32})[:\s]([0-9a-f]{32})$/i.exec(s)
   return m ? { [m[1].toLowerCase()]: m[2].toLowerCase() } : {}
 }
-function channel(source, providerId, name, url, category, logo, headers, clearKeys) {
+function channel(source, providerId, name, url, category, logo, headers, clearKeys, licenseUrl) {
   if (!name || !isHttp(url)) return null
   const n = String(name).trim()
   return {
@@ -78,6 +82,7 @@ function channel(source, providerId, name, url, category, logo, headers, clearKe
     dash: isDash(url),
     headers: headersOf(headers),
     clearKeys: keysOf(clearKeys),
+    licenseUrl: /^https?:\/\//i.test(String(licenseUrl || '')) ? String(licenseUrl).trim() : '',
   }
 }
 function uniq(channels) {
@@ -88,17 +93,47 @@ function uniq(channels) {
 
 function parseM3u(text, source) {
   const out = []
-  let info = null, ua = '', ref = ''
+  let info = null, headers = {}, clearKeys = {}, licenseUrl = '', manifestType = ''
+  const resetEntry = () => { headers = {}; clearKeys = {}; licenseUrl = ''; manifestType = '' }
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()
-    if (line.startsWith('#EXTINF')) { info = line; ua = ''; ref = ''; continue }
+    if (line.startsWith('#EXTINF')) { info = line; resetEntry(); continue }
     if (line.startsWith('#EXTVLCOPT:')) {
       const kv = line.slice('#EXTVLCOPT:'.length)
       const i = kv.indexOf('=')
       if (i > 0) {
         const k = kv.slice(0, i).trim().toLowerCase(), v = kv.slice(i + 1).trim()
-        if (k === 'http-user-agent') ua = v
-        else if (k === 'http-referrer' || k === 'http-referer') ref = v
+        if (k === 'http-user-agent') headers['User-Agent'] = v
+        else if (k === 'http-referrer' || k === 'http-referer') headers.Referer = v
+      }
+      continue
+    }
+    if (line.startsWith('#EXTHTTP:')) {
+      try {
+        const h = JSON.parse(line.slice('#EXTHTTP:'.length).trim())
+        if (h && typeof h === 'object' && !Array.isArray(h)) {
+          for (const k of Object.keys(h)) {
+            const v = String(h[k] == null ? '' : h[k])
+            if (k && /^(origin|host|content-length|connection)$/i.test(k)) continue
+            if (v && v.length < 8192 && !/[\r\n]/.test(v)) headers[k] = v
+          }
+        }
+      } catch { /* malformed per-entry headers are ignored */ }
+      continue
+    }
+    if (line.startsWith('#KODIPROP:')) {
+      const kv = line.slice('#KODIPROP:'.length).trim()
+      const eq = kv.indexOf('=')
+      if (eq > 0) {
+        const prop = kv.slice(0, eq).trim().toLowerCase(), value = kv.slice(eq + 1).trim()
+        if (prop === 'inputstream.adaptive.manifest_type') manifestType = value.toLowerCase()
+        if (prop === 'inputstream.adaptive.license_key') {
+          if (/^https?:\/\//i.test(value)) licenseUrl = value.split('|')[0]
+          for (const pair of value.split(',')) {
+            const m = /^([0-9a-fA-F]{32})\s*:\s*([0-9a-fA-F]{32})/.exec(pair.trim())
+            if (m) clearKeys[m[1].toLowerCase()] = m[2].toLowerCase()
+          }
+        }
       }
       continue
     }
@@ -109,11 +144,11 @@ function parseM3u(text, source) {
     let name = comma >= 0 ? inf.slice(comma + 1).replace(/\s*\[[^\]]*]/g, '').trim() : ''
     if (!name) continue
     const attr = (k) => { const m = new RegExp(k + '="([^"]*)"').exec(inf); return m ? m[1].trim() : '' }
-    const headers = {}
-    if (ua) headers['User-Agent'] = ua
-    if (ref) headers.Referer = ref
-    const c = channel(source, attr('tvg-id'), name, line, attr('group-title') || 'General', attr('tvg-logo'), headers, {})
-    if (c) out.push(c)
+    const c = channel(source, attr('tvg-id'), name, line, attr('group-title') || 'General', attr('tvg-logo'), headers, clearKeys, licenseUrl)
+    if (c) {
+      if (manifestType === 'mpd') c.dash = true
+      out.push(c)
+    }
   }
   return out
 }
@@ -239,7 +274,7 @@ async function resolve(uri) {
 }
 
 async function loadSource(source) {
-  const url = await resolve(source.uri)
+  const url = isHttp(source.uri) ? source.uri.trim() : await resolve(source.uri)
   try { feedHosts.add(new URL(url).hostname) } catch { /* ignore */ }
   const text = await fetchText(url)
   const channels = parseFeed(text, source)
@@ -470,7 +505,7 @@ async function handlePlaybackRequest (req, res) {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
     'Access-Control-Allow-Headers': '*',
-    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, Content-Type',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, Content-Type, X-Lucifer-Final-Url',
     'Access-Control-Max-Age': '600',
   }
   const fail = (code, text) => {
@@ -573,13 +608,13 @@ async function handlePlaybackRequest (req, res) {
         if (!next || !playbackHostAllowed(next)) { fail(403, 'Redirect host not allowed'); return }
         rememberPlaybackToken(next)
         const redirectPath = '/p/' + playbackInfo.token + '/' + headerPart + '/' + encodeURI(next)
-        res.writeHead(302, { ...cors, Location: redirectPath, 'Cache-Control': 'no-store' })
+        res.writeHead(302, { ...cors, Location: redirectPath, 'X-Lucifer-Final-Url': next, 'Cache-Control': 'no-store' })
         res.end()
         return
       }
     }
 
-    const outHeaders = { ...cors, 'Cache-Control': 'no-store' }
+    const outHeaders = { ...cors, 'Cache-Control': 'no-store', 'X-Lucifer-Final-Url': fetchTarget }
     for (const k of ['content-type', 'content-range', 'accept-ranges', 'last-modified', 'etag']) {
       const v = upstream.headers.get(k)
       if (v) outHeaders[k] = v
@@ -688,4 +723,4 @@ async function startPlaybackProxy () {
 }
 function playbackProxyInfo () { return playbackInfo }
 
-module.exports = { getSources, fetchBytes, proxyFetch, cookieFor, startPlaybackProxy, playbackProxyInfo, normalizeFeed, SOURCES }
+module.exports = { getSources, fetchBytes, proxyFetch, cookieFor, startPlaybackProxy, playbackProxyInfo, normalizeFeed, SOURCES, parseM3u }

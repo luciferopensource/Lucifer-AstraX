@@ -547,18 +547,18 @@ public class RemoteActivity extends BaseActivity {
         final String raw = linkInput == null ? "" : linkInput.getText().toString().trim();
         final String uri = SourceConfig.normalizeUri(raw);
         if (uri.isEmpty()) {
-            Ui.toast(this, "Enter a valid streambox://open/ link or 32-character token");
+            Ui.toast(this, "Enter an http(s) playlist URL, a streambox://open/ link or a 32-character token");
             return;
         }
         final String name = nameInput == null ? "" : nameInput.getText().toString().trim();
         busy = true;
-        setStatus("Sending StreamBox link…");
+        setStatus("Sending playlist / StreamBox link…");
         io.execute(() -> {
             try {
                 RemoteTvClient.sendStreamBox(d, uri, name, addMode ? "add" : "replace-main");
                 main.post(() -> {
                     busy = false;
-                    setStatus("StreamBox link sent to TV");
+                    setStatus("Playlist / StreamBox link sent to TV");
                     Ui.toast(RemoteActivity.this, "Sent to TV" + (addMode ? " as new source" : " (Main source updated)"));
                 });
             } catch (RemoteTvClient.AuthException ae) {

@@ -1288,7 +1288,9 @@ public class PlayerActivity extends BaseActivity {
         final Map<String, String> requestHeaders = buildRequestHeaders(ref.headers);
         final String licenseUrl = ref.isDash() ? ref.licenseUrl : "";
         final boolean needsLicense = ref.isDash() && !licenseUrl.isEmpty() && ref.clearKeys.isEmpty();
-        final boolean isJio = needsLicense || isJioUrl(ref.url);
+        final boolean extensionlessDash = ref.isDash()
+                && !ref.url.split("\\?")[0].toLowerCase(Locale.ROOT).endsWith(".mpd");
+        final boolean isJio = needsLicense || isJioUrl(ref.url) || extensionlessDash;
         final Map<String, String> localKeys = new LinkedHashMap<>(ref.clearKeys);
         final String initialUrl = ref.url;
         final String mimeType = mimeFor(ref, ref.url);

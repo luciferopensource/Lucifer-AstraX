@@ -51,7 +51,14 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — 2.1.10 / TV 0.13.10 / phone 2.1.10
+## Latest update — 2.1.11 / TV 0.13.11 / phone 2.1.11
+
+- **Playlist URL sources:** the source manager now accepts direct http(s) **M3U / M3U8 / PHP / STB / JSON** playlist URLs alongside StreamBox links and 32-character tokens — add, rename, replace a link, remove, merge and pick active sources. Shared web/TV and native phone source managers both support arbitrary playlist URLs; Free TV playlist link fields accept them too.
+- **Premium PlugX JIO playlists built in:** four defaults are added on new installs and once to existing source lists without removing custom entries — **PlugX JIO TV (OTT/NS)** (`premiumplugx.live/jiotv/playlist.php`), **PlugX JIO TV (TiviMate)** (`premiumplugx.net`), **PlugX JIO STB (OTT/NS)** (`premiumplugx.live/stb/playlist.php`) and **PlugX JIO TV+ STB (TiviMate)** (`stb.premiumplugx.net`).
+- **Playback plumbing:** M3U parsing reads `#EXTHTTP` headers/cookies, `#KODIPROP` ClearKey `KID:KEY` pairs and `inputstream.adaptive.manifest_type=mpd`. Extensionless TiviMate `/stream` redirects resolve to the final manifest with `__hdnea__` token propagation — through the desktop helper proxy, the LG webOS helper service, the native Android TV LocalProxy and the phone `resolveSessionUrl` path.
+- **Included from 2.1.10 / earlier:** cosmic crown-and-orbit logo rollout, 2.1.9 Quick Guide overlay and phone guide redesign, 2.1.8 name-based HD detection, 2.1.7/2.1.6/2.1.5 fixes. Package IDs and signing keys unchanged; Samsung Tizen WGT stays unsigned; third-party playlist CORS on Tizen depends on the provider. DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
+## Previous update — 2.1.10 / TV 0.13.10 / phone 2.1.10
 
 - **New Lucifer AstraX logo everywhere:** the cosmic crown-and-orbit **A** emblem (purple play-button core, glowing ring, Earth horizon, **LUCIFER AstraX** wordmark and “YOUR CHANNELS. YOUR UNIVERSE.” tagline) replaces the old gold icon on **every platform** — Windows installer/window/taskbar/tray/in-app header/splash, Android phone launcher/round/adaptive/splash/in-app header, Android TV launcher icon and TV banner, LG webOS icons, Samsung Tizen icon and the shared Windows/TV web UI header/splash brand marks. Old icon files and old SVG logo sources were removed/replaced; all assets regenerate from `updates/branding/astraX-logo-source.png` with `node updates/branding/build-brand-assets.cjs`.
 - **Includes 2.1.9:** Quick Guide overlay over live video on Windows / Android TV / LG webOS / Samsung Tizen (Languages / Categories / Day selectors, quick chips, 2-hour timeline with NOW marker, channel logo rows, blue focused programme block, colour-key legend) and the redesigned phone TV Guide (selectors, quick chips, logo tiles with favourite hearts, blue selected/live blocks, NOW line).
@@ -266,11 +273,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.10 (code 27) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.10 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.10 (code 24) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.13.10 | `Lucifer-AstraX-webOS-0.13.10.ipk` |
-| Samsung Tizen (unsigned) | 0.13.10 | `Lucifer-AstraX-Tizen-0.13.10.wgt` |
+| Android phone | 2.1.11 (code 28) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.11 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.11 (code 25) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.13.11 | `Lucifer-AstraX-webOS-0.13.11.ipk` |
+| Samsung Tizen (unsigned) | 0.13.11 | `Lucifer-AstraX-Tizen-0.13.11.wgt` |
 
 ## Source layout
 
@@ -310,16 +317,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as previous releases)
-node updates\build-androidtv.cjs 0.13.10 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.10.apk
+node updates\build-androidtv.cjs 0.13.11 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.11.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.10
-# -> updates\build\Lucifer-AstraX-webOS-0.13.10.ipk
+node updates\build-tv-ipk.cjs 0.13.11
+# -> updates\build\Lucifer-AstraX-webOS-0.13.11.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.10
-# -> updates\build\Lucifer-AstraX-Tizen-0.13.10.wgt
+node updates\build-tv-wgt.cjs 0.13.11
+# -> updates\build\Lucifer-AstraX-Tizen-0.13.11.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

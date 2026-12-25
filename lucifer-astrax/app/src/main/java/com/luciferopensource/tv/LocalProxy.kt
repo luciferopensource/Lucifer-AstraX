@@ -112,7 +112,7 @@ class LocalProxy(context: Context) {
         sb.append("Access-Control-Allow-Origin: *\r\n")
         sb.append("Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n")
         sb.append("Access-Control-Allow-Headers: *\r\n")
-        sb.append("Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, Content-Type\r\n")
+        sb.append("Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, Content-Type, X-Lucifer-Final-Url\r\n")
         sb.append("Cache-Control: no-store\r\n")
         return sb
     }
@@ -228,12 +228,14 @@ class LocalProxy(context: Context) {
                     if (nt.isNotEmpty()) tokensByHost[hostOf(next)] = nt
                     val sb = corsPrefix(302, "Found")
                     sb.append("Location: /p/").append(token).append('/').append(headerPart).append('/').append(next).append("\r\n")
+                    sb.append("X-Lucifer-Final-Url: ").append(next).append("\r\n")
                     sb.append("Content-Length: 0\r\nConnection: close\r\n\r\n")
                     out.write(sb.toString().toByteArray(Charsets.ISO_8859_1)); out.flush()
                     return
                 }
 
                 val sb = corsPrefix(resp.code, resp.message.ifEmpty { "OK" })
+                sb.append("X-Lucifer-Final-Url: ").append(fetchUrl).append("\r\n")
                 val encoding = resp.header("Content-Encoding")
                 for (h in listOf("Content-Type", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag", "Content-Length")) {
                     val v = resp.header(h) ?: continue

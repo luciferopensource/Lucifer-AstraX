@@ -17,6 +17,10 @@ public final class SourceConfig {
         return s.replaceFirst("(?i)^streambox://open/", "");
     }
 
+    public boolean isDirectPlaylist() {
+        return Sources.isPlaylistUrl(uri);
+    }
+
     public static String normalizeUri(String input) {
         return Sources.normalizeUri(input);
     }

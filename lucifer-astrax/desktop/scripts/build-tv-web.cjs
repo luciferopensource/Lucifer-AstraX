@@ -29,7 +29,7 @@ const before = app
 const srcRe = /var __MS_SOURCES=\[[\s\S]*?\];/
 if (!srcRe.test(app)) { console.error('[tv-web] source config anchor missing'); process.exit(1) }
 const sourceDefaults = JSON.stringify(SOURCES).replace(/</g, '\\u003c')
-const sourceLoader = `var __MS_SOURCE_DEFAULTS=${sourceDefaults};var __MS_SOURCES=(function(){function norm(v){var s=String(v==null?"":v).trim();var m=/^([0-9a-fA-F]{32})$/.exec(s);if(m)return"streambox://open/"+m[1].toLowerCase();m=/^streambox:\\/\\/open\\/([0-9a-fA-F]{32})\\/?$/i.exec(s);return m?"streambox://open/"+m[1].toLowerCase():""}try{var raw=localStorage.getItem("vistaar.desktop.sources.v1");if(raw!=null){var list=JSON.parse(raw);if(Array.isArray(list)){var out=[],seen={};for(var i=0;i<list.length;i++){var x=list[i];if(!x||typeof x!=="object")continue;var id=String(x.id||""),uri=norm(x.uri),name=String(x.name==null?"":x.name).replace(/\\s+/g," ").trim().slice(0,48);if(!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(id)||!uri||seen[id])continue;seen[id]=1;out.push({id:id,name:name||"StreamBox",uri:uri})}return out}}}catch(e){}return __MS_SOURCE_DEFAULTS.slice()})();`
+const sourceLoader = `var __MS_SOURCE_DEFAULTS=${sourceDefaults};var __MS_SOURCES=(function(){function norm(v){var s=String(v==null?"":v).trim(),m=/^([0-9a-fA-F]{32})$/.exec(s);if(m)return"streambox://open/"+m[1].toLowerCase();m=/^streambox:\\/\\/open\\/([0-9a-fA-F]{32})\\/?$/i.exec(s);if(m)return"streambox://open/"+m[1].toLowerCase();if(/^https?:\\/\\/[^\\s]+$/i.test(s)&&s.length<=2048)return s;return""}try{var raw=localStorage.getItem("vistaar.desktop.sources.v1");if(raw!=null){var list=JSON.parse(raw);if(Array.isArray(list)){var out=[],seen={};for(var i=0;i<list.length;i++){var x=list[i];if(!x||typeof x!=="object")continue;var id=String(x.id||""),uri=norm(x.uri),name=String(x.name==null?"":x.name).replace(/\\s+/g," ").trim().slice(0,48);if(!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(id)||!uri||seen[id])continue;seen[id]=1;out.push({id:id,name:name||"Source",uri:uri})}return out}}}catch(e){}return __MS_SOURCE_DEFAULTS.slice()})();`
 app = app.replace(srcRe, sourceLoader)
 
 // 2. The 2nd source is a top-level JSON array of VOD objects.
@@ -45,11 +45,17 @@ const skNew = 'function sk(h){let r=h.trimStart();return r.startsWith("#EXTM3U")
 if (!app.includes(skOld)) { console.error('[tv-web] sk anchor missing'); process.exit(1) }
 app = app.replace(skOld, skNew)
 
+// Direct HTTP(S) playlists (m3u/m3u8/php/stb and JSON feeds) go through the
+// local helper proxy, so CORS and custom headers do not depend on the provider.
+const okOld = 'async function ok(h){if(!ki(h))return qf(h);let o=(await gv(h)).url.replace("<country>","in"),{code:u,text:f}=await Wf(o,{"User-Agent":"AniTV",Accept:"application/json,text/plain,*/*"});if(u<200||u>299)throw new Error("HTTP "+u);return f}'
+const okNew = 'async function ok(h){if(!ki(h)){let __r=await Wf(h,{"User-Agent":"AniTV",Accept:"application/json,text/plain,*/*"});if(__r.code<200||__r.code>299)throw new Error("HTTP "+__r.code);return __r.text}let o=(await gv(h)).url.replace("<country>","in"),{code:u,text:f}=await Wf(o,{"User-Agent":"AniTV",Accept:"application/json,text/plain,*/*"});if(u<200||u>299)throw new Error("HTTP "+u);return f}'
+app = replaceOnce(app, okOld, okNew, 'playlist proxy fetch')
+
 // 3. Settings needs a reachable picker even though the compiled chip lives on
 //    the Free TV screen. Expose the existing dialog to the overlay.
 const bt = app.indexOf('var Bt={channels:[]')
 if (bt < 0) { console.error('[tv-web] Bt anchor missing'); process.exit(1) }
-const api = `window.__vistaarSourceApi={open:function(after){__openSourceDialog(Bt.srcSel||"all",function(id){__msApply(id);if(after)after()})},apply:function(id){__msApply(id)},label:function(){return __msChipLabel(Bt.srcSel||"all")},scope:function(el){try{Uc(el||document)}catch(e){}},list:function(){return __MS_SOURCES.map(function(s){return{id:s.id,name:s.name,uri:s.uri}})},setList:function(list){__MS_SOURCES.length=0;(list||[]).forEach(function(s){__MS_SOURCES.push({id:String(s.id),name:String(s.name||"StreamBox"),uri:String(s.uri||"")})})},reload:function(done){try{Bt.load(true,function(){try{Hs()}catch(e){}if(done)done()})}catch(e){if(done)done()}}};\nfunction __vsSplitPipeUrl(raw){var s=String(raw||""),out={url:s,ua:"",ref:"",headers:{}};var i=s.indexOf("|");if(i<=0)return out;out.url=s.slice(0,i);var q=s.slice(i+1);q.split("&").forEach(function(kv){var e=kv.indexOf("=");if(e<=0)return;var k=kv.slice(0,e).trim(),v=kv.slice(e+1).trim();try{k=decodeURIComponent(k)}catch(x){}try{v=decodeURIComponent(v)}catch(x){}if(/^user-agent$/i.test(k))out.ua=v;else if(/^referer$|^referrer$/i.test(k))out.ref=v;else if(k)out.headers[k]=v});return out}\nfunction __vsHdName(n){return /(?:^|[^a-z0-9])(?:hd[+]?|fhd|uhd|4k|1080p?|720p?)(?:[^a-z0-9]|$)/i.test(String(n||""))}\nfunction __vsImportSource(uri,feed,baseUrl){var list=__MS_SOURCES,ex=null,main=null;for(var i=0;i<list.length;i++){if(list[i].uri===uri)ex=list[i];if(list[i].id==="main-streambox")main=list[i]}if(!ex){var id="src-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,6);while(list.some(function(x){return x.id===id}))id+="x";var n=list.length+1,nm="StreamBox "+n;while(list.some(function(x){return String(x.name||"").toLowerCase()===nm.toLowerCase()})){n++;nm="StreamBox "+n}ex={id:id,name:nm,uri:uri};list.push(ex);try{localStorage.setItem("vistaar.desktop.sources.v1",JSON.stringify(list.map(function(x){return{id:x.id,name:x.name,uri:x.uri}})))}catch(e){}}if(window.__v&&window.__v.Free){var Bt=window.__v.Free;Bt.sources=Object.assign({},Bt.sources||{});Bt.sources[ex.id]=feed;if(ex.id==="main-streambox")Bt.box=feed}if(baseUrl)he.freeBaseUrl=baseUrl;he.playlistUrl=main?main.uri:ex.uri;try{var cur=String(localStorage.getItem("msSource")||"all");if(cur&&cur!=="all"){var ids=cur.split(",").map(function(x){return x.trim()}).filter(Boolean);if(ids.indexOf(ex.id)<0){ids.push(ex.id);localStorage.setItem("msSource",ids.join(","));if(window.__v&&window.__v.Free)window.__v.Free.srcSel=ids.join(",")}}}catch(e){}}\nfunction __vsLinkMain(o){var m=null;for(var i=0;i<__MS_SOURCES.length;i++)if(__MS_SOURCES[i].id==="main-streambox")m=__MS_SOURCES[i];if(m)m.uri=o;else{m={id:"main-streambox",name:"Main StreamBox",uri:o};__MS_SOURCES.unshift(m)}try{localStorage.setItem("vistaar.desktop.sources.v1",JSON.stringify(__MS_SOURCES.map(function(s){return{id:s.id,name:s.name,uri:s.uri}})))}catch(e){}var ids=__msIds(Bt.srcSel||"all");if(ids.length&&ids.indexOf("main-streambox")<0){ids.unshift("main-streambox");Bt.srcSel=ids.join(",");Vi("msSource",Bt.srcSel)}setTimeout(function(){try{if(window.__vsOnMainSourceChanged)window.__vsOnMainSourceChanged(o)}catch(e){}},0)}\nfunction __vsB64Hex(s){try{var t=String(s||"").replace(/-/g,"+").replace(/_/g,"/");t+="=".repeat((4-t.length%4)%4);var b=atob(t),o="";for(var i=0;i<b.length;i++)o+=("0"+b.charCodeAt(i).toString(16)).slice(-2);return o.toLowerCase()}catch(e){return""}}\nasync function __vsLoadClearKeys(url,headers,proxy){var h=Object.assign({},headers||{});for(var k of Object.keys(h))if(/^user-agent$/i.test(k))delete h[k];h["User-Agent"]="AniTV";h["Accept"]="application/json";var target=String(url||"").trim();if(!/^https?:\\/\\//i.test(target))throw new Error("bad license url");var fetchUrl=(proxy||jr)?Ao(target,h):target;var res=await fetch(fetchUrl,{headers:(proxy||jr)?undefined:h,redirect:"follow"});if(!res.ok)throw new Error("license HTTP "+res.status);var j=await res.json(),out={};var keys=Array.isArray(j)?j:(Array.isArray(j.keys)?j.keys:[]);for(var it of keys){var kid=__vsB64Hex(it&&it.kid),kk=__vsB64Hex(it&&it.k);if(/^[0-9a-f]{32}$/.test(kid)&&/^[0-9a-f]{32}$/.test(kk))out[kid]=kk}if(!Object.keys(out).length)throw new Error("no ClearKey keys");return out};`
+const api = `window.__vistaarSourceApi={open:function(after){__openSourceDialog(Bt.srcSel||"all",function(id){__msApply(id);if(after)after()})},apply:function(id){__msApply(id)},label:function(){return __msChipLabel(Bt.srcSel||"all")},scope:function(el){try{Uc(el||document)}catch(e){}},list:function(){return __MS_SOURCES.map(function(s){return{id:s.id,name:s.name,uri:s.uri}})},setList:function(list){__MS_SOURCES.length=0;(list||[]).forEach(function(s){__MS_SOURCES.push({id:String(s.id),name:String(s.name||"StreamBox"),uri:String(s.uri||"")})})},reload:function(done){try{Bt.load(true,function(){try{Hs()}catch(e){}if(done)done()})}catch(e){if(done)done()}}};\nfunction __vsSplitPipeUrl(raw){var s=String(raw||""),out={url:s,ua:"",ref:"",headers:{}};var i=s.indexOf("|");if(i<=0)return out;out.url=s.slice(0,i);var q=s.slice(i+1);q.split("&").forEach(function(kv){var e=kv.indexOf("=");if(e<=0)return;var k=kv.slice(0,e).trim(),v=kv.slice(e+1).trim();try{k=decodeURIComponent(k)}catch(x){}try{v=decodeURIComponent(v)}catch(x){}if(/^user-agent$/i.test(k))out.ua=v;else if(/^referer$|^referrer$/i.test(k))out.ref=v;else if(k)out.headers[k]=v});return out}\nfunction __vsHdName(n){return /(?:^|[^a-z0-9])(?:hd[+]?|fhd|uhd|4k|1080p?|720p?)(?:[^a-z0-9]|$)/i.test(String(n||""))}\nfunction __vsImportSource(uri,feed,baseUrl){var list=__MS_SOURCES,ex=null,main=null;for(var i=0;i<list.length;i++){if(list[i].uri===uri)ex=list[i];if(list[i].id==="main-streambox")main=list[i]}if(!ex){var id="src-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,6);while(list.some(function(x){return x.id===id}))id+="x";var n=list.length+1,nm="StreamBox "+n;while(list.some(function(x){return String(x.name||"").toLowerCase()===nm.toLowerCase()})){n++;nm="StreamBox "+n}ex={id:id,name:nm,uri:uri};list.push(ex);try{localStorage.setItem("vistaar.desktop.sources.v1",JSON.stringify(list.map(function(x){return{id:x.id,name:x.name,uri:x.uri}})))}catch(e){}}if(window.__v&&window.__v.Free){var Bt=window.__v.Free;Bt.sources=Object.assign({},Bt.sources||{});Bt.sources[ex.id]=feed;if(ex.id==="main-streambox")Bt.box=feed}if(baseUrl)he.freeBaseUrl=baseUrl;he.playlistUrl=main?main.uri:ex.uri;try{var cur=String(localStorage.getItem("msSource")||"all");if(cur&&cur!=="all"){var ids=cur.split(",").map(function(x){return x.trim()}).filter(Boolean);if(ids.indexOf(ex.id)<0){ids.push(ex.id);localStorage.setItem("msSource",ids.join(","));if(window.__v&&window.__v.Free)window.__v.Free.srcSel=ids.join(",")}}}catch(e){}}\nfunction __vsLinkMain(o){var m=null;for(var i=0;i<__MS_SOURCES.length;i++)if(__MS_SOURCES[i].id==="main-streambox")m=__MS_SOURCES[i];if(m)m.uri=o;else{m={id:"main-streambox",name:"Main StreamBox",uri:o};__MS_SOURCES.unshift(m)}try{localStorage.setItem("vistaar.desktop.sources.v1",JSON.stringify(__MS_SOURCES.map(function(s){return{id:s.id,name:s.name,uri:s.uri}})))}catch(e){}var ids=__msIds(Bt.srcSel||"all");if(ids.length&&ids.indexOf("main-streambox")<0){ids.unshift("main-streambox");Bt.srcSel=ids.join(",");Vi("msSource",Bt.srcSel)}setTimeout(function(){try{if(window.__vsOnMainSourceChanged)window.__vsOnMainSourceChanged(o)}catch(e){}},0)}\nfunction __vsB64Hex(s){try{var t=String(s||"").replace(/-/g,"+").replace(/_/g,"/");t+="=".repeat((4-t.length%4)%4);var b=atob(t),o="";for(var i=0;i<b.length;i++)o+=("0"+b.charCodeAt(i).toString(16)).slice(-2);return o.toLowerCase()}catch(e){return""}}\nasync function __vsLoadClearKeys(url,headers,proxy){var h=Object.assign({},headers||{});for(var k of Object.keys(h))if(/^user-agent$/i.test(k))delete h[k];h["User-Agent"]="AniTV";h["Accept"]="application/json";var target=String(url||"").trim();if(!/^https?:\\/\\//i.test(target))throw new Error("bad license url");var fetchUrl=(proxy||jr)?Ao(target,h):target;var res=await fetch(fetchUrl,{headers:(proxy||jr)?undefined:h,redirect:"follow"});if(!res.ok)throw new Error("license HTTP "+res.status);var j=await res.json(),out={};var keys=Array.isArray(j)?j:(Array.isArray(j.keys)?j.keys:[]);for(var it of keys){var kid=__vsB64Hex(it&&it.kid),kk=__vsB64Hex(it&&it.k);if(/^[0-9a-f]{32}$/.test(kid)&&/^[0-9a-f]{32}$/.test(kk))out[kid]=kk}if(!Object.keys(out).length)throw new Error("no ClearKey keys");return out};var __vsFinalUrlCache={};async function __vsResolveFinalUrl(raw,headers){try{if(!/^https?:\\/\\//i.test(String(raw||"")))return"";var key=String(raw),__c=__vsFinalUrlCache[key];if(__c&&Date.now()-__c.at<600000)return __c.url;var proxy=await Mc();if(!proxy)return"";var r=await fetch(Ao(raw,headers||{},cv(raw)),{redirect:"follow"});var f=r.headers.get("X-Lucifer-Final-Url")||"";try{if(r.body&&r.body.cancel)r.body.cancel()}catch(e){}if(/^https?:\\/\\//i.test(f)&&f!==raw){__vsFinalUrlCache[key]={url:f,at:Date.now()};return f}}catch(e){}return""}window.__vsResolveFinalUrl=__vsResolveFinalUrl;`
 app = app.slice(0, bt) + api + app.slice(bt)
 
 // 4. The desktop overlay needs a few internal catalogue helpers. They are
@@ -240,19 +246,19 @@ app = replaceOnce(app,
   'm3u pipe url')
 app = replaceOnce(app,
   `r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p})`,
-  `r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk})`,
+  `r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,dash:__mt==="mpd"})`,
   'm3u pipe headers')
 app = replaceOnce(app,
   `return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,cat:0,premium:!1})),cats:y}}`,
-  `return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,cat:0,premium:!1})),cats:y}}`,
+  `return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,dash:S.dash,cat:0,premium:!1})),cats:y}}`,
   'm3u channel headers')
 app = replaceOnce(app,
   `function rk(h){let r=[],o=new Set,u=null,f="",p="";for(let S of h.split(/\\r?\\n/)){let A=S.trim();if(A.startsWith("#EXTINF")){u=A,f="",p="";continue}`,
-  `function rk(h){let r=[],o=new Set,u=null,f="",p="",__ck={},__lk="",__eh={};for(let S of h.split(/\\r?\\n/)){let A=S.trim();if(A.startsWith("#EXTINF")){u=A,f="",p="",__ck={},__lk="",__eh={};continue}if(A.startsWith("#EXTHTTP:")){try{let __ej=JSON.parse(A.slice(9).trim());if(__ej&&typeof __ej==="object"&&!Array.isArray(__ej))Object.keys(__ej).forEach(function(__k){let __v=String(__ej[__k]==null?"":__ej[__k]);if(__k&&!/^(origin|host|content-length|connection)$/i.test(__k)&&__v&&__v.length<8192&&!/[\\r\\n]/.test(__v))__eh[__k]=__v})}catch(__e){}continue}`,
+  `function rk(h){let r=[],o=new Set,u=null,f="",p="",__ck={},__lk="",__eh={},__mt="";for(let S of h.split(/\\r?\\n/)){let A=S.trim();if(A.startsWith("#EXTINF")){u=A,f="",p="",__ck={},__lk="",__eh={},__mt="";continue}if(A.startsWith("#EXTHTTP:")){try{let __ej=JSON.parse(A.slice(9).trim());if(__ej&&typeof __ej==="object"&&!Array.isArray(__ej))Object.keys(__ej).forEach(function(__k){let __v=String(__ej[__k]==null?"":__ej[__k]);if(__k&&!/^(origin|host|content-length|connection)$/i.test(__k)&&__v&&__v.length<8192&&!/[\\r\\n]/.test(__v))__eh[__k]=__v})}catch(__e){}continue}`,
   'm3u kodiprop state')
 app = replaceOnce(app,
   `H==="http-user-agent"?f=X:H==="http-referrer"&&(p=X);continue}if(A===""||A.startsWith("#")||u===null)continue;let __pp=__vsSplitPipeUrl(A);`,
-  `H==="http-user-agent"?f=X:H==="http-referrer"&&(p=X);continue}if(A.startsWith("#KODIPROP:")){let __kv=A.slice(10).trim(),__eq=__kv.indexOf("=");if(__eq>0){let __k=__kv.slice(0,__eq).trim().toLowerCase(),__v=__kv.slice(__eq+1).trim();if(__k==="inputstream.adaptive.license_key"){if(/^https?:\\/\\//i.test(__v))__lk=__v.split("|")[0];let __pairs=__v.split(",");for(let __pi=0;__pi<__pairs.length;__pi++){let __m=/^([0-9a-fA-F]{32})\\s*:\\s*([0-9a-fA-F]{32})/.exec(__pairs[__pi].trim());if(__m)__ck[__m[1].toLowerCase()]=__m[2].toLowerCase()}}}continue}if(A===""||A.startsWith("#")||u===null)continue;let __pp=__vsSplitPipeUrl(A);`,
+  `H==="http-user-agent"?f=X:H==="http-referrer"&&(p=X);continue}if(A.startsWith("#KODIPROP:")){let __kv=A.slice(10).trim(),__eq=__kv.indexOf("=");if(__eq>0){let __k=__kv.slice(0,__eq).trim().toLowerCase(),__v=__kv.slice(__eq+1).trim();if(__k==="inputstream.adaptive.manifest_type")__mt=__v.toLowerCase();if(__k==="inputstream.adaptive.license_key"){if(/^https?:\\/\\//i.test(__v))__lk=__v.split("|")[0];let __pairs=__v.split(",");for(let __pi=0;__pi<__pairs.length;__pi++){let __m=/^([0-9a-fA-F]{32})\\s*:\\s*([0-9a-fA-F]{32})/.exec(__pairs[__pi].trim());if(__m)__ck[__m[1].toLowerCase()]=__m[2].toLowerCase()}}}continue}if(A===""||A.startsWith("#")||u===null)continue;let __pp=__vsSplitPipeUrl(A);`,
   'm3u kodiprop')
 app = replaceOnce(app,
   `let S=String(T.name||"").trim(),A=String(T.url||"").trim();if(!S||!/^https?:/i.test(A))continue;`,
@@ -267,7 +273,7 @@ app = replaceOnce(app,
 //     requests through the desktop helper service, and attach feed headers.
 app = replaceOnce(app,
   `return{cur:null,nxt:null,play:{url:h.url,dash:u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{}},at:Date.now()}}`,
-  `return{cur:null,nxt:null,play:{url:h.url,dash:u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||""},at:Date.now()}}`,
+  `return{cur:null,nxt:null,play:{url:h.url,dash:h.dash===true||u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||""},at:Date.now()}}`,
   'direct play license url')
 app = replaceOnce(app,
   `async load(r,o){this.stop(),this.ch=r,this.audioApplied="";let u=this.gen,f=this.video;f.muted=this.preview;try{if(o.play.dash)return await this.loadDash(r,o,u);if(r.url){let p=$f(r);if(Object.keys(p).length>0||Object.keys(r.clearKeys||{}).length>0)return await this.loadHls(r,o,u,!0);f.src=o.play.url,f.play().catch(()=>{});return}return await this.loadHls(r,o,u,!1)}catch(p){u===this.gen&&this.onError&&this.onError(p.message||String(p))}}`,
@@ -312,13 +318,13 @@ const epgPatches = [
   ],
   [
     'M3U tvg-id parse',
-    'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk})',
-    'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,tvgId:Av(I,"tvg-id")||"",catchup:Av(I,"catchup")||"",catchupDays:parseInt(Av(I,"catchup-days")||"0",10)||0,catchupSource:Av(I,"catchup-source")||""})',
+    'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,dash:__mt==="mpd"})',
+    'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,dash:__mt==="mpd",tvgId:Av(I,"tvg-id")||"",catchup:Av(I,"catchup")||"",catchupDays:parseInt(Av(I,"catchup-days")||"0",10)||0,catchupSource:Av(I,"catchup-source")||""})',
   ],
   [
     'M3U channel metadata',
-    'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,cat:0,premium:!1})),cats:y}}',
-    'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,tvgId:S.tvgId,catchup:S.catchup,catchupDays:S.catchupDays,catchupSource:S.catchupSource,cat:0,premium:!1})),cats:y}}',
+    'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,dash:S.dash,cat:0,premium:!1})),cats:y}}',
+    'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,dash:S.dash,tvgId:S.tvgId,catchup:S.catchup,catchupDays:S.catchupDays,catchupSource:S.catchupSource,cat:0,premium:!1})),cats:y}}',
   ],
   [
     'EPG catchup fields + local day offset',
@@ -327,8 +333,8 @@ const epgPatches = [
   ],
   [
     'resolve with free-channel EPG',
-    'async function Ys(h){if(h.url){let u=h.url.split("?")[0].toLowerCase();return{cur:null,nxt:null,play:{url:h.url,dash:u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||""},at:Date.now()}}let r=await Ri.load(h.id),o=Ri.now(r);return{cur:o,nxt:Ri.next(r),play:await Cu(h,o),at:Date.now()}}',
-    "function __luciferFreeEpgKey(ch){try{return(window.__luciferFreeEpg&&typeof window.__luciferFreeEpg.keyFor===\"function\")?String(window.__luciferFreeEpg.keyFor(ch)||\"\"):\"\"}catch(e){return \"\"}}function __luciferEpgId(ch){if(!ch)return \"\";let t=String(ch.tvgId||\"\").trim();if(/^\\d{1,4}$/.test(t))return t;let fk=__luciferFreeEpgKey(ch);if(fk)return fk;let i=String(ch.id||\"\");return /^\\d{1,4}$/.test(i)?i:i}function __luciferHasEpg(ch){let t=__luciferEpgId(ch);return /^\\d{1,4}$/.test(t)||/^fx:/.test(t)}function __luciferGuideChannels(){let out=[],seen={};let add=function(arr){if(!Array.isArray(arr))return;for(let i=0;i<arr.length;i++){let c=arr[i];if(!c||!c.id)continue;if(!__luciferHasEpg(c))continue;let eid=__luciferEpgId(c);let k=c.id+\"|\"+eid;if(seen[k])continue;seen[k]=1;out.push(c)}};try{add(ve.playableChannels())}catch(e){}try{add(ve.freeChannels())}catch(e){}return out}async function Ys(h){window.__luciferEpgCur={id:h&&h.id,at:Date.now()};let __eid=__luciferEpgId(h);if(h.url){let u=h.url.split(\"?\")[0].toLowerCase(),__cur=null,__nxt=null;if(/^\\d{1,4}$/.test(__eid)||/^fx:/.test(__eid)){try{let __l=await Promise.race([Ri.load(__eid,0),new Promise(function(r){setTimeout(function(){r(null)},1400)})]);if(Array.isArray(__l)&&__l.length){__cur=Ri.now(__l)||null;__nxt=Ri.next(__l)||null}}catch(e){}}return{cur:__cur,nxt:__nxt,play:{url:h.url,dash:u.slice(-4)===\".mpd\",license:\"\",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||\"\"},at:Date.now()}}let r=await Ri.load(__eid,0),o=Ri.now(r);return{cur:o,nxt:Ri.next(r),play:await Cu(h,o),at:Date.now()}}window.__luciferEpgEngine=Ri;window.__luciferEpgId=__luciferEpgId;window.__luciferGuideChannels=__luciferGuideChannels;",
+    'async function Ys(h){if(h.url){let u=h.url.split("?")[0].toLowerCase();return{cur:null,nxt:null,play:{url:h.url,dash:h.dash===true||u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||""},at:Date.now()}}let r=await Ri.load(h.id),o=Ri.now(r);return{cur:o,nxt:Ri.next(r),play:await Cu(h,o),at:Date.now()}}',
+    "function __luciferFreeEpgKey(ch){try{return(window.__luciferFreeEpg&&typeof window.__luciferFreeEpg.keyFor===\"function\")?String(window.__luciferFreeEpg.keyFor(ch)||\"\"):\"\"}catch(e){return \"\"}}function __luciferEpgId(ch){if(!ch)return \"\";let t=String(ch.tvgId||\"\").trim();if(/^\\d{1,4}$/.test(t))return t;let fk=__luciferFreeEpgKey(ch);if(fk)return fk;let i=String(ch.id||\"\");return /^\\d{1,4}$/.test(i)?i:i}function __luciferHasEpg(ch){let t=__luciferEpgId(ch);return /^\\d{1,4}$/.test(t)||/^fx:/.test(t)}function __luciferGuideChannels(){let out=[],seen={};let add=function(arr){if(!Array.isArray(arr))return;for(let i=0;i<arr.length;i++){let c=arr[i];if(!c||!c.id)continue;if(!__luciferHasEpg(c))continue;let eid=__luciferEpgId(c);let k=c.id+\"|\"+eid;if(seen[k])continue;seen[k]=1;out.push(c)}};try{add(ve.playableChannels())}catch(e){}try{add(ve.freeChannels())}catch(e){}return out}async function Ys(h){window.__luciferEpgCur={id:h&&h.id,at:Date.now()};let __eid=__luciferEpgId(h);if(h.url){let u=h.url.split(\"?\")[0].toLowerCase(),__cur=null,__nxt=null;if(/^\\d{1,4}$/.test(__eid)||/^fx:/.test(__eid)){try{let __l=await Promise.race([Ri.load(__eid,0),new Promise(function(r){setTimeout(function(){r(null)},1400)})]);if(Array.isArray(__l)&&__l.length){__cur=Ri.now(__l)||null;__nxt=Ri.next(__l)||null}}catch(e){}}return{cur:__cur,nxt:__nxt,play:{url:h.url,dash:h.dash===true||u.slice(-4)===\".mpd\",license:\"\",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||\"\"},at:Date.now()}}let r=await Ri.load(__eid,0),o=Ri.now(r);return{cur:o,nxt:Ri.next(r),play:await Cu(h,o),at:Date.now()}}window.__luciferEpgEngine=Ri;window.__luciferEpgId=__luciferEpgId;window.__luciferGuideChannels=__luciferGuideChannels;",
   ],
   [
     'guide free channels',
@@ -373,6 +379,18 @@ const epgPatches = [
 ]
 for (const [label, from, to] of epgPatches) app = replaceOnce(app, from, to, 'epg: ' + label)
 
+// Resolve extensionless stream endpoints (for example /stream?id=...) to the
+// final manifest URL through the helper proxy, so relative DASH/HLS URLs resolve
+// against the CDN host rather than the redirector.
+app = replaceOnce(app,
+  'if(h.url){let u=h.url.split("?")[0].toLowerCase(),__cur=null,__nxt=null;',
+  'if(h.url){let __rawPlay=h.url;if(h.dash===true&&!/\\.(?:mpd|m3u8|m3u)(?:$|\\?)/i.test(__rawPlay)&&window.__vsResolveFinalUrl){try{let __resolved=await window.__vsResolveFinalUrl(__rawPlay,$f(h));if(__resolved)__rawPlay=__resolved}catch(e){}}let u=__rawPlay.split("?")[0].toLowerCase(),__cur=null,__nxt=null;',
+  'free playback redirect resolve')
+app = replaceOnce(app,
+  'return{cur:__cur,nxt:__nxt,play:{url:h.url,dash:h.dash===true||u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||""},at:Date.now()}}',
+  'return{cur:__cur,nxt:__nxt,play:{url:__rawPlay,dash:h.dash===true||u.slice(-4)===".mpd",license:"",clearKeys:h.clearKeys||{},clearKeyUrl:h.licenseUrl||h.clearKeyUrl||""},at:Date.now()}}',
+  'free playback redirect url')
+
 // Metadata extensions for Powerful Search filters (VOD marker, country, language).
 app = replaceOnce(app,
   'u.push({id:I,name:S,cat:String(T.category||"General").trim()||"General",hd:uF.test(S),logo:String(T.thumbnail||T.logo||""),url:A,ua:"",ref:"",headers:{},keys:{}})',
@@ -383,12 +401,12 @@ app = replaceOnce(app,
   'return{channels:u.map(function(T,S){return{id:T.id,name:T.name,order:S,lang:-(c.indexOf(T.cat)+1),hd:T.hd,logo:T.logo,lg:"",url:T.url,ua:T.ua,ref:T.ref,cat:0,premium:!1,headers:T.headers,clearKeys:T.keys,__vod:!0,__country:T.__country||"",__language:T.__language||""}}),cats:c}',
   'json array channel map')
 app = replaceOnce(app,
-  'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,tvgId:Av(I,"tvg-id")||"",catchup:Av(I,"catchup")||"",catchupDays:parseInt(Av(I,"catchup-days")||"0",10)||0,catchupSource:Av(I,"catchup-source")||""})',
-  'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,tvgId:Av(I,"tvg-id")||"",catchup:Av(I,"catchup")||"",catchupDays:parseInt(Av(I,"catchup-days")||"0",10)||0,catchupSource:Av(I,"catchup-source")||"",__country:Av(I,"tvg-country")||"",__language:Av(I,"tvg-language")||""})',
+  'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,dash:__mt==="mpd",tvgId:Av(I,"tvg-id")||"",catchup:Av(I,"catchup")||"",catchupDays:parseInt(Av(I,"catchup-days")||"0",10)||0,catchupSource:Av(I,"catchup-source")||""})',
+  'r.push({id:b,name:R,cat:O,hd:M>=720,logo:Av(I,"tvg-logo"),lg:Av(I,"tvg-language")||"",url:A,ua:f,ref:p,headers:Object.assign({},__eh,__pp.headers),clearKeys:__ck,licenseUrl:__lk,dash:__mt==="mpd",tvgId:Av(I,"tvg-id")||"",catchup:Av(I,"catchup")||"",catchupDays:parseInt(Av(I,"catchup-days")||"0",10)||0,catchupSource:Av(I,"catchup-source")||"",__country:Av(I,"tvg-country")||"",__language:Av(I,"tvg-language")||""})',
   'm3u country metadata')
 app = replaceOnce(app,
-  'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,tvgId:S.tvgId,catchup:S.catchup,catchupDays:S.catchupDays,catchupSource:S.catchupSource,cat:0,premium:!1})),cats:y}}',
-  'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,tvgId:S.tvgId,catchup:S.catchup,catchupDays:S.catchupDays,catchupSource:S.catchupSource,__country:S.__country||"",__language:S.__language||"",cat:0,premium:!1})),cats:y}}',
+  'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,dash:S.dash,tvgId:S.tvgId,catchup:S.catchup,catchupDays:S.catchupDays,catchupSource:S.catchupSource,cat:0,premium:!1})),cats:y}}',
+  'return{channels:r.map((S,A)=>({id:S.id,name:S.name,order:A,lang:-(y.indexOf(S.cat)+1),hd:S.hd,logo:S.logo,lg:S.lg,url:S.url,ua:S.ua,ref:S.ref,headers:S.headers,clearKeys:S.clearKeys,licenseUrl:S.licenseUrl,dash:S.dash,tvgId:S.tvgId,catchup:S.catchup,catchupDays:S.catchupDays,catchupSource:S.catchupSource,__country:S.__country||"",__language:S.__language||"",cat:0,premium:!1})),cats:y}}',
   'm3u map metadata')
 
 
@@ -396,6 +414,18 @@ app = replaceOnce(app,
 // as the base feed is ready, while slow StreamBox resolver requests time out
 // after 12s instead of leaving Home stuck on "Loading your channels?".
 app = replaceOnce(app, "async load(h,r){let o=he.playlistUrl,u=ki(o)?o:null,f=u?this.normalUrl():o,p=!!u&&Date.now()-vF(u)>ik,c=!!u&&!this.base,y=!!u&&!this.box;if(this.loading||!h&&this.channels.length&&!p&&!c&&!y)return;this.loading=!0,this.error=\"\",r();let T=Lu(f,h,!0),__msP=u?__MS_SOURCES.map(__s=>Lu(__msUri(__s.id),h,!0)):[],A=await Zf(T),__msR=await Promise.all(__msP.map(Zf));if(he.playlistUrl!==o){this.loading=!1,r();return}let R=\"\";A.ok?this.base=A.value:R=A.reason&&A.reason.message||String(A.reason||\"\");this.sources={};if(u){__MS_SOURCES.forEach((__s,__i)=>{let __q=__msR[__i];if(__q&&__q.ok&&__q.value)this.sources[__s.id]=__q.value;else if(__s.id===\"main-streambox\"&&__q&&!__q.ok)R=R||(__q.reason&&__q.reason.message||String(__q.reason||\"\"))});this.box=this.sources[\"main-streambox\"]||null;if(!this.box&&!this.base)this.error=R||\"Could not load the StreamBox playlist\"}else this.box=null;if(!u&&!A.ok&&!this.base)this.error=R||\"Could not load that playlist\";this.publish(),this.loading=!1,r()}", "async load(h,r){let o=he.playlistUrl,u=ki(o)?o:null,f=u?this.normalUrl():o,p=!!u&&Date.now()-vF(u)>ik,c=!!u&&!this.base,y=!!u&&!this.box;if(this.loading||!h&&this.channels.length&&!p&&!c&&!y)return;this.loading=!0,this.error=\"\";const __tm=(__p,__ms)=>Promise.race([__p,new Promise((_,__rej)=>setTimeout(()=>__rej(new Error(\"Source timed out\")),__ms))]);r();let T=__tm(Lu(f,h,!0),12000),__msP=u?__MS_SOURCES.map(__s=>__tm(Lu(__msUri(__s.id),h,!0),12000)):[],A=await Zf(T);if(he.playlistUrl!==o){this.loading=!1,r();return}let __early=false,R=\"\";if(A.ok&&A.value){this.base=A.value;this.publish();__early=true;r()}else R=A.reason&&A.reason.message||String(A.reason||\"\");let __msR=await Promise.all(__msP.map(Zf));if(he.playlistUrl!==o){this.loading=!1,r();return}this.sources={};if(u){__MS_SOURCES.forEach((__s,__i)=>{let __q=__msR[__i];if(__q&&__q.ok&&__q.value)this.sources[__s.id]=__q.value;else if(__s.id===\"main-streambox\"&&__q&&!__q.ok)R=R||(__q.reason&&__q.reason.message||String(__q.reason||\"\"))});this.box=this.sources[\"main-streambox\"]||null;if(!this.box&&!this.base)this.error=R||\"Could not load the StreamBox playlist\"}else this.box=null;if(!u&&!A.ok&&!this.base)this.error=R||\"Could not load that playlist\";this.publish(),this.loading=!1,r()}", 'streamBox non-blocking load')
+app = replaceOnce(app,
+  'let T=__tm(Lu(f,h,!0),12000),__msP=u?__MS_SOURCES.map(__s=>__tm(Lu(__msUri(__s.id),h,!0),12000)):[],A=await Zf(T);',
+  'let T=__tm(Lu(f,h,!0),20000),__msP=__MS_SOURCES.map(__s=>__tm(Lu(__msUri(__s.id),h,!0),20000)),A=await Zf(T);',
+  'load all configured playlist sources')
+app = replaceOnce(app,
+  'this.sources={};if(u){__MS_SOURCES.forEach',
+  'this.sources={};if(__MS_SOURCES.length){__MS_SOURCES.forEach',
+  'collect playlist feeds without a main StreamBox gate')
+app = replaceOnce(app,
+  'if(!this.box&&!this.base)this.error=R||"Could not load the StreamBox playlist"}else this.box=null;if(!u&&!A.ok&&!this.base)this.error=R||"Could not load that playlist";',
+  'if(!Object.keys(this.sources).length&&!this.base)this.error=R||"Could not load the playlist sources"}else this.box=null;',
+  'playlist source load error handling')
 
 // Settings refresh must not jump upward: keep the scroll container position across
 // in-place row redraws (refresh, source add, etc.) while still resetting on tab change.
@@ -465,7 +495,9 @@ try {
     var m = /^([0-9a-fA-F]{32})$/.exec(s);
     if (m) return 'streambox://open/' + m[1].toLowerCase();
     m = /^streambox:\\/\\/open\\/([0-9a-fA-F]{32})\\/?$/i.exec(s);
-    return m ? 'streambox://open/' + m[1].toLowerCase() : '';
+    if (m) return 'streambox://open/' + m[1].toLowerCase();
+    if (/^https?:\\/\\/[^\\s]+$/i.test(s) && s.length <= 2048) return s;
+    return '';
   };
   var __vsCur = localStorage.getItem('playlist') || '';
   var __vsCurTok = (__vsCur.split('/').pop() || '').toLowerCase();
@@ -485,7 +517,7 @@ try {
           var __uri = __vsUri(__x.uri);
           if (!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(__id) || !__uri || __vsSeen[__id]) continue;
           __vsSeen[__id] = 1;
-          __vsCustom.push({ id: __id, name: String(__x.name == null ? '' : __x.name).replace(/\\s+/g, ' ').trim().slice(0, 48) || 'StreamBox', uri: __uri });
+          __vsCustom.push({ id: __id, name: String(__x.name == null ? '' : __x.name).replace(/\\s+/g, ' ').trim().slice(0, 48) || 'Source', uri: __uri });
         }
       }
     }
@@ -532,6 +564,22 @@ try {
         localStorage.setItem(__vsKey, JSON.stringify(__vsCustom));
       }
       localStorage.setItem('vistaar.desktop.sources.v4', '1');
+    }
+  } catch (e) {}
+  try {
+    if (localStorage.getItem('vistaar.desktop.sources.v5') !== '1') {
+      if (__vsCustom) {
+        var __vsPlugUri = {}, __vsPlugId = {};
+        for (var __p = 0; __p < __vsCustom.length; __p++) { __vsPlugUri[__vsCustom[__p].uri] = 1; __vsPlugId[__vsCustom[__p].id] = 1; }
+        for (var __pd = 0; __pd < __vsDefaults.length; __pd++) {
+          var __plug = __vsDefaults[__pd];
+          if (!/^plugx-/.test(__plug.id) || __vsPlugUri[__plug.uri] || __vsPlugId[__plug.id]) continue;
+          __vsCustom.push({ id: __plug.id, name: __plug.name, uri: __plug.uri });
+          __vsPlugUri[__plug.uri] = 1; __vsPlugId[__plug.id] = 1;
+        }
+        localStorage.setItem(__vsKey, JSON.stringify(__vsCustom));
+      }
+      localStorage.setItem('vistaar.desktop.sources.v5', '1');
     }
   } catch (e) {}
   if (__vsCustom) {
