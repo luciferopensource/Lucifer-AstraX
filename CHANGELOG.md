@@ -11,6 +11,17 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.13] — 2026-12-25
+
+**Platform versions:** Windows desktop **2.1.13** · Android phone 2.1.12 (code 29) · Android TV / LG webOS / Samsung Tizen 0.13.12 (code 26).
+
+Release: `updates-20261225-120405` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261225-120405). Report: [`updates/ASTRAX-2.1.13-REPORT.md`](updates/ASTRAX-2.1.13-REPORT.md).
+
+### Added
+
+- **Windows automatic update install (test mode):** with `"autoInstall": true` in `update-state.json` (or `LUCIFER_AUTO_INSTALL=1`), the desktop updater checks on every launch and every 2 minutes, downloads the newer installer, verifies size and SHA-256, runs NSIS silently and relaunches without the Later/Update prompt. Without the flag, the existing 12-hour prompt flow is unchanged.
+- Desktop-only patch; phone/TV artifacts remain 2.1.12 / 0.13.12. Package IDs and signing keys unchanged.
+
 ## [2.1.12] — 2026-12-25
 
 **Platform versions:** Android phone 2.1.12 (code 29) · Windows desktop 2.1.12 · Android TV 0.13.12 (code 26) · LG webOS 0.13.12 · Samsung Tizen 0.13.12.
