@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-25T10:40:59.545Z",
+  "updatedAt": "2026-12-25T10:41:59.290Z",
   "repo": "luciferopensource/Lucifer-AstraX",
   "releaseNotes": "Lucifer AstraX 2.1.11 / TV 0.13.11 / phone 2.1.11 - Playlist URL sources & Premium PlugX JIO playlists.\n\nPLAYLIST SOURCES: the source manager now accepts direct http(s) M3U, M3U8, PHP, STB and JSON playlist URLs alongside StreamBox links/tokens. Four built-in Premium PlugX defaults are added on new installs and once to existing source lists without removing custom entries: PlugX JIO TV (OTT/NS), PlugX JIO TV (TiviMate), PlugX JIO STB (OTT/NS) and PlugX JIO TV+ STB (TiviMate). M3U parsing now reads #EXTHTTP headers, #KODIPROP inputstream.adaptive.manifest_type and ClearKey license_key pairs; extensionless TiviMate /stream redirects resolve to the final manifest with __hdnea__ token propagation. Existing StreamBox sources, playback, downloads, EPG, remote/sync, profiles and UI are unchanged. DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked. Package IDs, signing keys and user data are unchanged; Samsung Tizen WGT remains unsigned.",
   "platforms": {
