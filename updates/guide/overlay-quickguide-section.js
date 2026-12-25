@@ -1442,7 +1442,7 @@ function qgEnsureRouter() {
     var orig = app.go
     app.__qgOrigGo = orig
     app.go = function (name, params) {
-      if (name === 'guide' || name === 'freetv') { qgOpen(params || {}); return }
+      if (name === 'guide') { qgOpen(params || {}); return }
       if (qgState && qgState.open) qgClose({ navigating: true })
       return orig.apply(this, arguments)
     }
@@ -1455,7 +1455,7 @@ function qgBoot() {
   qgEnsureRouter()
   qgBindGlobalKeys()
   try {
-    if ((window.__v.App.name === 'guide' || window.__v.App.name === 'freetv') && (!qgState || !qgState.open)) {
+    if (window.__v.App.name === 'guide' && (!qgState || !qgState.open)) {
       var p = window.__v.App.params || {}
       qgOpen({ id: p.id || '' })
     }

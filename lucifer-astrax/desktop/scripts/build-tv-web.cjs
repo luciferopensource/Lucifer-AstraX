@@ -427,12 +427,13 @@ app = replaceOnce(app,
   'if(!Object.keys(this.sources).length&&!this.base)this.error=R||"Could not load the playlist sources"}else this.box=null;',
   'playlist source load error handling')
 
-// Top navigation: make the Quick Guide the primary channel/guide surface for
-// every profile (Free TV list is routed to the guide below). Guide stays
-// visible even without a Jio sign-in so StreamBox / Free TV users can open it.
+// Top navigation: keep Free TV, HD and Guide together for every profile.
+// Free TV stays its own screen (freetv route), Guide opens the Quick Guide
+// overlay, and Guide stays visible even without a Jio sign-in so StreamBox /
+// Free TV users can open it.
 app = replaceOnce(app,
   'function sp(){let h=he.loggedIn,r=[["Home","home"],["Jio TV","jiotv"],["Free TV","freetv"],["HD","hd"],["Guide","guide"],["Favourites","favs"]];return wo.arrange(r.filter(o=>h||o[1]!=="jiotv"&&o[1]!=="guide"),"tabs",o=>o[1])}',
-  'function sp(){let h=he.loggedIn,r=[["Home","home"],["Jio TV","jiotv"],["Guide","guide"],["HD","hd"],["Favourites","favs"]];return wo.arrange(r.filter(o=>h||o[1]!=="jiotv"),"tabs",o=>o[1])}',
+  'function sp(){let h=he.loggedIn,r=[["Home","home"],["Jio TV","jiotv"],["Free TV","freetv"],["HD","hd"],["Guide","guide"],["Favourites","favs"]];return wo.arrange(r.filter(o=>h||o[1]!=="jiotv"),"tabs",o=>o[1])}',
   'top navigation guide tab')
 
 // Settings refresh must not jump upward: keep the scroll container position across
