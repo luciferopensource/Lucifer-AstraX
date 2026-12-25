@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-25T21:58:55.273Z",
+  "updatedAt": "2026-12-25T23:41:41.697Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX desktop 2.1.17 / TV 0.13.16 / phone 2.1.15 - Phone Free TV + HD shortcuts, D-pad Guide Back, Settings focus, refresh status and regression tests.\n\nPHONE PARITY: the home screen now has compact Free TV and HD shortcut chips. Free TV lists channels from direct playlist URL sources (PHP/M3U8/STB and similar); HD lists HD / 4K channels; both reuse the full browse grid with source/language filters, preview and bottom navigation.\nGUIDE & SETTINGS: Quick Guide chips now end with a remote-focusable Back chip (Left wraps to it, OK closes the Guide) in addition to the visible top-left Back button, menu Back rows and phone dialog Back button. Settings now opens focused on the first real row (Appearance) instead of Refresh channels. Auto source refresh reports a subtle channel-count delta toast only when an existing catalogue actually changes.\nRELEASE HYGIENE: added updates/tests/pc-regression.cjs (16 automated shared frontend checks) + README and updates/SIGNING.md for Windows/Tizen signing setup. Includes all 2.1.16 fixes: auto source refresh every open, Settings 60 Hz loop fix, row leak fix, Guide day-aware search, phone guide polish. Still pending: physical TV 0.13.16 install (not touched per request), physical Android TV/Tizen/phone verification, actual code-signing certificates, EPG background/XMLTV, Settings search/reset-all, full localization. Package IDs, signing keys and data unchanged; Tizen WGT unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.",
+  "releaseNotes": "Lucifer AstraX desktop 2.1.18 / TV 0.13.17 / phone 2.1.16 - Universal Search recent searches, Watch later watchlist, Download manager with progress/speed/ETA and phone save-location picker.\n\nSEARCH: Powerful Search now remembers recent searches on PC/TV/webOS/Tizen and Android phones (tap a chip to re-run, Clear to forget) alongside channels + TV Guide programmes + VOD results, HD/4K + language filters and voice search (phone / Android TV).\nWATCH LATER: new watchlist with a Home row on PC/TV and Android phones, toggles on VOD search cards / player controls (PC/TV) and preview sheet / player bookmark (phone), plus Android TV Watch Next sync.\nDOWNLOADS: dedicated Download manager panel on Windows (multiple downloads, progress bar, percent, speed, size, elapsed, time left, cancel, completed/cancelled/failed history, Play file / Show in folder / Remove / Clear finished, Change folder) and a Downloads & recordings manager on Android (stable in-place live progress card with speed/size/elapsed/time left/Cancel, VOD downloads keep running after leaving the player, completed file list, save-location picker for App storage, SD card volumes and Public Downloads on Android 9 and older).\nFIXES: navigation resets leftover page scroll so overlays like Quick Guide are never clipped; Settings gets a Downloads row. Package IDs, signing keys and data unchanged; Windows installer and Tizen WGT remain unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked. Physical TV untouched.",
   "platforms": {
     "android": {
-      "versionName": "2.1.15",
-      "versionCode": 32,
+      "versionName": "2.1.16",
+      "versionCode": 33,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "387c2943fcbd1d25a7bc07fb53979fc834c30c7506fb057858828f2a12c52b05",
-      "size": 4484320,
-      "notes": "Lucifer AstraX 2.1.15 for Android phones (com.luciferopensource.iptv, versionCode 32, same signing key):\n- HOME SHORTCUTS: compact Free TV and HD chips open dedicated channel lists. Free TV shows channels from direct playlist URL sources (PHP/M3U8/STB/JSON); HD shows HD / 4K channels. Both keep source/language/category filters, search, preview and the standard bottom navigation.\n- GUIDE: Languages and Categories dialogs have an explicit Back button; header Back arrow and selectors remain. Quick Guide subtitle is day-first and compact.\n- AUTO REFRESH: StreamBox and playlist sources refresh automatically on every process start, install/reinstall and return to foreground, updating Home/Browse/Favourites automatically with cached data offline fallback.\n- Includes all 2.1.14 fixes. Package ID, signing key and app data unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked."
+      "sha256": "ecbd23ec6466893fe1fbcab1b9bf0f3ffb94396f7ec22c8d0bfb69a40bdbbf8f",
+      "size": 4491888,
+      "notes": "Lucifer AstraX 2.1.16 for Android phones (com.luciferopensource.iptv, versionCode 33, same signing key):\n- SEARCH: Powerful Search remembers your last 8 recent searches as chips while the search box is empty (tap to search again, Clear to forget), alongside channels + TV Guide programmes + VOD, HD/4K + language filters and voice search.\n- WATCH LATER: new watchlist row on Home. Toggle from any preview sheet (+ Watch later / In Watch later) or from the player's bookmark icon on VOD titles.\n- DOWNLOADS & RECORDINGS: Settings row opens a real download manager. Active VOD downloads and recordings update live in place with progress bar, percent, size, speed, elapsed time, time left and Cancel; VOD downloads continue in the background after leaving the player; completed files list with Play / Delete.\n- SAVE LOCATION: choose App storage (default), Public Downloads folder (Android 9 and older; asks for storage permission) or an SD card volume. The current folder path is shown at the top.\n- Includes all 2.1.15 fixes. Package ID, signing key and data unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked."
     },
     "windows": {
-      "version": "2.1.17",
-      "versionName": "2.1.17",
+      "version": "2.1.18",
+      "versionName": "2.1.18",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "db56d2ae30caef1d1beed50acec3cb54d8f97ee2ad0dacda2b095a227bccf5e4",
-      "size": 122561393,
-      "notes": "Lucifer AstraX 2.1.17 for Windows:\n- GUIDE: Quick Guide has a remote-focusable '? Back' chip at the end of the chip row (Left from Clear All wraps to it, OK closes the Guide), in addition to the visible top-left Back button and selector-menu Back rows.\n- SETTINGS: opening Settings now focuses the first real row (Appearance) instead of Refresh channels; includes the 2.1.16 60 Hz mutation loop fix, row leak fix, immediate Source health row, Device label and Diagnostics updates.\n- SOURCES: launch auto-refresh still forces fresh StreamBox/playlist sources every open and now shows a subtle channel-count delta toast only when an existing catalogue changes.\n- Added automated shared regression script (updates/tests/pc-regression.cjs) and SKU signing docs; installer remains unsigned until a certificate is supplied. Includes 2.1.15 Free TV/HD/Guide navigation, 2.1.14 Guide fixes and 2.1.13 auto-install. Data/package ID unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked."
+      "sha256": "057fee9d9b7c7301962814e77309b1255f96ef8c1ad02cab5309c785170eb071",
+      "size": 122568432,
+      "notes": "Lucifer AstraX 2.1.18 for Windows:\n- SEARCH: Powerful Search saves recent searches (last 8 chips shown when the search box is empty; click to search again or Clear).\n- WATCH LATER: new Home row, + Watch later toggle on VOD search cards and in player controls for VOD, with remove button and Android TV Watch Next sync.\n- DOWNLOAD MANAGER: open from Settings > Downloads or while a download is active. Shows a live progress bar, percent, speed, size, elapsed time and time left; Cancel, completed/cancelled/failed cards, Play file, Show in folder, Remove from list, Clear finished, and Change folder. Multiple downloads run at once and history is kept.\n- The player Download button now starts the download (or opens the manager if that title is already downloading / downloads are active) instead of cancelling; downloads keep running while you browse.\n- FIXES: route changes reset stale page scroll so Quick Guide stays fully visible; Settings row for Downloads. Installer remains unsigned until a certificate is supplied. Data/package ID unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked."
     },
     "androidtv": {
-      "version": "0.13.16",
-      "versionName": "0.13.16",
-      "versionCode": 30,
+      "version": "0.13.17",
+      "versionName": "0.13.17",
+      "versionCode": 31,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "6c34182f57db76d9dad2c599d1dc739e105b651ab6128bdea815e2b07c3f539d",
-      "size": 7082194,
-      "notes": "Lucifer AstraX 0.13.16 for Android TV (com.vistaar.tv, versionCode 30, same key/data):\n- GUIDE: remote-focusable Back chip at the end of chips (Left wraps; OK closes Guide), plus top-left Back button and selector-menu Back rows.\n- SETTINGS & SOURCES: Settings opens focused on Appearance, idle Settings loop and row leaks stay fixed, and launch auto-refresh shows a channel-delta toast only when existing channels change.\n- Includes 0.13.15 Free TV + HD + Guide navigation and all earlier fixes. Chrome 52 bundle; TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
+      "sha256": "f37b85bcbe863c6b36904a818d6fe616503c75fec27f656a3dae4635c39086b7",
+      "size": 7090859,
+      "notes": "Lucifer AstraX 0.13.17 for Android TV (com.vistaar.tv, versionCode 31, same key/data):\n- SEARCH: recent searches chips in Powerful Search (last 8; click to re-run, Clear to forget).\n- WATCH LATER: Home Watch later row, + Watch later toggle on VOD search cards and in player controls for VOD; Watch Next sync includes watch-later items.\n- FIXES: navigation resets leftover page scroll; includes 0.13.16 Guide Back chip, Settings focus/loop fixes and auto-refresh status.\n- TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
     },
     "webos": {
-      "version": "0.13.16",
-      "versionName": "0.13.16",
-      "file": "Lucifer-AstraX-webOS-0.13.16.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.16.ipk",
-      "sha256": "ab7146c9484610997df46c081bcdc75ee3df8b997a0b6250923b8d2bd773cd2a",
-      "size": 674742,
-      "notes": "Lucifer AstraX 0.13.16 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.16):\n- GUIDE: remote-focusable Back chip at the end of chips (Left wraps; OK closes Guide), top-left Back button and selector-menu Back rows.\n- SETTINGS & SOURCES: Settings opens focused on Appearance; idle Settings loop, row leaks and delayed Source health fixed; auto-refresh shows channel delta only on real changes.\n- Includes 0.13.15 Free TV + HD + Guide navigation and all earlier fixes. Same package ID keeps data; TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
+      "version": "0.13.17",
+      "versionName": "0.13.17",
+      "file": "Lucifer-AstraX-webOS-0.13.17.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.17.ipk",
+      "sha256": "04c8f4778d4c7a3b015921e4ff205a8d9bf78a3e70033f5029036fad530afda8",
+      "size": 680404,
+      "notes": "Lucifer AstraX 0.13.17 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.17):\n- SEARCH: recent searches chips in Powerful Search (last 8; click to re-run, Clear to forget).\n- WATCH LATER: Home Watch later row, + Watch later toggle on VOD search cards and in player controls for VOD.\n- FIXES: navigation resets leftover page scroll; includes 0.13.16 Guide Back chip, Settings focus/loop fixes and auto-refresh status. Same package ID keeps data; TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
     },
     "tizen": {
-      "version": "0.13.16",
-      "versionName": "0.13.16",
-      "file": "Lucifer-AstraX-Tizen-0.13.16.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.16.wgt",
-      "sha256": "a5dcc34daa76b4b7f1f1fab1b4da7f762c776085874c6fcbf9fcca8538505b91",
-      "size": 834619,
-      "notes": "Lucifer AstraX 0.13.16 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- GUIDE: remote-focusable Back chip at the end of chips (Left wraps; OK closes Guide), top-left Back button and selector-menu Back rows.\n- SETTINGS & SOURCES: Settings opens focused on Appearance; idle Settings loop, row leaks and delayed Source health fixed; auto-refresh shows channel delta only on real changes.\n- Includes 0.13.15 Free TV + HD + Guide navigation and earlier fixes. Direct third-party playlist fetch still depends on provider CORS; Tizen cannot host LAN remote server; TV apps do not store downloads."
+      "version": "0.13.17",
+      "versionName": "0.13.17",
+      "file": "Lucifer-AstraX-Tizen-0.13.17.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.17.wgt",
+      "sha256": "c1348b9eb4735a45bcb08c900d675afef20b38bd68edff079cdf6011536928d9",
+      "size": 842038,
+      "notes": "Lucifer AstraX 0.13.17 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- SEARCH: recent searches chips in Powerful Search (last 8; click to re-run, Clear to forget).\n- WATCH LATER: Home Watch later row, + Watch later toggle on VOD search cards and in player controls for VOD.\n- FIXES: navigation resets leftover page scroll; includes 0.13.16 Guide Back chip, Settings focus/loop fixes and auto-refresh status. Direct third-party playlist fetch still depends on provider CORS; TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
     }
   }
 }

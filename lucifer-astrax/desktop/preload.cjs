@@ -78,6 +78,11 @@ contextBridge.exposeInMainWorld('vistaarDesktop', {
   diagnose: (payload) => ipcRenderer.invoke('vistaar:diagnose', payload || {}),
   downloadStart: (payload) => ipcRenderer.invoke('vistaar:download-start', payload || {}),
   downloadCancel: (id) => ipcRenderer.send('vistaar:download-cancel', String(id || '')),
+  getDownloads: () => ipcRenderer.invoke('vistaar:download-list'),
+  removeDownload: (id) => ipcRenderer.invoke('vistaar:download-remove', String(id || '')),
+  clearDownloadHistory: () => ipcRenderer.invoke('vistaar:download-clear-history'),
+  openDownloadedFile: (id) => ipcRenderer.invoke('vistaar:download-open', String(id || '')),
+  revealDownloadedFile: (id) => ipcRenderer.invoke('vistaar:download-reveal', String(id || '')),
   onDownloadEvent: (callback) => {
     if (typeof callback !== 'function') return () => {}
     const handler = (_event, data) => callback(data || {})

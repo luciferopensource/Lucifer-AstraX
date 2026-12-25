@@ -80,6 +80,20 @@ if (!gotLock) {
       fs.writeFileSync(desktopSettingsFile(), JSON.stringify(desktopSettings, null, 2), 'utf8')
     } catch (e) { try { console.error('[settings] save:', e.message) } catch { /* ignore */ } }
   }
+  // Download manager: active jobs are tracked in activeDownloads; finished
+  // downloads are kept in a small persistent history for the Downloads panel.
+  const downloadHistoryFile = () => path.join(app.getPath('userData'), 'download-history.json')
+  let downloadHistory = []
+  try {
+    const hist = JSON.parse(fs.readFileSync(downloadHistoryFile(), 'utf8'))
+    if (Array.isArray(hist)) downloadHistory = hist.filter((x) => x && typeof x.id === 'string').slice(0, 30)
+  } catch { /* first run */ }
+  const saveDownloadHistory = () => {
+    try {
+      fs.mkdirSync(path.dirname(downloadHistoryFile()), { recursive: true })
+      fs.writeFileSync(downloadHistoryFile(), JSON.stringify(downloadHistory.slice(0, 30), null, 2), 'utf8')
+    } catch { /* ignore */ }
+  }
   const windowFor = (event) => {
     try {
       const w = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null
@@ -356,6 +370,56 @@ if (!gotLock) {
   }
   function sendDownloadEvent(owner, data) {
     try { if (owner && !owner.isDestroyed()) owner.send('vistaar:download-event', data) } catch { /* ignore */ }
+  }
+  function downloadSnapshotOf(job) {
+    const now = Date.now()
+    const elapsedMs = Math.max(0, now - job.startedAt)
+    const total = Number(job.total) || 0
+    const received = Number(job.received) || 0
+    const unit = job.unit || 'bytes'
+    const pct = total > 0 ? Math.min(100, Math.round(received * 100 / total)) : 0
+    let etaSec = null
+    if (total > 0 && received < total) {
+      if (unit === 'bytes' && job.rate > 0) etaSec = Math.max(0, Math.ceil((total - received) / job.rate))
+      else if (unit === 'segments' && received > 0) etaSec = Math.max(0, Math.ceil(elapsedMs * (total - received) / received / 1000))
+    } else if (total > 0 && received >= total) etaSec = 0
+    return {
+      id: job.id, name: job.title || job.baseName, filename: job.baseName,
+      status: job.cancelled ? 'cancelling' : 'active', phase: job.phase || 'preparing',
+      percent: pct, received, total, unit, bytes: Number(job.bytes) || 0,
+      rate: Math.round(job.rate || 0), etaSec, elapsedMs, startedAt: job.startedAt,
+      dir: job.dir, path: job.path || '', message: '',
+    }
+  }
+  function recordDownloadHistory(entry) {
+    downloadHistory = [entry].concat(downloadHistory.filter((x) => x.id !== entry.id)).slice(0, 30)
+    saveDownloadHistory()
+  }
+  function finishDownloadJob(job, status, extra) {
+    try { if (job.ws && !job.ws.destroyed) job.ws.destroy() } catch { /* ignore */ }
+    activeDownloads.delete(job.id)
+    const endedAt = Date.now()
+    const elapsedMs = Math.max(0, endedAt - job.startedAt)
+    const x = extra || {}
+    const size = Number(x.size) || 0
+    const entry = Object.assign({
+      id: job.id, name: job.title || job.baseName,
+      filename: path.basename(job.path || job.baseName),
+      path: job.path || '', dir: job.dir, status,
+      startedAt: job.startedAt, endedAt, elapsedMs,
+      size, received: Number(job.received) || 0, total: Number(job.total) || 0,
+      unit: job.unit || 'bytes', bytes: Number(x.size) || Number(job.bytes) || 0,
+      avgRate: elapsedMs > 0 ? Math.round((size || Number(job.bytes) || 0) * 1000 / elapsedMs) : 0,
+      error: '', percent: status === 'done' ? 100 : (job.total > 0 ? Math.min(100, Math.round((job.received || 0) * 100 / job.total)) : 0),
+      message: '',
+    }, x)
+    entry.filename = path.basename(entry.path || job.baseName || 'video')
+    if (status === 'done') entry.message = 'Downloaded ' + entry.filename + ' \u00b7 ' + (size / 1048576).toFixed(1) + ' MB'
+    else if (status === 'cancelled') { entry.error = ''; entry.message = 'Download cancelled' }
+    else { entry.error = String(x.error || x.message || 'Download failed'); entry.message = entry.error }
+    recordDownloadHistory(entry)
+    sendDownloadEvent(job.owner, Object.assign({}, entry, { status }))
+    return entry
   }
   function requestHeadersFor(payload) {
     const h = {}
@@ -659,22 +723,40 @@ if (!gotLock) {
     const name = safeFileName(payload.name || 'video')
     const stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)
     const cleanPath = url.split('?')[0].toLowerCase()
-    const job = { id, owner, payload, headers: requestHeadersFor(payload), cancelled: false, req: null, ws: null, baseName: name + '_' + stamp, isHls: /\.(m3u8|m3u)$/.test(cleanPath), dir: downloadDirectory(), lastEvent: 0, path: '' }
+    const now = Date.now()
+    const job = {
+      id, owner, title: String(payload.name || name).slice(0, 90), payload, headers: requestHeadersFor(payload),
+      cancelled: false, req: null, ws: null, baseName: name + '_' + stamp,
+      isHls: /\.(m3u8|m3u)$/.test(cleanPath), dir: downloadDirectory(),
+      lastEvent: 0, path: '', startedAt: now, phase: 'preparing', received: 0, total: 0,
+      unit: 'bytes', bytes: 0, rate: 0, lastRateAt: now, lastRateBytes: 0,
+    }
     activeDownloads.set(id, job)
     runDownloadJob(job).catch((e) => {
       try { if (job.ws) job.ws.destroy() } catch { /* ignore */ }
       try { if (job.partPath) fs.unlinkSync(job.partPath) } catch { /* ignore */ }
-      activeDownloads.delete(id)
-      sendDownloadEvent(owner, { id, status: job.cancelled ? 'cancelled' : 'error', message: job.cancelled ? 'Download cancelled' : String((e && e.message) || e) })
+      const msg = String((e && e.message) || e)
+      finishDownloadJob(job, job.cancelled ? 'cancelled' : 'error', { error: job.cancelled ? '' : msg, message: job.cancelled ? 'Download cancelled' : msg })
     })
-    return { ok: true, id, name: job.baseName }
+    return { ok: true, id, name: job.baseName, title: job.title }
   }
   async function runDownloadJob(job) {
-    const progress = (received, total) => {
+    const progress = (received, total, unit, bytes) => {
       const now = Date.now()
-      if (now - job.lastEvent < 350 && received < total) return
+      const totalN = Number(total) || 0
+      if (now - job.lastEvent < 300 && received < totalN) return
       job.lastEvent = now
-      sendDownloadEvent(job.owner, { id: job.id, status: 'progress', received, total, percent: total > 0 ? Math.min(100, Math.round(received * 100 / total)) : 0 })
+      job.received = received; job.total = totalN; job.unit = unit || 'bytes'
+      if (typeof bytes === 'number') job.bytes = bytes
+      else if (job.unit === 'bytes') job.bytes = received
+      const dt = now - (job.lastRateAt || job.startedAt)
+      const db = Math.max(0, (job.bytes || 0) - (job.lastRateBytes || 0))
+      if (dt >= 200 && db > 0) {
+        const inst = db * 1000 / dt
+        job.rate = job.rate > 0 ? job.rate * 0.55 + inst * 0.45 : inst
+        job.lastRateAt = now; job.lastRateBytes = job.bytes || 0
+      }
+      sendDownloadEvent(job.owner, Object.assign({}, downloadSnapshotOf(job), { status: 'progress' }))
     }
     if (!job.isHls) {
       try { if (await sniffHlsUrl(job.payload.url, job.headers, job)) job.isHls = true } catch { /* ignore */ }
@@ -687,6 +769,8 @@ if (!gotLock) {
       if (dot > clean.lastIndexOf('/')) { const e = clean.substring(dot); if (/^\.(mp4|m4v|webm|mkv|mov|ts)$/.test(e)) ext = e }
       job.path = path.join(job.dir, job.baseName + ext)
       job.partPath = job.path + '.part'
+      job.phase = 'downloading'
+      sendDownloadEvent(job.owner, Object.assign({}, downloadSnapshotOf(job), { status: 'progress' }))
       await downloadDirectToFile(job.payload.url, job.partPath, job.headers, job, progress)
     } else {
       let playlistUrl = job.payload.url
@@ -704,6 +788,7 @@ if (!gotLock) {
       const fmp4 = pl.maps.length > 0 || /\.(m4s|mp4)$/.test(firstSeg)
       job.path = path.join(job.dir, job.baseName + (fmp4 ? '.mp4' : '.ts'))
       job.partPath = job.path + '.part'
+      job.phase = 'segments'; job.unit = 'segments'; job.total = pl.segments.length; job.received = 0
       const ws = fs.createWriteStream(job.partPath)
       job.ws = ws
       let wsErr = null
@@ -712,12 +797,16 @@ if (!gotLock) {
         if (wsErr) { reject(wsErr); return }
         ws.write(buf, (err) => { if (err) reject(err); else if (wsErr) reject(wsErr); else resolve() })
       })
-      if (fmp4 && pl.maps.length) { const init = await fetchDownloadBuffer(pl.maps[0], job.headers, job, 64 * 1024 * 1024); await write(init) }
+      if (fmp4 && pl.maps.length) {
+        const init = await fetchDownloadBuffer(pl.maps[0], job.headers, job, 64 * 1024 * 1024)
+        await write(init); job.bytes = (job.bytes || 0) + init.length
+      }
       for (let i = 0; i < pl.segments.length; i++) {
         if (job.cancelled) throw new Error('cancelled')
         const seg = await fetchDownloadBuffer(pl.segments[i], job.headers, job, 512 * 1024 * 1024)
         await write(seg)
-        progress(i + 1, pl.segments.length)
+        job.bytes = (job.bytes || 0) + seg.length
+        progress(i + 1, pl.segments.length, 'segments', job.bytes)
       }
       await new Promise((resolve, reject) => {
         if (wsErr) { reject(wsErr); return }
@@ -730,8 +819,8 @@ if (!gotLock) {
     try { if (fs.existsSync(job.path)) fs.unlinkSync(job.path) } catch { /* ignore */ }
     fs.renameSync(job.partPath, job.path)
     const size = fs.statSync(job.path).size
-    activeDownloads.delete(job.id)
-    sendDownloadEvent(job.owner, { id: job.id, status: 'done', path: job.path, filename: path.basename(job.path), size, message: 'Downloaded ' + path.basename(job.path) + ' · ' + (size / 1048576).toFixed(1) + ' MB' })
+    if (job.unit === 'bytes') { job.received = size; job.total = Math.max(size, job.total || 0) }
+    finishDownloadJob(job, 'done', { size, path: job.path, filename: path.basename(job.path) })
   }
 
   app.whenReady().then(async () => {
@@ -772,7 +861,44 @@ if (!gotLock) {
         job.cancelled = true
         try { if (job.req) job.req.destroy() } catch { /* ignore */ }
         try { if (job.ws) job.ws.destroy() } catch { /* ignore */ }
+        sendDownloadEvent(job.owner, Object.assign({}, downloadSnapshotOf(job), { status: 'cancelling', message: 'Cancelling\u2026' }))
       } catch { /* ignore */ }
+    })
+    ipcMain.handle('vistaar:download-list', () => {
+      try {
+        const active = []
+        for (const job of activeDownloads.values()) active.push(downloadSnapshotOf(job))
+        active.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))
+        const history = downloadHistory.slice(0, 30).map((x) => Object.assign({}, x, { exists: !!(x.path && fs.existsSync(x.path)) }))
+        return { ok: true, dir: downloadDirectory(), dirInfo: downloadDirectoryInfo(), active, history }
+      } catch (e) { return { ok: false, error: String((e && e.message) || e), active: [], history: [] } }
+    })
+    ipcMain.handle('vistaar:download-remove', (_e, id) => {
+      downloadHistory = downloadHistory.filter((x) => x.id !== String(id || ''))
+      saveDownloadHistory()
+      return { ok: true }
+    })
+    ipcMain.handle('vistaar:download-clear-history', () => {
+      downloadHistory = []
+      saveDownloadHistory()
+      return { ok: true }
+    })
+    ipcMain.handle('vistaar:download-open', async (_e, id) => {
+      try {
+        const item = downloadHistory.find((x) => x.id === String(id || ''))
+        if (!item) return { ok: false, error: 'Download not found' }
+        if (item.status !== 'done') return { ok: false, error: 'Download did not finish' }
+        if (!item.path || !fs.existsSync(item.path)) return { ok: false, error: 'File no longer exists' }
+        const err = await shell.openPath(item.path)
+        return { ok: !err, error: err || '' }
+      } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
+    ipcMain.handle('vistaar:download-reveal', (_e, id) => {
+      try {
+        const item = downloadHistory.find((x) => x.id === String(id || ''))
+        if (item && item.path && fs.existsSync(item.path)) { shell.showItemInFolder(item.path); return { ok: true } }
+        return { ok: false, error: 'File no longer exists' }
+      } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
     ipcMain.handle('vistaar:open-downloads', async () => {
       try { const dir = downloadDirectory(); const err = await shell.openPath(dir); return { ok: !err, path: dir, error: err || '' } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }

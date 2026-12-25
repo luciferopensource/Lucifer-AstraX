@@ -14,6 +14,7 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -53,6 +54,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
     private EditText input;
     private HorizontalScrollView chipsScroll;
     private LinearLayout chipsRow, content, channelsSection, vodSection, epgSection, epgList, emptyBox;
+    private LinearLayout recentSection, recentRow;
     private RecyclerView channelRow, vodRow, vodGrid;
     private ChannelRowAdapter channelAdapter, vodAdapter;
     private ChannelGridAdapter vodGridAdapter;
@@ -134,6 +136,23 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(0, 0, 0, Ui.dp(this, 90));
 
+        // Recent searches (shown while the search box is empty)
+        recentSection = new LinearLayout(this);
+        recentSection.setOrientation(LinearLayout.VERTICAL);
+        recentSection.setVisibility(View.GONE);
+        TextView recentTitle = Ui.text(this, "Recent searches", 13, ui.muted);
+        recentTitle.setTypeface(recentTitle.getTypeface(), Typeface.BOLD);
+        recentTitle.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 6));
+        recentSection.addView(recentTitle);
+        HorizontalScrollView recentScroll = new HorizontalScrollView(this);
+        recentScroll.setHorizontalScrollBarEnabled(false);
+        recentRow = new LinearLayout(this);
+        recentRow.setOrientation(LinearLayout.HORIZONTAL);
+        recentRow.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), Ui.dp(this, 6));
+        recentScroll.addView(recentRow);
+        recentSection.addView(recentScroll);
+        content.addView(recentSection);
+
         // Channels (live) section
         channelsSection = new LinearLayout(this);
         channelsSection.setOrientation(LinearLayout.VERTICAL);
@@ -192,6 +211,18 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         Ui.applySystemBars(this);
         Ui.applyTypography(root);
 
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            boolean enter = event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN;
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE || enter) {
+                rememberSearch();
+                handler.removeCallbacks(epgStart);
+                applySearch(false);
+                return true;
+            }
+            return false;
+        });
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -365,7 +396,48 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
                     : "No results match your search and filters.\nTry a shorter keyword or reset a filter.");
         }
         if (reloadChips) renderChips();
+        refreshRecent();
         Ui.applyTypography(content);
+    }
+
+    private void rememberSearch() {
+        String q = query == null ? "" : query.trim();
+        if (q.length() >= 2) prefs.pushRecentSearch(q);
+    }
+
+    /** Recent searches row is visible only while the query box is empty. */
+    private void refreshRecent() {
+        if (recentSection == null || recentRow == null) return;
+        boolean emptyQuery = tokens(query).isEmpty();
+        List<String> list = emptyQuery ? prefs.recentSearches() : Collections.emptyList();
+        if (list.isEmpty()) {
+            recentSection.setVisibility(View.GONE);
+            if (!"".equals(recentRow.getTag())) { recentRow.removeAllViews(); recentRow.setTag(""); }
+            return;
+        }
+        String sig = list.toString();
+        recentSection.setVisibility(View.VISIBLE);
+        if (sig.equals(recentRow.getTag())) return;
+        recentRow.setTag(sig);
+        recentRow.removeAllViews();
+        for (String q : list) {
+            TextView chip = Ui.chip(this, q, false, v -> {
+                query = q;
+                input.setText(q);
+                input.setSelection(input.getText().length());
+                rememberSearch();
+                applySearch(false);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, Ui.dp(this, 8), 0);
+            recentRow.addView(chip, lp);
+        }
+        TextView clear = Ui.chip(this, "Clear", false, v -> {
+            prefs.clearRecentSearches();
+            recentRow.setTag("");
+            refreshRecent();
+        });
+        recentRow.addView(clear, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void updateSummary() {
@@ -484,6 +556,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
     }
 
     private void showProgram(final EpgRepository.SearchHit hit) {
+        rememberSearch();
         final String catchup = EpgRepository.catchupUrl(hit.channel, hit.program);
         StringBuilder msg = new StringBuilder();
         msg.append(hit.channel.name).append("\n");
@@ -504,6 +577,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
 
     private void openPlayerFrom(Channel c, List<Channel> list) {
         if (c == null) return;
+        rememberSearch();
         prefs.addRecent(c.id);
         List<Channel> safe = list == null || list.isEmpty() ? Collections.singletonList(c) : new ArrayList<>(list);
         if (!safe.contains(c)) safe.add(0, c);
@@ -526,6 +600,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
 
     @Override
     public void onOpen(Channel channel) {
+        rememberSearch();
         final List<Channel> list = ChannelMeta.isVod(channel) ? vodResults : channelResults;
         new PreviewSheet(this, prefs, channel, list, new PreviewSheet.Listener() {
             @Override public void onWatch(Channel c, List<Channel> l) {
@@ -586,6 +661,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
                     input.setText(text.trim());
                     input.setSelection(input.getText().length());
                     query = text.trim();
+                    rememberSearch();
                     handler.removeCallbacks(epgStart);
                     applySearch(true);
                 }

@@ -8561,8 +8561,9 @@ function pbEnsureHud() {
       const aspectBtn = add(pbMakeHudBtn(PB_ICON_ASPECT, 'Aspect: Fit', pbOpenAspectDialog))
       const bufferBtn = add(pbMakeHudBtn(PB_ICON_BUFFER, 'Buffer 30s', pbOpenBufferDialog))
       const sleepBtn = add(pbMakeHudBtn(PB_ICON_SLEEP, 'Sleep', pbOpenSleepDialog))
+      const laterBtn = add(pbMakeHudBtn('M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z', 'Watch later', pbToggleWatchLaterCurrent))
       ctl.__vsPbInit = true
-      ctl.__vsPb = { qualityBtn, audioBtn, subBtn, aspectBtn, bufferBtn, sleepBtn }
+      ctl.__vsPb = { qualityBtn, audioBtn, subBtn, aspectBtn, bufferBtn, sleepBtn, laterBtn }
     }
   }
   pbSyncHudLabels()
@@ -8625,6 +8626,15 @@ function pbSyncHudLabels() {
   pbShowBtn(refs.qualityBtn, !isFree || levelCount > 1)
   pbShowBtn(refs.audioBtn, !isFree || auds.length > 1)
   pbShowBtn(refs.subBtn, true)
+  const isVodNow = !!(ch && typeof scIsVod === 'function' && scIsVod(ch))
+  pbShowBtn(refs.laterBtn, isVodNow)
+  if (isVodNow) pbLabelBtn(refs.laterBtn, wlHas(ch.id) ? '\u2713 Watch later' : '+ Watch later')
+}
+function pbToggleWatchLaterCurrent() {
+  const ch = pbPlayerChannel()
+  if (!ch) return
+  wlToggle(ch.id, ch.name || 'Video')
+  pbSyncHudLabels()
 }
 
 function pbOpenQualityDialog() {
@@ -8908,6 +8918,149 @@ function pbEnsureHomeResumeRow() {
 }
 
 /* ------------------------------------------------------------------ *
+ *  Watch later (Watchlist) - shared desktop / TV, also used by phone
+ *  bridge-friendly helpers
+ * ------------------------------------------------------------------ */
+const WL_KEY = 'vistaar.watchlist.v1'
+let wlIdCache = null
+let wlHomeSig = ''
+function wlRead() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WL_KEY) || '[]')
+    if (!Array.isArray(raw)) return []
+    const out = []
+    raw.forEach((x) => {
+      if (!x || typeof x !== 'object') return
+      const id = String(x.id || '').trim()
+      if (!id || out.some((o) => o.id === id)) return
+      out.push({ id: id, name: String(x.name || 'Video').slice(0, 90), at: Number(x.at) || 0 })
+    })
+    return out.slice(0, 60)
+  } catch { return [] }
+}
+function wlWrite(list) {
+  wlIdCache = null
+  try { localStorage.setItem(WL_KEY, JSON.stringify((list || []).slice(0, 60))) } catch { /* ignore */ }
+  wlHomeSig = ''
+  try { if (typeof tpWatchNextDirty !== 'undefined') tpWatchNextDirty = true } catch { /* ignore */ }
+  try { window.dispatchEvent(new CustomEvent('vs-watchlater-changed')) } catch { /* ignore */ }
+}
+function wlHas(id) {
+  if (!wlIdCache) { wlIdCache = {}; wlRead().forEach((x) => { wlIdCache[x.id] = 1 }) }
+  return !!wlIdCache[String(id)]
+}
+function wlFindChannel(id) {
+  try {
+    const hit = scBuildMetas().metas.find((m) => m.id === String(id) && !m.blocked)
+    return hit ? hit.ch : null
+  } catch { return null }
+}
+function wlAdd(id, name) {
+  id = String(id || '').trim()
+  if (!id) return false
+  const list = wlRead()
+  if (list.some((x) => x.id === id)) return false
+  const ch = wlFindChannel(id)
+  list.unshift({ id: id, name: String(name || (ch && ch.name) || 'Video').slice(0, 90), at: Date.now() })
+  wlWrite(list)
+  return true
+}
+function wlRemove(id) {
+  id = String(id || '').trim()
+  const list = wlRead()
+  const next = list.filter((x) => x.id !== id)
+  if (next.length === list.length) return false
+  wlWrite(next)
+  return true
+}
+function wlToggle(id, name) {
+  const added = wlHas(id) ? (wlRemove(id), false) : (wlAdd(id, name), true)
+  try { toast(added ? 'Added to Watch later' : 'Removed from Watch later') } catch { /* ignore */ }
+  try { wlEnsureHomeRow() } catch { /* ignore */ }
+  return added
+}
+function wlEnsureStyle() {
+  if (document.getElementById('vs-wl-style')) return
+  const st = document.createElement('style')
+  st.id = 'vs-wl-style'
+  st.textContent = [
+    '.vs-wl-row .vs-wl-remove{position:absolute;right:8px;top:8px;z-index:6;width:30px;height:30px;line-height:27px;text-align:center;border-radius:15px;background:rgba(6,10,18,.72);color:#fff;font-size:17px;font-weight:700;cursor:pointer;border:1px solid rgba(255,255,255,.18)}',
+    '.vs-wl-row .vs-wl-remove.focus,.vs-wl-row .vs-wl-remove:hover{background:#fff;color:#0a0d12}',
+    '.vs-wl-row .vs-pb-resume-badge{background:rgba(245,184,61,.92);color:#201400}',
+  ].join('\n')
+  document.head.appendChild(st)
+}
+function wlEnsureHomeRow() {
+  if (!isHome()) return
+  const hcol = $('.hscroll .hcol')
+  if (!hcol) return
+  const list = wlRead()
+  const sig = list.map((x) => x.id + ':' + x.name).join('|')
+  const existing = hcol.querySelector('[data-vs-wl-row]')
+  if (sig === wlHomeSig && (list.length ? !!existing : !existing)) return
+  wlHomeSig = sig
+  wlEnsureStyle()
+  $$('[data-vs-wl-row]', hcol).forEach((n) => { try { n.parentNode.removeChild(n) } catch { /* ignore */ } })
+  if (!list.length) return
+  const firstSec = hcol.querySelector('.sec:not([data-vs-resume-row]):not([data-vs-wl-row])')
+  if (!firstSec || !firstSec.parentNode) return
+  const sec = firstSec.cloneNode(true)
+  sec.setAttribute('data-vs-wl-row', '1')
+  sec.classList.add('vs-wl-row')
+  const h2 = sec.querySelector('h2')
+  if (h2) h2.textContent = 'Watch later \u00b7 ' + list.length + ' video' + (list.length === 1 ? '' : 's')
+  $$('.more,.viewall,[data-vs-viewall],.vs-va-btn', sec).forEach((n) => { try { n.remove() } catch { /* ignore */ } })
+  const strip = sec.querySelector('.strip')
+  if (!strip) return
+  strip.innerHTML = ''
+  const cardTpl = firstSec.querySelector('.card')
+  const v = window.__v
+  const metas = (() => { try { return scBuildMetas().metas } catch { return [] } })()
+  list.slice(0, 14).forEach((entry) => {
+    const meta = metas.find((m) => m.id === entry.id)
+    let card
+    if (cardTpl) { card = cardTpl.cloneNode(true); card.classList.remove('focus'); card.innerHTML = '' }
+    else { card = document.createElement('div'); card.className = 'card' }
+    card.setAttribute('data-f', '')
+    card.setAttribute('data-id', entry.id)
+    card.removeAttribute('data-vs-viewall')
+    card.style.display = ''
+    if (v && v.cardBg) { try { card.style.background = v.cardBg(entry.id) } catch { /* ignore */ } }
+    const shade = document.createElement('div'); shade.className = 'shade'
+    const tl = document.createElement('div'); tl.className = 'tl'
+    const badge = document.createElement('span'); badge.className = 'live vs-pb-resume-badge'; badge.textContent = meta && meta.vod ? 'WATCH LATER' : 'IN WATCHLIST'
+    tl.appendChild(badge)
+    const foot = document.createElement('div'); foot.className = 'foot'
+    const t = document.createElement('div'); t.className = 't'
+    const a1 = document.createElement('div'); a1.className = 'a1'; a1.textContent = (meta && meta.name) || entry.name || 'Video'
+    const a2 = document.createElement('div'); a2.className = 'a2'; a2.textContent = meta ? ((meta.vod ? 'VOD' : 'Channel') + ' \u00b7 ' + meta.quality + (meta.category ? ' \u00b7 ' + meta.category : '')) : 'Not in current catalogue'
+    t.appendChild(a1); t.appendChild(a2); foot.appendChild(t)
+    const rm = document.createElement('div'); rm.className = 'vs-wl-remove'; rm.setAttribute('data-f', ''); rm.setAttribute('role', 'button'); rm.setAttribute('title', 'Remove from Watch later'); rm.textContent = '\u00d7'
+    rm.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); wlRemove(entry.id); wlEnsureHomeRow() })
+    card.appendChild(shade); card.appendChild(tl); card.appendChild(foot); card.appendChild(rm)
+    card.addEventListener('click', (event) => {
+      event.preventDefault(); event.stopPropagation()
+      const ch = wlFindChannel(entry.id)
+      if (!ch) { toast('This title is not in the current catalogue'); return }
+      if (window.__v && window.__v.App) window.__v.App.go('player', { id: entry.id, from: { name: 'home' } })
+    })
+    card.addEventListener('vfocus', () => { try { card.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } catch { /* ignore */ } })
+    strip.appendChild(card)
+  })
+  firstSec.parentNode.insertBefore(sec, firstSec)
+  try { if (window.__vistaarSourceApi && window.__vistaarSourceApi.scope) window.__vistaarSourceApi.scope(document) } catch { /* ignore */ }
+}
+window.__luciferWatchLater = {
+  key: WL_KEY,
+  read: wlRead,
+  has: wlHas,
+  add: wlAdd,
+  remove: wlRemove,
+  toggle: wlToggle,
+  refresh: () => { wlHomeSig = ''; try { wlEnsureHomeRow() } catch { /* ignore */ } },
+}
+
+/* ------------------------------------------------------------------ *
  *  Player polling / lifecycle
  * ------------------------------------------------------------------ */
 function pbSyncPlayer() {
@@ -9014,6 +9167,7 @@ function pbTick() {
     pbTickSleep()
     ensurePlaybackRow()
     pbEnsureHomeResumeRow()
+    wlEnsureHomeRow()
   } catch (err) {
     try { console.warn('[playback] tick', err) } catch { /* ignore */ }
   }
@@ -9348,6 +9502,10 @@ function scEnsureStyle() {
     '.vs-sc-clearbtn,.vs-sc-kbbtn,.vs-sc-go{flex:none;height:44px;line-height:44px;padding:0 16px;border-radius:13px;background:var(--fill);color:var(--text);font-size:17px;font-weight:600;cursor:pointer;white-space:nowrap}',
     '.vs-sc-go{background:linear-gradient(135deg,#38e8ff,#6b7dff);color:#061018}',
     '.vs-sc-filters{display:flex;align-items:center;gap:10px;padding:14px 54px 6px;flex-wrap:wrap}',
+    '.vs-sc-recent{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 0 8px}',
+    '.vs-sc-rchip{height:42px;line-height:40px;padding:0 16px;border-radius:21px;background:var(--fill);border:1px solid var(--hair);color:var(--text);font-size:16px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box;max-width:420px;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-sc-rchip.focus,.vs-sc-rchip:hover{background:#fff;color:#0a0d12;border-color:#fff}',
+    '.vs-sc-rchip.vs-sc-rclear{color:var(--muted)}',
     '.vs-sc-fchip,.vs-sc-tab{height:44px;line-height:42px;padding:0 18px;border-radius:22px;background:var(--fill);border:1px solid var(--hair);color:var(--text);font-size:17px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box}',
     '.vs-sc-fchip.on{background:rgba(56,232,255,.2);border-color:rgba(56,232,255,.6);color:#bdf6ff}',
     '.vs-sc-fchip.focus,.vs-sc-tab.focus{background:#fff;color:#0a0d12;border-color:#fff}',
@@ -9381,6 +9539,8 @@ function scEnsureStyle() {
     '.vs-sc-b{font-size:11px;font-weight:800;letter-spacing:.06em;padding:3px 8px;border-radius:10px;background:rgba(56,232,255,.16);color:#9ceeff}',
     '.vs-sc-b.gold{background:rgba(245,184,61,.2);color:#ffd98a}',
     '.vs-sc-b.bad{background:rgba(255,95,95,.22);color:#ffb3b3}',
+    '.vs-sc-b.wl{cursor:pointer;background:rgba(255,255,255,.08);color:var(--text2)}',
+    '.vs-sc-b.wl.on{background:rgba(245,184,61,.22);color:#ffd98a}',
     '.vs-sc-fav{position:absolute;right:10px;top:8px;font-size:18px;color:#f5b83d;cursor:pointer;padding:4px}',
     '.vs-sc-epgrow,.vs-lib-row{display:flex;align-items:center;gap:14px;padding:13px 16px;border-radius:16px;background:var(--surface2);border:1px solid var(--hair);margin-bottom:9px;cursor:pointer}',
     '.vs-sc-epgrow.focus,.vs-lib-row.focus{background:#fff;color:#0a0d12;border-color:#fff}',
@@ -9440,6 +9600,23 @@ let scOskOpen = false
 let scDebounce = 0
 let scEpgToken = 0
 let scCurrent = { channels: [], vods: [], all: [], metas: [] }
+const SC_RECENT_KEY = 'vistaar.search.recent.v1'
+function scRecentRead() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SC_RECENT_KEY) || '[]')
+    if (!Array.isArray(a)) return []
+    return a.filter((x) => typeof x === 'string' && x.trim().length >= 2).map((x) => x.trim().slice(0, 80)).slice(0, 8)
+  } catch { return [] }
+}
+function scRecentWrite(list) { try { localStorage.setItem(SC_RECENT_KEY, JSON.stringify((list || []).slice(0, 8))) } catch { /* ignore */ } }
+function scRecentPush(q) {
+  q = String(q || '').trim().slice(0, 80)
+  if (q.length < 2) return
+  const list = scRecentRead().filter((x) => x.toLowerCase() !== q.toLowerCase())
+  list.unshift(q)
+  scRecentWrite(list)
+}
+function scRecentClear() { try { localStorage.removeItem(SC_RECENT_KEY) } catch { /* ignore */ } }
 
 function scOptionsList(values, allLabel, labeler) {
   const out = [{ value: '', label: allLabel || 'All', desc: '' }]
@@ -9623,8 +9800,9 @@ function scStartEpg(filtered, tokens) {
   pump()
   scRenderResults(true)
 }
-function scRunSearch(resetEpg) {
+function scRunSearch(resetEpg, remember) {
   if (!scRoot) return
+  if (remember) scRecentPush(scState.q)
   const data = scBuildMetas()
   const tokens = scQueryTokens()
   const filtered = data.metas.filter((m) => scMatchesFilters(m))
@@ -9647,6 +9825,7 @@ function scCardHtml(m) {
   if (m.quality === '4K') badges.push('<span class="vs-sc-b gold">4K</span>')
   else if (m.quality === 'HD') badges.push('<span class="vs-sc-b">HD</span>')
   if (m.sources.indexOf('free') >= 0) badges.push('<span class="vs-sc-b">Free TV</span>')
+  if (m.vod) badges.push('<span class="vs-sc-b wl' + (wlHas(m.id) ? ' on' : '') + '" data-scwl="' + scEsc(m.id) + '" role="button" title="Watch later">' + (wlHas(m.id) ? '\u2713 Watch later' : '+ Watch later') + '</span>')
   return '<div class="vs-sc-card" data-f role="button" data-scid="' + scEsc(m.id) + '">' +
     '<div class="vs-sc-logo">' + '</div>' +
     '<div class="vs-sc-cmain"><div class="vs-sc-cname">' + scEsc(m.name) + '</div>' +
@@ -9678,6 +9857,14 @@ function scRenderResults(light) {
   const qLabel = scState.q.trim() ? '“' + scState.q.trim() + '”' : 'your library'
   function section(title, count, body, hint) {
     return '<div class="vs-sc-sechead">' + scEsc(title) + ' <span>' + scEsc(hint || (count + (count === 1 ? ' result' : ' results'))) + '</span></div>' + body
+  }
+  if (!tokens.length) {
+    const recent = scRecentRead()
+    if (recent.length) {
+      const chips = recent.map((q) => '<div class="vs-sc-rchip" data-f role="button" data-screcent="' + scEsc(q) + '">' + scEsc(q) + '</div>').join('') +
+        '<div class="vs-sc-rchip vs-sc-rclear" data-f role="button" data-screcentclear="1">Clear</div>'
+      html += section('Recent searches', recent.length, '<div class="vs-sc-recent">' + chips + '</div>', 'tap to search again')
+    }
   }
   if (tab === 'all' || tab === 'channels') {
     const list = scCurrent.channels
@@ -9731,6 +9918,32 @@ function scRenderResults(light) {
       })
     }
   } catch { /* ignore */ }
+  $$('[data-screcent]', res).forEach((el) => {
+    el.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation()
+      const q = el.getAttribute('data-screcent') || ''
+      scState.q = q
+      if (scInput) { scInput.value = q; try { scInput.focus() } catch { /* ignore */ } }
+      clearTimeout(scDebounce)
+      scRunSearch(true, true)
+    })
+  })
+  $$('[data-screcentclear]', res).forEach((el) => {
+    el.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation()
+      scRecentClear()
+      scRenderResults()
+    })
+  })
+  $$('[data-scwl]', res).forEach((b) => {
+    b.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation()
+      const id = b.getAttribute('data-scwl')
+      const meta = scCurrent.metas.find((m) => m.id === id)
+      wlToggle(id, meta ? meta.name : '')
+      scRenderResults(true)
+    })
+  })
   $$('[data-scid]', res).forEach((card) => {
     card.addEventListener('click', (ev) => {
       ev.preventDefault(); ev.stopPropagation()
@@ -9795,13 +10008,13 @@ function searchScreen(params) {
   scInput.value = scState.q || ''
   scInput.addEventListener('input', () => scSetQuery(scInput.value, true))
   scInput.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(scDebounce); scRunSearch(true) }
+    if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(scDebounce); scRunSearch(true, true) }
     if (ev.key === 'Escape') { try { scInput.blur() } catch { /* ignore */ } }
     ev.stopPropagation()
   })
   scRoot.querySelector('#vsScBack').addEventListener('click', () => { try { window.__v.App.go('home') } catch { /* ignore */ } })
   scRoot.querySelector('#vsScClear').addEventListener('click', () => { scState.q = ''; if (scInput) { scInput.value = ''; try { scInput.focus() } catch { /* ignore */ } } scSetQuery('', true) })
-  scRoot.querySelector('#vsScGo').addEventListener('click', () => { clearTimeout(scDebounce); scRunSearch(true) })
+  scRoot.querySelector('#vsScGo').addEventListener('click', () => { clearTimeout(scDebounce); scRunSearch(true, true) })
   const voiceBtn = scRoot.querySelector('#vsScVoice')
   if (voiceBtn) voiceBtn.addEventListener('click', () => {
     try { window.AndroidTV.startVoiceSearch() } catch { /* ignore */ }
@@ -9819,7 +10032,7 @@ function searchScreen(params) {
     key.addEventListener('click', (ev) => {
       ev.preventDefault(); ev.stopPropagation()
       const k = key.getAttribute('data-sk')
-      if (k === 'go') { clearTimeout(scDebounce); scRunSearch(true); return }
+      if (k === 'go') { clearTimeout(scDebounce); scRunSearch(true, true); return }
       if (k === 'clear') { scSetQuery('', false); return }
       if (k === 'del') { scSetQuery((scState.q || '').slice(0, -1), false); return }
       if (k === 'space') { scSetQuery((scState.q || '') + ' ', false); return }
@@ -11924,6 +12137,13 @@ function tpSyncWatchNext(force) {
         items.push({ id: m.id, name: m.name, category: m.category || '', language: m.language || '', logo: String(m.ch.logo || ''), kind: 'continue' })
       }
     })
+    wlRead().forEach(function (e) {
+      var m = mm[e.id]
+      if (m && !m.hidden && !m.blocked && !seen[e.id] && items.length < 16) {
+        seen[e.id] = 1
+        items.push({ id: m.id, name: m.name, category: m.category || '', language: m.language || '', logo: String(m.ch.logo || ''), kind: 'watchlist' })
+      }
+    })
     Object.keys(mm).forEach(function (id) {
       var m = mm[id]
       if (m && m.fav && !m.hidden && !m.blocked && !seen[id] && items.length < 14) {
@@ -12862,8 +13082,12 @@ function diagnosticsScreen(params) {
   return screen
 }
 
-/* ---------------- Desktop VOD download ---------------- */
+/* ---------------- Desktop VOD downloads + Download manager ---------------- */
 var tpDownload = { active: false, id: '', name: '', percent: 0 }
+var tpDlState = { active: [], history: [], dir: '', dirInfo: null, loaded: false, lastFetch: 0 }
+var tpDlPanel = null
+var tpDlPoll = 0
+var tpDlRefreshTimer = 0
 var tp2DownloadFolder = { path: '', defaultPath: '', custom: false, loaded: false }
 function tp2DownloadFolderDesc() {
   var p = tp2DownloadFolder.path || tp2DownloadFolder.defaultPath || ''
@@ -12890,30 +13114,112 @@ function tp2LoadDownloadFolder() {
     }).catch(function () { /* ignore */ })
   } catch (e) { /* ignore */ }
 }
+function tpDlEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+  })
+}
+function tpDlPad2(n) { n = Math.max(0, Math.floor(Number(n) || 0)); return (n < 10 ? '0' : '') + n }
+function tpDlFmtBytes(n) {
+  n = Number(n) || 0
+  if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'
+  if (n >= 1048576) return (n / 1048576).toFixed(n >= 104857600 ? 0 : 1) + ' MB'
+  if (n >= 1024) return Math.round(n / 1024) + ' KB'
+  return Math.round(n) + ' B'
+}
+function tpDlFmtSpeed(bps) { bps = Number(bps) || 0; return bps > 0 ? tpDlFmtBytes(bps) + '/s' : '—' }
+function tpDlFmtTime(sec) {
+  sec = Math.max(0, Math.round(Number(sec) || 0))
+  var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60
+  return (h > 0 ? h + ':' + tpDlPad2(m) : tpDlPad2(m)) + ':' + tpDlPad2(s)
+}
+function tpDlCounts() {
+  var active = tpDlState.active || []
+  var pct = 0
+  for (var i = 0; i < active.length; i++) pct = Math.max(pct, Number(active[i].percent) || 0)
+  return { active: active.length, percent: pct }
+}
+function tpDlSummaryLabel() {
+  var active = tpDlState.active || []
+  if (active.length) return active.length + ' active · ' + (Number(active[0].percent) || 0) + '%'
+  var done = 0; (tpDlState.history || []).forEach(function (x) { if (x.status === 'done') done++ })
+  return done ? (done + ' saved') : famTr('Open')
+}
+function tpDlSyncSettingsLabel() {
+  var lb = tpDlSummaryLabel()
+  try {
+    var v = document.querySelector('.set-main [data-vs-dl-row] .v')
+    if (v && v.textContent !== lb) v.textContent = lb
+    var tv = document.querySelector('.screen.vs-tvpro-screen [data-tpkey="downloadManager"] .vs-fam-rowval')
+    if (tv && tv.textContent !== lb) tv.textContent = lb
+  } catch (e) { /* ignore */ }
+}
+function tpDlSyncSummary() {
+  var a = tpDlState.active || []
+  tpDownload.active = a.length > 0
+  if (a.length) {
+    var top = a[0]
+    tpDownload.id = top.id || ''; tpDownload.name = top.name || ''; tpDownload.percent = Number(top.percent) || 0
+  } else { tpDownload.id = ''; tpDownload.name = ''; tpDownload.percent = 0 }
+  try { tp2SyncExtraHud(true) } catch (e) { /* ignore */ }
+  tpDlSyncSettingsLabel()
+}
+function tpDlFetch() {
+  if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.getDownloads) return Promise.resolve(null)
+  return Promise.resolve(window.vistaarDesktop.getDownloads()).then(function (r) {
+    if (!r || !r.ok) return null
+    tpDlState.active = r.active || []
+    tpDlState.history = r.history || []
+    tpDlState.dir = r.dir || ''
+    tpDlState.dirInfo = r.dirInfo || null
+    tpDlState.loaded = true
+    tpDlState.lastFetch = Date.now()
+    if (r.dirInfo) tp2ApplyDownloadFolderInfo(r.dirInfo)
+    tpDlSyncSummary()
+    if (tpDlPanel) tpDlRender()
+    return r
+  }).catch(function () { return null })
+}
+function tpDlScheduleRefresh() {
+  if (!tpDlPanel || tpDlRefreshTimer) return
+  tpDlRefreshTimer = setTimeout(function () { tpDlRefreshTimer = 0; if (tpDlPanel) tpDlFetch() }, 140)
+}
 function tp2OnDownloadEvent(ev) {
-  if (!ev || !ev.id || ev.id !== tpDownload.id) return
-  if (ev.status === 'progress') {
-    tpDownload.percent = Number(ev.percent) || 0
+  if (!ev || !ev.id) return
+  if (ev.status === 'progress' || ev.status === 'cancelling') {
+    var found = false
+    for (var i = 0; i < tpDlState.active.length; i++) {
+      if (tpDlState.active[i].id === ev.id) {
+        tpDlState.active[i] = Object.assign({}, tpDlState.active[i], ev)
+        if (ev.status === 'cancelling') tpDlState.active[i].status = 'cancelling'
+        found = true; break
+      }
+    }
+    if (!found) tpDlState.active.unshift(Object.assign({ status: 'active', startedAt: Date.now() }, ev))
+    tpDlSyncSummary()
+    tpDlScheduleRefresh()
     return
   }
-  var wasActive = tpDownload.active
-  tpDownload.active = false
-  tpDownload.id = ''
-  tpDownload.percent = 0
+  tpDlState.active = (tpDlState.active || []).filter(function (j) { return j.id !== ev.id })
+  tpDlState.history = [ev].concat((tpDlState.history || []).filter(function (x) { return x.id !== ev.id })).slice(0, 30)
+  tpDlSyncSummary()
   if (ev.status === 'done') toast(famTr('Downloaded') + ': ' + (ev.filename || ev.path || ''))
   else if (ev.status === 'cancelled') toast(famTr('Download cancelled'))
   else if (ev.status === 'error') toast(famTr('Download failed') + ': ' + (ev.message || ''))
-  if (wasActive) tp2SyncExtraHud(true)
+  if (tpDlPanel) tpDlRender()
 }
 function tpDownloadVod() {
   if (!tpIsDesktop()) { toast(famTr('VOD download is available on Windows desktop (use phone Downloads for VOD)')); return }
-  if (tpDownload.active) {
-    try { window.vistaarDesktop.downloadCancel(tpDownload.id) } catch (e) { /* ignore */ }
-    toast(famTr('Cancelling download…'))
+  var meta = tpCurrentMeta()
+  var counts = tpDlCounts()
+  if (!meta || !tp2Downloadable(meta) || tp2Restriction(tp2SourcePayload(meta))) {
+    if (counts.active > 0) { tpDlOpenPanel(); return }
+    if (!meta || !tp2Downloadable(meta)) toast(famTr('Download is only available for VOD titles'))
+    else toast(famTr(tp2Restriction(tp2SourcePayload(meta))))
     return
   }
-  var meta = tpCurrentMeta()
-  if (!meta || !tp2Downloadable(meta)) { toast(famTr('Download is only available for VOD titles')); return }
+  var already = (tpDlState.active || []).some(function (j) { return String(j.name || '').toLowerCase() === String(meta.name || '').toLowerCase() })
+  if (already) { toast(famTr('Already downloading') + ': ' + meta.name); tpDlOpenPanel(); return }
   var p = tp2SourcePayload(meta)
   var why = tp2Restriction(p)
   if (why) { tp2Log('download', 'Refused: ' + why); toast(famTr(why)); return }
@@ -12921,11 +13227,279 @@ function tpDownloadVod() {
   try {
     Promise.resolve(window.vistaarDesktop.downloadStart({ url: p.url, name: meta.name, headers: p.headers, clearKeys: p.clearKeys, licenseUrl: p.licenseUrl, dash: p.dash })).then(function (res) {
       if (!res || !res.ok) { toast(famTr('Download failed') + ': ' + ((res && res.error) || '')); return }
-      tpDownload.active = true; tpDownload.id = res.id; tpDownload.name = meta.name; tpDownload.percent = 0
+      tpDlState.active.unshift({
+        id: res.id, name: res.title || meta.name, filename: res.name || '', status: 'active',
+        phase: 'preparing', percent: 0, received: 0, total: 0, unit: 'bytes', bytes: 0,
+        rate: 0, etaSec: null, elapsedMs: 0, startedAt: Date.now(), dir: tpDlState.dir || tp2DownloadFolder.path || '',
+      })
+      tpDlSyncSummary()
       toast(famTr('Download started') + ': ' + meta.name)
-      tp2SyncExtraHud(true)
+      tpDlScheduleRefresh()
+      if (tpDlPanel) tpDlRender()
     }).catch(function (e) { toast(famTr('Download failed') + ': ' + String(e && e.message || e)) })
   } catch (e) { toast(famTr('Download failed')); }
+}
+function tpDlEnsureStyle() {
+  if (document.getElementById('vs-dlm-style')) return
+  var st = document.createElement('style')
+  st.id = 'vs-dlm-style'
+  st.textContent = [
+    '.vs-dlm-bg{align-items:center;justify-content:center}',
+    '.vs-dlm{width:min(980px,92vw);max-height:86vh;display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:26px;background:linear-gradient(180deg,var(--surface2),var(--surface));border:1px solid var(--hair);box-shadow:0 30px 90px rgba(0,0,0,.6)}',
+    '.vs-dlm-head{display:flex;align-items:flex-start;gap:16px;padding:22px 24px 16px;background:radial-gradient(120% 160% at 0% 0%,rgba(56,232,255,.16),transparent 55%),radial-gradient(120% 160% at 100% 0%,rgba(107,125,255,.16),transparent 55%)}',
+    '.vs-dlm-head h3{margin:0;font-size:28px;font-weight:800;color:var(--text);letter-spacing:-.01em}',
+    '.vs-dlm-path{margin-top:6px;font-size:14px;color:var(--text2);line-height:1.35;word-break:break-all}',
+    '.vs-dlm-headbtns{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}',
+    '.vs-dlm-btn{height:40px;line-height:38px;padding:0 16px;border-radius:12px;background:var(--fill);border:1px solid var(--hair);color:var(--text);font-size:15px;font-weight:700;cursor:pointer;white-space:nowrap;box-sizing:border-box}',
+    '.vs-dlm-btn.focus,.vs-dlm-btn:hover{background:#fff;color:#0a0d12;border-color:#fff}',
+    '.vs-dlm-btn.primary{background:linear-gradient(135deg,#38e8ff,#6b7dff);color:#061018;border-color:transparent}',
+    '.vs-dlm-btn.danger{background:rgba(255,86,86,.16);border-color:rgba(255,86,86,.4);color:#ffc1c1}',
+    '.vs-dlm-btn.danger.focus,.vs-dlm-btn.danger:hover{background:#ff6b6b;color:#1a0505;border-color:#ff6b6b}',
+    '.vs-dlm-body{padding:6px 24px 18px;overflow-y:auto;flex:1;min-height:0}',
+    '.vs-dlm-summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:2px 0 12px;font-size:14px;color:var(--muted)}',
+    '.vs-dlm-pill{padding:4px 11px;border-radius:999px;font-weight:700;font-size:13px;background:var(--fill);color:var(--text)}',
+    '.vs-dlm-pill.live{background:rgba(56,232,255,.16);color:#a6f3ff}',
+    '.vs-dlm-pill.ok{background:rgba(64,220,140,.16);color:#9df5c4}',
+    '.vs-dlm-empty{padding:38px 20px;text-align:center;border-radius:20px;border:1px dashed var(--hair);background:rgba(255,255,255,.02);color:var(--text2);font-size:17px;line-height:1.55}',
+    '.vs-dlm-card{position:relative;margin-bottom:12px;padding:16px 18px 15px;border-radius:20px;background:var(--surface2);border:1px solid var(--hair);box-shadow:0 10px 26px rgba(0,0,0,.16)}',
+    '.vs-dlm-card.active{border-color:rgba(56,232,255,.32);background:linear-gradient(135deg,rgba(56,232,255,.08),rgba(107,125,255,.06)),var(--surface2)}',
+    '.vs-dlm-card.done{border-color:rgba(64,220,140,.25)}',
+    '.vs-dlm-card.failed{border-color:rgba(255,86,86,.3)}',
+    '.vs-dlm-cardtop{display:flex;align-items:center;gap:12px}',
+    '.vs-dlm-name{font-size:19px;font-weight:800;color:var(--text);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.vs-dlm-state{font-size:12px;font-weight:800;letter-spacing:.07em;padding:4px 10px;border-radius:999px;background:rgba(56,232,255,.15);color:#a6f3ff;white-space:nowrap;text-transform:uppercase}',
+    '.vs-dlm-state.ok{background:rgba(64,220,140,.16);color:#9df5c4}',
+    '.vs-dlm-state.err{background:rgba(255,86,86,.16);color:#ffb3b3}',
+    '.vs-dlm-state.muted{background:var(--fill);color:var(--muted)}',
+    '.vs-dlm-bar{position:relative;height:10px;border-radius:999px;background:rgba(255,255,255,.08);margin:14px 0 12px;overflow:hidden}',
+    '.vs-dlm-bar>i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#38e8ff,#6b7dff 60%,#b18cff);transition:width .35s ease;box-shadow:0 0 18px rgba(56,232,255,.45)}',
+    '.vs-dlm-bar.indet>i{width:34%!important;animation:vsDlmSlide 1.25s ease-in-out infinite}',
+    '.vs-dlm-bar.ok>i{background:linear-gradient(90deg,#35d58a,#9cf3c4)}',
+    '.vs-dlm-bar.err>i{background:linear-gradient(90deg,#ff6b6b,#ffb199)}',
+    '@keyframes vsDlmSlide{0%{transform:translateX(-110%)}100%{transform:translateX(310%)}}',
+    '.vs-dlm-stats{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--text2)}',
+    '.vs-dlm-stat{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--hair);white-space:nowrap}',
+    '.vs-dlm-stat b{color:var(--text);font-weight:800}',
+    '.vs-dlm-stat.hot{background:rgba(56,232,255,.12);border-color:rgba(56,232,255,.3);color:#d6f9ff}',
+    '.vs-dlm-stat.hot b{color:#fff}',
+    '.vs-dlm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;flex-wrap:wrap}',
+    '.vs-dlm-err{margin-top:9px;font-size:13px;color:#ffb3b3;word-break:break-word}',
+    '.vs-dlm-foot{display:flex;align-items:center;gap:10px;padding:12px 24px 16px;border-top:1px solid var(--hair);font-size:13px;color:var(--muted);flex-wrap:wrap}',
+    '.vs-dlm-foot .vs-dlm-btn{margin-left:auto}',
+    'html[data-vs-theme="light"] .vs-dlm{background:#f7f8fb;border-color:rgba(12,18,28,.12)}',
+    'html[data-vs-theme="light"] .vs-dlm-head h3{color:#101318}',
+    'html[data-vs-theme="light"] .vs-dlm-card{background:#fff;border-color:rgba(12,18,28,.1)}',
+    'html[data-vs-theme="light"] .vs-dlm-name{color:#101318}',
+    'html[data-vs-theme="light"] .vs-dlm-path,html[data-vs-theme="light"] .vs-dlm-stats{color:#414957}',
+    'html[data-vs-theme="light"] .vs-dlm-stat{background:rgba(12,18,28,.05);border-color:rgba(12,18,28,.08)}',
+    'html[data-vs-theme="light"] .vs-dlm-stat b{color:#101318}',
+    'html[data-vs-theme="light"] .vs-dlm-bar{background:rgba(12,18,28,.1)}',
+    'html[data-vs-theme="light"] .vs-dlm-btn{background:rgba(12,18,28,.06);color:#101318;border-color:rgba(12,18,28,.1)}',
+    'html[data-vs-theme="light"] .vs-dlm-btn.focus,html[data-vs-theme="light"] .vs-dlm-btn:hover{background:#101318;color:#fff;border-color:#101318}',
+    'html[data-vs-theme="light"] .vs-dlm-btn.danger{background:rgba(255,86,86,.14);color:#b40026;border-color:rgba(255,86,86,.35)}',
+  ].join('\n')
+  document.head.appendChild(st)
+}
+function tpDlCardActiveHtml(j) {
+  var pct = Math.max(0, Math.min(100, Number(j.percent) || 0))
+  var known = Number(j.total) > 0
+  var unit = j.unit || 'bytes'
+  var elapsedSec = Math.max(0, (Number(j.elapsedMs) || (Date.now() - (Number(j.startedAt) || Date.now()))) / 1000)
+  var stats = []
+  stats.push('<span class="vs-dlm-stat hot"><b>' + (known ? pct + '%' : '…') + '</b> done</span>')
+  if (unit === 'segments' && known) stats.push('<span class="vs-dlm-stat"><b>Segment ' + (Number(j.received) || 0) + ' / ' + j.total + '</b></span>')
+  if (unit === 'bytes' && known) stats.push('<span class="vs-dlm-stat"><b>' + tpDlFmtBytes(j.bytes || j.received) + '</b> of ' + tpDlFmtBytes(j.total) + '</span>')
+  else stats.push('<span class="vs-dlm-stat"><b>' + tpDlFmtBytes(j.bytes || j.received) + '</b> downloaded</span>')
+  stats.push('<span class="vs-dlm-stat">Speed <b>' + tpDlFmtSpeed(j.rate) + '</b></span>')
+  stats.push('<span class="vs-dlm-stat">Elapsed <b>' + tpDlFmtTime(elapsedSec) + '</b></span>')
+  if (j.etaSec != null && known) stats.push('<span class="vs-dlm-stat"><b>' + (Number(j.etaSec) <= 0 ? 'Finishing…' : tpDlFmtTime(j.etaSec) + ' left') + '</b></span>')
+  else if (j.phase === 'preparing') stats.push('<span class="vs-dlm-stat">Checking stream…</span>')
+  else stats.push('<span class="vs-dlm-stat">Estimating time left…</span>')
+  var cancelling = j.status === 'cancelling'
+  var stateLabel = cancelling ? 'Cancelling…' : (j.phase === 'segments' ? 'HLS segments' : (j.phase === 'preparing' ? 'Preparing' : 'Downloading'))
+  return '<div class="vs-dlm-card active" data-dlm-id="' + tpDlEsc(j.id) + '" data-dlm-status="active">' +
+    '<div class="vs-dlm-cardtop"><div class="vs-dlm-name">' + tpDlEsc(j.name || j.filename || 'Video') + '</div>' +
+      '<div class="vs-dlm-state">' + tpDlEsc(stateLabel) + '</div></div>' +
+    '<div class="vs-dlm-bar' + (known ? '' : ' indet') + '"><i style="width:' + (known ? pct : 34) + '%"></i></div>' +
+    '<div class="vs-dlm-stats">' + stats.join('') + '</div>' +
+    '<div class="vs-dlm-actions"><div class="vs-dlm-btn danger" data-f role="button" data-dlm-act="cancel" data-dlm-id="' + tpDlEsc(j.id) + '">' + (cancelling ? 'Cancelling…' : 'Cancel download') + '</div></div>' +
+  '</div>'
+}
+function tpDlCardHistoryHtml(j) {
+  var done = j.status === 'done', cancelled = j.status === 'cancelled'
+  var stCls = done ? 'ok' : (cancelled ? 'muted' : 'err')
+  var stLabel = done ? 'Completed' : (cancelled ? 'Cancelled' : 'Failed')
+  var pct = done ? 100 : Math.max(0, Math.min(100, Number(j.percent) || 0))
+  var missing = done && j.exists === false
+  var stats = []
+  if (done) {
+    stats.push('<span class="vs-dlm-stat ok"><b>100%</b> complete</span>')
+    stats.push('<span class="vs-dlm-stat ok"><b>' + tpDlFmtBytes(j.size) + '</b></span>')
+    stats.push('<span class="vs-dlm-stat">Time <b>' + tpDlFmtTime((Number(j.elapsedMs) || 0) / 1000) + '</b></span>')
+    if (j.avgRate > 0) stats.push('<span class="vs-dlm-stat">Avg speed <b>' + tpDlFmtSpeed(j.avgRate) + '</b></span>')
+    stats.push('<span class="vs-dlm-stat">' + tpDlEsc(j.filename || '') + '</span>')
+    if (missing) stats.push('<span class="vs-dlm-stat">File missing from folder</span>')
+  } else {
+    stats.push('<span class="vs-dlm-stat">Stopped at <b>' + pct + '%</b></span>')
+    if (Number(j.bytes) > 0) stats.push('<span class="vs-dlm-stat"><b>' + tpDlFmtBytes(j.bytes) + '</b> fetched</span>')
+  }
+  var actions = ''
+  if (done && !missing) {
+    actions += '<div class="vs-dlm-btn primary" data-f role="button" data-dlm-act="play" data-dlm-id="' + tpDlEsc(j.id) + '">▶ Play file</div>'
+    actions += '<div class="vs-dlm-btn" data-f role="button" data-dlm-act="reveal" data-dlm-id="' + tpDlEsc(j.id) + '">Show in folder</div>'
+  }
+  actions += '<div class="vs-dlm-btn" data-f role="button" data-dlm-act="remove" data-dlm-id="' + tpDlEsc(j.id) + '">Remove from list</div>'
+  var err = (!done && !cancelled && j.error) ? '<div class="vs-dlm-err">' + tpDlEsc(j.error) + '</div>' : ''
+  return '<div class="vs-dlm-card ' + (done ? 'done' : (cancelled ? 'cancelled' : 'failed')) + '" data-dlm-id="' + tpDlEsc(j.id) + '" data-dlm-status="' + tpDlEsc(j.status) + '">' +
+    '<div class="vs-dlm-cardtop"><div class="vs-dlm-name">' + tpDlEsc(j.name || j.filename || 'Video') + '</div><div class="vs-dlm-state ' + stCls + '">' + stLabel + '</div></div>' +
+    '<div class="vs-dlm-bar ' + (done ? 'ok' : (cancelled ? '' : 'err')) + '"><i style="width:' + pct + '%"></i></div>' +
+    '<div class="vs-dlm-stats">' + stats.join('') + '</div>' + err +
+    '<div class="vs-dlm-actions">' + actions + '</div>' +
+  '</div>'
+}
+function tpDlRender() {
+  if (!tpDlPanel) return
+  var body = tpDlPanel.querySelector('.vs-dlm-body')
+  var pathEl = tpDlPanel.querySelector('.vs-dlm-path')
+  if (!body) return
+  var active = tpDlState.active || []
+  var hist = tpDlState.history || []
+  var i
+  for (i = 0; i < active.length; i++) {
+    var aj = active[i]
+    if (aj.startedAt && !(Number(aj.elapsedMs) > 0)) aj.elapsedMs = Math.max(0, Date.now() - Number(aj.startedAt))
+  }
+  var info = tpDlState.dirInfo || { path: tp2DownloadFolder.path || tp2DownloadFolder.defaultPath || '', custom: tp2DownloadFolder.custom }
+  if (pathEl) {
+    var ptxt = 'Saving to: ' + (info.path || 'Downloads folder') + (info.custom ? '  ·  Custom folder' : '  ·  Default folder')
+    if (pathEl.textContent !== ptxt) pathEl.textContent = ptxt
+  }
+  var doneCount = 0
+  for (i = 0; i < hist.length; i++) if (hist[i].status === 'done') doneCount++
+  var html = '<div class="vs-dlm-summary">' +
+    '<span class="vs-dlm-pill live">' + active.length + ' active</span>' +
+    '<span class="vs-dlm-pill ok">' + doneCount + ' completed</span>' +
+    '<span class="vs-dlm-pill">' + (hist.length - doneCount) + ' stopped / failed</span>' +
+    '<span>Progress, speed, size and time left update live.</span>' +
+  '</div>'
+  if (!active.length && !hist.length) {
+    html += '<div class="vs-dlm-empty">No downloads yet.<br>Open a VOD title in the player and press <b>Download</b> — progress, speed, size and time left appear here.<br><span style="font-size:13px;opacity:.75">DRM / ClearKey / DASH / encrypted HLS streams cannot be downloaded.</span></div>'
+  } else {
+    if (active.length) html += active.map(tpDlCardActiveHtml).join('')
+    if (hist.length) html += hist.map(tpDlCardHistoryHtml).join('')
+  }
+  body.innerHTML = html
+  try { var api = window.__vistaarSourceApi; if (api && api.scope) api.scope(tpDlPanel) } catch (e) { /* ignore */ }
+}
+function tpDlAction(act, id) {
+  if (act === 'close') { tpDlClosePanel(); return }
+  if (act === 'folder') {
+    if (!window.vistaarDesktop || !window.vistaarDesktop.chooseDownloadFolder) return
+    try {
+      Promise.resolve(window.vistaarDesktop.chooseDownloadFolder()).then(function (res) {
+        if (!res || res.canceled) return
+        if (!res.ok) { toast(famTr('Could not set download folder') + (res.error ? ': ' + res.error : '')); return }
+        tp2ApplyDownloadFolderInfo(res)
+        tpDlState.dir = res.path
+        tpDlState.dirInfo = { ok: true, path: res.path, custom: !!res.custom, defaultPath: res.defaultPath || '' }
+        toast(famTr('Download folder changed') + ': ' + res.path)
+        tpDlRender()
+      }).catch(function (e) { toast(famTr('Could not set download folder') + ': ' + String(e && e.message || e)) })
+    } catch (e) { /* ignore */ }
+    return
+  }
+  if (act === 'openfolder') { try { Promise.resolve(window.vistaarDesktop.openDownloadsFolder()).catch(function () {}) } catch (e) { /* ignore */ } return }
+  if (act === 'clear') {
+    try {
+      Promise.resolve(window.vistaarDesktop.clearDownloadHistory()).then(function () {
+        tpDlState.history = []
+        tpDlSyncSummary()
+        tpDlRender()
+        toast(famTr('Finished downloads cleared'))
+      }).catch(function () {})
+    } catch (e) { /* ignore */ }
+    return
+  }
+  if (act === 'cancel') {
+    try { window.vistaarDesktop.downloadCancel(id); toast(famTr('Cancelling download…')) } catch (e) { /* ignore */ }
+    tpDlScheduleRefresh()
+    return
+  }
+  if (act === 'remove') {
+    try {
+      Promise.resolve(window.vistaarDesktop.removeDownload(id)).then(function () {
+        tpDlState.history = (tpDlState.history || []).filter(function (x) { return x.id !== id })
+        tpDlSyncSummary()
+        tpDlRender()
+      }).catch(function () {})
+    } catch (e) { /* ignore */ }
+    return
+  }
+  if (act === 'play') {
+    try { Promise.resolve(window.vistaarDesktop.openDownloadedFile(id)).then(function (r) { if (r && !r.ok) toast(r.error || 'Could not open file') }).catch(function () {}) } catch (e) { /* ignore */ }
+    return
+  }
+  if (act === 'reveal') {
+    try { Promise.resolve(window.vistaarDesktop.revealDownloadedFile(id)).then(function (r) { if (r && !r.ok) toast(r.error || 'File not found') }).catch(function () {}) } catch (e) { /* ignore */ }
+  }
+}
+function tpDlKeydown(ev) {
+  if (!tpDlPanel) return
+  if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); tpDlClosePanel() }
+}
+function tpDlClosePanel() {
+  if (!tpDlPanel) return
+  try { document.removeEventListener('keydown', tpDlKeydown, true) } catch (e) { /* ignore */ }
+  try { if (tpDlPanel.parentNode) tpDlPanel.parentNode.removeChild(tpDlPanel) } catch (e) { /* ignore */ }
+  tpDlPanel = null
+  if (tpDlPoll) { clearInterval(tpDlPoll); tpDlPoll = 0 }
+}
+function tpDlOpenPanel() {
+  if (!tpIsDesktop()) { toast(famTr('Download manager is available on Windows desktop')); return }
+  tpDlEnsureStyle()
+  if (tpDlPanel) { tpDlFetch(); return }
+  var host = document.querySelector('.screen') || document.getElementById('app')
+  if (!host) return
+  var bg = document.createElement('div')
+  bg.className = 'dlg-bg vs-dlg vs-dlm-bg'
+  bg.innerHTML = '<div class="dlg vs-dlm" role="dialog" aria-label="Download manager">' +
+    '<div class="vs-dlm-head"><div><h3>' + tpDlEsc(famTr('Download manager')) + '</h3><div class="vs-dlm-path"></div></div>' +
+      '<div class="vs-dlm-headbtns">' +
+        '<div class="vs-dlm-btn" data-f role="button" data-dlm-act="folder">' + tpDlEsc(famTr('Change folder')) + '</div>' +
+        '<div class="vs-dlm-btn" data-f role="button" data-dlm-act="openfolder">' + tpDlEsc(famTr('Open folder')) + '</div>' +
+        '<div class="vs-dlm-btn" data-f role="button" data-dlm-act="close">' + tpDlEsc(famTr('Close')) + '</div>' +
+      '</div></div>' +
+    '<div class="vs-dlm-body"></div>' +
+    '<div class="vs-dlm-foot"><span>' + tpDlEsc(famTr('Windows desktop · clear streams only')) + '</span>' +
+      '<div class="vs-dlm-btn" data-f role="button" data-dlm-act="clear">' + tpDlEsc(famTr('Clear finished')) + '</div></div>' +
+    '</div>'
+  host.appendChild(bg)
+  tpDlPanel = bg
+  bg.addEventListener('click', function (ev) { if (ev.target === bg) tpDlClosePanel() })
+  function delegate(root) {
+    root.addEventListener('click', function (ev) {
+      var el = ev.target && ev.target.closest ? ev.target.closest('[data-dlm-act]') : null
+      if (!el) return
+      ev.preventDefault(); ev.stopPropagation()
+      tpDlAction(el.getAttribute('data-dlm-act'), el.getAttribute('data-dlm-id'))
+    })
+  }
+  delegate(bg.querySelector('.vs-dlm-body'))
+  delegate(bg.querySelector('.vs-dlm-headbtns'))
+  delegate(bg.querySelector('.vs-dlm-foot'))
+  document.addEventListener('keydown', tpDlKeydown, true)
+  tpDlRender()
+  tpDlFetch()
+  if (tpDlPoll) clearInterval(tpDlPoll)
+  tpDlPoll = setInterval(function () {
+    if (!tpDlPanel) return
+    if ((tpDlState.active && tpDlState.active.length) || !tpDlState.loaded) tpDlFetch()
+    else if (tpDlState.active && tpDlState.active.length === 0) tpDlRender()
+  }, 650)
+  try {
+    var first = bg.querySelector('.vs-dlm-btn[data-dlm-act="close"]')
+    if (first && window.__v && window.__v.focus) window.__v.focus(first)
+  } catch (e) { /* ignore */ }
 }
 
 /* ---------------- HUD additions (Diagnose + Download) ---------------- */
@@ -12956,12 +13530,15 @@ function tp2SyncExtraHud(force) {
     var dl = ctl.querySelector('[data-tp-hud="download"]')
     if (dl) {
       var meta = tpCurrentMeta()
-      var show = tpIsDesktop() && ((meta && tp2Downloadable(meta)) || tpDownload.active)
+      var counts = tpDlCounts()
+      var show = tpIsDesktop() && ((meta && tp2Downloadable(meta)) || counts.active > 0)
       dl.style.display = show ? '' : 'none'
       var lbl = dl.querySelector('.vs-pb-lbl')
-      var txt = tpDownload.active ? (famTr('Downloading') + (tpDownload.percent ? ' ' + tpDownload.percent + '%' : '…')) : famTr('Download')
+      var txt = counts.active > 0 ? (famTr('Downloads') + ' (' + counts.active + ') · ' + counts.percent + '%') : famTr('Download')
       if (lbl && lbl.textContent !== txt) lbl.textContent = txt
-      dl.classList.toggle('vs-rec-on', !!tpDownload.active)
+      dl.classList.toggle('vs-rec-on', counts.active > 0)
+      var tip = counts.active > 0 ? famTr('Open download manager') : famTr('Download VOD')
+      if (dl.getAttribute('title') !== tip) dl.setAttribute('title', tip)
     }
   } catch (e) { /* ignore */ }
 }
@@ -12985,6 +13562,7 @@ function tp2AppendExtraRows() {
   if (tpIsDesktop()) {
     var tl = tpPrefs.recordTimer === 15 ? '15 min' : (tpPrefs.recordTimer === 30 ? '30 min' : (tpPrefs.recordTimer === 60 ? '60 min' : famTr('Off')))
     h += tp2RowHtml('recordTimer', 'DVR recording timer', 'Automatically stop recording after the chosen duration', famTr(tl))
+    h += tp2RowHtml('downloadManager', 'Download manager', 'Active and finished downloads — progress bar, speed, size, time left and save folder', tpDlSummaryLabel())
     h += tp2RowHtml('downloadFolder', 'Download folder', tp2DownloadFolderDesc(), famTr(tp2DownloadFolder.custom ? 'Custom' : 'Default'))
     if (tp2DownloadFolder.custom) h += tp2RowHtml('resetDownloadFolder', 'Reset download folder', 'Return to the default Downloads\\Lucifer AstraX folder', famTr('Reset'))
     h += tp2RowHtml('openDownloads', 'Open downloads folder', 'Show downloaded VOD files in Explorer', famTr('Downloads'))
@@ -13025,6 +13603,7 @@ tpRunRowAction = function (key) {
     tpRenderScreen()
     return
   }
+  if (key === 'downloadManager') { tpDlOpenPanel(); return }
   if (key === 'downloadFolder') {
     if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.chooseDownloadFolder) return
     try {
@@ -13099,8 +13678,34 @@ function tp2EnsureDiagSettingsRow() {
   }
   try { famI18nApply(row) } catch (e) { /* ignore */ }
 }
-window.__luciferTvPro.ensureSettingsRows = function () { tp2BaseEnsureSettingsRows(); tp2EnsureDiagSettingsRow() }
-window.__luciferTvPro.refreshSettingsRows = function () { try { tp2BaseEnsureSettingsRows(); tp2EnsureDiagSettingsRow() } catch (e) { /* ignore */ } }
+function tp2EnsureDlSettingsRow() {
+  if (!tpIsDesktop()) return
+  var main = $('.set-main')
+  if (!main) return
+  if ($('.screen.vs-appearance-screen, .screen.vs-family-screen, .screen.vs-language-screen, .screen.vs-tvpro-screen, .screen.vs-diag-screen')) return
+  var diagRow = main.querySelector('[data-vs-diag-row]')
+  if (!diagRow || !diagRow.parentNode) return
+  var row = main.querySelector('[data-vs-dl-row]')
+  var label = tpDlSummaryLabel()
+  if (!row) {
+    row = diagRow.cloneNode(true)
+    row.setAttribute('data-vs-dl-row', '1')
+    row.removeAttribute('data-vs-diag-row')
+    row.setAttribute('data-f', ''); row.classList.remove('focus', 'on')
+    var lb = row.querySelector('.lb'); var dd = row.querySelector('.ds'); var val = ensureRowValue(row, false)
+    if (lb) lb.textContent = 'Downloads'
+    if (dd) dd.textContent = 'Download manager — active and finished downloads, progress, speed, size, time left and save folder'
+    if (val) val.textContent = label
+    row.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); tpDlOpenPanel() })
+    diagRow.parentNode.insertBefore(row, diagRow.nextSibling)
+  } else {
+    var v = ensureRowValue(row, false)
+    if (v && v.textContent !== label) v.textContent = label
+  }
+  try { famI18nApply(row) } catch (e) { /* ignore */ }
+}
+window.__luciferTvPro.ensureSettingsRows = function () { tp2BaseEnsureSettingsRows(); tp2EnsureDiagSettingsRow(); tp2EnsureDlSettingsRow() }
+window.__luciferTvPro.refreshSettingsRows = function () { try { tp2BaseEnsureSettingsRows(); tp2EnsureDiagSettingsRow(); tp2EnsureDlSettingsRow() } catch (e) { /* ignore */ } }
 
 /* ---------------- DVR timer + init ---------------- */
 var tpRecordDeadline = 0
@@ -13130,6 +13735,7 @@ function tp2Init() {
   tp2EnsureStyle()
   tp2ApplyAccess()
   tp2LoadDownloadFolder()
+  try { tpDlFetch() } catch (e) { /* ignore */ }
   try { localStorage.setItem(TP2_UPD_KEY, tpPrefs.updateChannel) } catch (e) { /* ignore */ }
   if (tpIsDesktop() && window.vistaarDesktop) {
     try { if (window.vistaarDesktop.setUpdateChannel) Promise.resolve(window.vistaarDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }
@@ -13154,7 +13760,15 @@ window.__luciferTvPro.openDiagnostics = tp2OpenDiagnostics
 window.__luciferTvPro.updateChannel = function () { return tpPrefs.updateChannel }
 window.__luciferTvPro.setUpdateChannel = tp2SetUpdateChannel
 window.__luciferTvPro.downloadVod = tpDownloadVod
-window.__luciferTvPro.downloadState = function () { return { active: tpDownload.active, id: tpDownload.id, name: tpDownload.name, percent: tpDownload.percent } }
+window.__luciferTvPro.openDownloads = tpDlOpenPanel
+window.__luciferTvPro.refreshDownloads = function () { return tpDlFetch() }
+window.__luciferTvPro.downloadState = function () {
+  var c = tpDlCounts()
+  return {
+    active: tpDownload.active, id: tpDownload.id, name: tpDownload.name, percent: tpDownload.percent,
+    count: c.active, jobs: (tpDlState.active || []).slice(), history: (tpDlState.history || []).slice(),
+  }
+}
 window.__luciferDiag = { open: tp2OpenDiagnostics, logs: tp2LogsText, _logs: TP2_LOGS }
 tp2Init()
 
@@ -13184,6 +13798,10 @@ tp2Init()
       const originalGo = appObj.go
       appObj.go = function () {
         const result = originalGo.apply(this, arguments)
+        // Full-screen routes own their internal scrollers; reset any leftover
+        // document scroll (for example after scrolling Settings to a low row)
+        // so overlays like the Quick Guide never open clipped at the top.
+        try { window.scrollTo(0, 0) } catch { /* ignore */ }
         try { runAugment() } catch { /* annotation only */ }
         if (arguments[0] === 'settings') {
           // Overlay rows are inserted before the base "Refresh channels" row;

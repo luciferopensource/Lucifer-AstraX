@@ -50,6 +50,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
     private int renderedSourcesVersion = -1;
     private int renderedVod = -1;
     private String renderedHidden = "";
+    private String renderedWatchLater = "";
     private int renderedOrder = -1;
     private String renderedProfile = "";
     private final Runnable catalogChanged = () -> {
@@ -182,6 +183,8 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
 
         List<Channel> continueList = channelsByIds(prefs.continueWatchingIds());
         if (!continueList.isEmpty()) addSection("Continue watching", continueList.size() + " videos", continueList, null, false);
+        List<Channel> watchLater = channelsByIds(prefs.watchLater());
+        if (!watchLater.isEmpty()) addSection("Watch later", watchLater.size() + " videos", watchLater, null, false);
         List<Channel> recents = channelsByIds(prefs.recents());
         addSection("Recently watched", recents.size() + " channels", recents, null, false);
         List<Channel> favs = channelsByIds(prefs.favourites());
@@ -205,6 +208,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         renderedSourcesVersion = prefs.sourcesVersion();
         renderedVod = prefs.vodVersion();
         renderedHidden = prefs.hiddenIds().toString();
+        renderedWatchLater = prefs.watchLater().toString();
         renderedOrder = prefs.channelOrder().hashCode();
         renderedProfile = prefs.activeProfileId() + "|" + prefs.parentalVersion();
         Ui.applyTypography(content);
@@ -349,7 +353,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
 
     private void addSection(String title, String count, List<Channel> channels, String category, boolean viewAll) {
         channels = ChannelMeta.visibleOrdered(channels, prefs);
-        if ("Continue watching".equals(title)) count = channels.size() + " videos";
+        if ("Continue watching".equals(title) || "Watch later".equals(title)) count = channels.size() + " videos";
         else count = channels.size() + " channels";
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -457,6 +461,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
                     || prefs.sourcesVersion() != renderedSourcesVersion
                     || prefs.vodVersion() != renderedVod
                     || !prefs.hiddenIds().toString().equals(renderedHidden)
+                    || !prefs.watchLater().toString().equals(renderedWatchLater)
                     || prefs.channelOrder().hashCode() != renderedOrder
                     || !(prefs.activeProfileId() + "|" + prefs.parentalVersion()).equals(renderedProfile)) {
                 render();

@@ -55,7 +55,15 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — desktop 2.1.17 · TV 0.13.16 · phone 2.1.15
+## Latest update — desktop 2.1.18 · TV 0.13.17 · phone 2.1.16
+
+- **Powerful Search 2.0 — recent searches:** PCs/TVs and Android phones now remember the last 8 searches. Chips appear while the search box is empty; tap to search again or Clear to forget. Channels + TV Guide programmes + VOD results, HD/4K + language filters and voice search (phone / Android TV) stay as before.
+- **Watch later (watchlist):** new Home row on PC/TV and Android phones. Toggle from VOD search cards and player controls (PC/TV) or the preview sheet and player bookmark (phone); Android TV Watch Next sync includes watch-later items. Continue watching keeps working as before.
+- **Download manager panel (Windows):** open from Settings → Downloads or the player Download button. Live progress bar, percent, speed, size, elapsed time and time left; Cancel, completed/cancelled/failed cards, Play file, Show in folder, Remove from list, Clear finished and Change folder. Multiple downloads run at once and continue while you browse; history is persisted.
+- **Downloads & recordings manager + save location (Android phone):** active VOD downloads and recordings update live in place (progress bar, percent, size, speed, elapsed, time left, Cancel); VOD downloads continue in the background after leaving the player; completed files list with Play / Delete. Save location picker: App storage (default), SD card volumes, or Public Downloads folder on Android 9 and older (storage permission required; Android 10+ uses app storage because of scoped storage).
+- **Fixes & automation:** navigation resets stale page scroll so Quick Guide never clips after scrolling Settings. Added `updates/tests/pc-search-recents.cjs`, `pc-watchlater.cjs`, `pc-downloads.cjs` next to the 16-check `pc-regression.cjs` (all passing: 14/14, 12/12, 24/24, 16/16). Windows installer/Tizen WGT remain unsigned; TV apps do not store downloads; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked; physical TV untouched. Still pending: XMLTV custom EPG, Mini Guide in player, Sources tab + Sources (N) comparison, Settings search/reset-all, full localization, phone landscape/edge-to-edge, more.
+
+## Previous update — desktop 2.1.17 · TV 0.13.16 · phone 2.1.15
 
 - **Phone Free TV + HD shortcuts:** Home now has compact **Free TV** and **HD** chips. Free TV lists channels from direct playlist URL sources (PHP / M3U / M3U8 / STB / JSON); HD lists HD / 4K channels. Both keep source/language/category filters, preview and bottom nav.
 - **Guide D-pad Back:** Quick Guide chips now end with a remote-focusable **‹ Back** chip (Left from Clear All wraps to it, OK closes the Guide) alongside the visible top-left Back button, selector-menu Back rows and phone dialog Back button.

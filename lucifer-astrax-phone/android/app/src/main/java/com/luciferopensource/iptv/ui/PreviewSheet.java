@@ -111,6 +111,16 @@ public final class PreviewSheet {
         actions.addView(hide, hlp);
         root.addView(actions);
 
+        TextView later = action(context, prefs.isWatchLater(channel.id) ? "✓  In Watch later" : "+  Watch later", p.surface2, p.text);
+        later.setOnClickListener(v -> {
+            boolean added = prefs.toggleWatchLater(channel.id);
+            later.setText(added ? "✓  In Watch later" : "+  Watch later");
+            Ui.toast(context, added ? "Added to Watch later" : "Removed from Watch later");
+        });
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 46));
+        wlp.topMargin = Ui.dp(context, 8);
+        root.addView(later, wlp);
+
         dialog.setContentView(root);
         dialog.setOnShowListener(d -> {
             Ui.styleWindow(dialog.getWindow(), context);

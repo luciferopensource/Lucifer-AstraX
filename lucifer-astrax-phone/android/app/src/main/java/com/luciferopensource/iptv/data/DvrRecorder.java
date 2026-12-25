@@ -45,7 +45,7 @@ public final class DvrRecorder {
     private final StreamRef ref;
     private final String title;
     private final boolean download;
-    private final Listener listener;
+    private volatile Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean running;
     private volatile boolean doneSent;
@@ -78,13 +78,68 @@ public final class DvrRecorder {
     }
 
     public static File folder(Context ctx, boolean download) {
-        File base = ctx.getExternalFilesDir(Environment.DIRECTORY_MOVIES);
-        if (base == null) base = ctx.getFilesDir();
-        File dir = new File(base, "Lucifer AstraX/" + (download ? "Downloads" : "Recordings"));
+        return folder(ctx, download, downloadLocation(ctx));
+    }
+
+    /** Current save-location key: "app", "public" or "vol:<external index>". */
+    public static String downloadLocation(Context ctx) {
+        try {
+            return ctx.getSharedPreferences("lucifer_prefs", Context.MODE_PRIVATE)
+                    .getString("downloadLocation", "app");
+        } catch (Exception e) { return "app"; }
+    }
+
+    public static File folder(Context ctx, boolean download, String mode) {
+        File dir = null;
+        if ("public".equals(mode) && android.os.Build.VERSION.SDK_INT <= 28) {
+            try {
+                File pub = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Lucifer AstraX");
+                File sub = new File(pub, download ? "Downloads" : "Recordings");
+                if (sub.exists() || sub.mkdirs()) dir = sub;
+            } catch (Exception ignored) { }
+        }
+        if (dir == null) {
+            File base = null;
+            if (mode != null && mode.startsWith("vol:")) {
+                try {
+                    int idx = Integer.parseInt(mode.substring(4));
+                    File[] dirs = ctx.getExternalFilesDirs(null);
+                    if (dirs != null && idx > 0 && idx < dirs.length && dirs[idx] != null) {
+                        base = new File(dirs[idx], Environment.DIRECTORY_MOVIES);
+                    }
+                } catch (Exception ignored) { }
+            }
+            if (base == null) base = ctx.getExternalFilesDir(Environment.DIRECTORY_MOVIES);
+            if (base == null) base = ctx.getFilesDir();
+            dir = new File(base, "Lucifer AstraX/" + (download ? "Downloads" : "Recordings"));
+        }
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         return dir;
     }
+
+    // ---- Active transfer registry (shown in the Downloads & recordings screen) ----
+    private static final java.util.Map<String, DvrRecorder> ACTIVE = new java.util.LinkedHashMap<>();
+
+    public static List<DvrRecorder> activeJobs() {
+        synchronized (ACTIVE) { return new ArrayList<>(ACTIVE.values()); }
+    }
+
+    private final String jobId = "job" + System.nanoTime() + "-" + Integer.toHexString(System.identityHashCode(this));
+    private final long startedAt = System.currentTimeMillis();
+    private volatile long totalBytes = -1;
+    private volatile int segmentsDone = 0;
+    private volatile int segmentsTotal = 0;
+
+    public void setListener(Listener l) { this.listener = l; }
+
+    public String jobId() { return jobId; }
+    public String title() { return title; }
+    public boolean isDownload() { return download; }
+    public long startedAt() { return startedAt; }
+    public long total() { return totalBytes; }
+    public int segmentsDone() { return segmentsDone; }
+    public int segmentsTotal() { return segmentsTotal; }
 
     public static String sanitize(String s) {
         String v = (s == null ? "" : s).replaceAll("[^A-Za-z0-9._-]+", "_").replaceAll("^_+|_+$", "");
@@ -100,6 +155,7 @@ public final class DvrRecorder {
             return;
         }
         running = true;
+        synchronized (ACTIVE) { ACTIVE.put(jobId, this); }
         thread = new Thread(this::runWorker, "DvrRecorder");
         thread.start();
     }
@@ -329,6 +385,7 @@ public final class DvrRecorder {
             boolean firstLoop = true;
             long nextSeq = -1;
             long maxBytes = 6L * 1024 * 1024 * 1024; // 6 GB safety cap
+            if (first.endList) segmentsTotal = first.segments.size();
             while (running) {
                 MediaPlaylist pl;
                 if (firstLoop) {
@@ -361,6 +418,7 @@ public final class DvrRecorder {
                         bytesWritten += data.length;
                         nextSeq = seq + 1;
                         segCount++;
+                        segmentsDone = segCount;
                         if (bytesWritten > maxBytes) throw new IOException("Recording size limit reached (6 GB)");
                         long now = System.currentTimeMillis();
                         if (now - lastUpdate > 900) {
@@ -425,6 +483,7 @@ public final class DvrRecorder {
             ResponseBody body = res.body();
             if (body == null) throw new IOException("Empty response body");
             long total = body.contentLength();
+            totalBytes = total > 0 ? total : -1;
             try (InputStream in = body.byteStream(); FileOutputStream fos = new FileOutputStream(partFile, false)) {
                 byte[] buf = new byte[64 * 1024];
                 long lastUpdate = 0;
@@ -489,7 +548,9 @@ public final class DvrRecorder {
 
     private void postUpdate(String msg) {
         DiagLog.log("dvr", msg);
-        main.post(() -> { try { if (listener != null) listener.onUpdate(msg); } catch (Exception ignored) { } });
+        final Listener l = listener;
+        if (l == null) return;
+        main.post(() -> { try { l.onUpdate(msg); } catch (Exception ignored) { } });
     }
 
     private void postDone(boolean ok, String path, String message) {
@@ -499,7 +560,10 @@ public final class DvrRecorder {
     private void runDone(boolean ok, String path, String message) {
         if (doneSent) return;
         doneSent = true;
+        synchronized (ACTIVE) { ACTIVE.remove(jobId); }
         if (!ok) DiagLog.log("dvr", "Failed: " + message);
-        main.post(() -> { try { if (listener != null) listener.onDone(ok, path, message); } catch (Exception ignored) { } });
+        final Listener l = listener;
+        if (l == null) return;
+        main.post(() -> { try { l.onDone(ok, path, message); } catch (Exception ignored) { } });
     }
 }

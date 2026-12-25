@@ -19,7 +19,7 @@ const UPDATES = __dirname
 const APP_ID = 'com.luciferopensource.iptv.webos'
 const SERVICE_ID = 'com.luciferopensource.iptv.webos.service'
 const BRAND = 'LUCIFER ASTRAX'
-const DEFAULT_VERSION = '0.13.16'
+const DEFAULT_VERSION = '0.13.17'
 const MANIFEST_URL = 'https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/latest.json'
 
 function fail(message) { throw new Error('[tv-app] ' + message) }

@@ -111,8 +111,8 @@ public class SettingsActivity extends BaseActivity {
                 "Hindi, Marathi, Tamil, Telugu, Bengali, English",
                 com.luciferopensource.iptv.data.I18n.nativeName(prefs.uiLang()), v -> pickLanguage());
 
-        addRow(R.drawable.ic_download, "Recordings & Downloads",
-                "DVR recordings and VOD downloads - play, delete or share",
+        addRow(R.drawable.ic_download, "Downloads & recordings",
+                "Active transfers with progress, speed, time left, saved files and save location",
                 dvrLabel(), v -> Ui.start(this, DvrActivity.class));
         addRow(R.drawable.ic_info, "Diagnostics",
                 "Why isn't a channel playing? HTTP status, DNS/TLS, DRM keys and copyable logs",

@@ -11,6 +11,37 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.18] — 2026-12-26
+
+**Platform versions:** Windows desktop **2.1.18** · Android phone **2.1.16 (code 33)** · Android TV / LG webOS / Samsung Tizen **0.13.17 (code 31)**.
+
+Release: `updates-20261225-234142` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261225-234142). Report: [`updates/ASTRAX-2.1.18-REPORT.md`](updates/ASTRAX-2.1.18-REPORT.md).
+
+### Added
+
+- **Universal Search 2.0 recent searches (PC/TV/webOS/Tizen + Android phone):** empty search box shows focusable recent-query chips + Clear; Enter/Search, preview/result open, guide programme open or voice result records the query.
+- **Watch later (watchlist):** Home row on shared PC/TV UI and Android phones; toggles on VOD search cards + player HUD (PC/TV), preview sheet + VOD bookmark icon (phone); Android TV Watch Next sync.
+- **Windows Download manager:** persistent multi-download history, live progress bar/percent/speed/size/elapsed/time-left, cancel, completed/cancelled/failed cards, Play file, Show in folder, Remove from list, Clear finished, Change folder; Settings row + TV & Desktop controls row + player HUD awareness.
+- **Android Downloads & recordings manager:** in-place live active transfer cards (progress bar/percent/size/speed/elapsed/time-left/Cancel), background VOD downloads after leaving the player, saved files Play/Delete, save-location picker (App storage, Public Downloads on Android ≤ 9 with permission, SD card volumes).
+- **Automation:** `updates/tests/pc-search-recents.cjs`, `pc-watchlater.cjs`, `pc-downloads.cjs` + updated tests README.
+
+### Changed
+
+- Leaving the player or switching channels detaches an in-progress VOD download instead of cancelling it (phone).
+- Player Download button on Windows starts a download or opens the Download manager when that title/downloads are already active instead of cancelling.
+- Settings phone row renamed **Downloads & recordings**.
+
+### Fixed
+
+- App route changes reset document scroll so overlays (Quick Guide) no longer open clipped after scrolling Settings to a low row.
+
+### Verified
+
+- Staged Windows/dev 2.1.18 CDP: pc-regression 16/16, search recent 14/14, watch later 12/12, downloads 24/24.
+- Android 2.1.16 (code 33) API 24 emulator: recent searches 9/9, Watch later 11/11, Downloads manager + save location 22/22; no app FATAL.
+- androidtv 0.13.17 code 31 `BUILD SUCCESSFUL`; webOS 0.13.17 IPK `Success`; Tizen 0.13.17 WGT unsigned; desktop 2.1.18 NSIS built.
+- Physical TV untouched (still 0.13.14).
+
 ## [2.1.17] — 2026-12-26
 
 **Platform versions:** Windows desktop **2.1.17** · Android phone **2.1.15 (code 32)** · Android TV / LG webOS / Samsung Tizen **0.13.16 (code 30)**.

@@ -536,6 +536,96 @@ public final class Prefs {
         plain.edit().remove("recents").apply();
     }
 
+    // ---- Powerful Search recent searches ----
+    public List<String> recentSearches() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(plain.getString("searchRecent", "[]"));
+            for (int i = 0; i < a.length() && out.size() < 8; i++) {
+                String s = a.optString(i, "").trim();
+                if (s.length() < 2 || s.length() > 80) continue;
+                boolean dup = false;
+                for (String x : out) if (x.equalsIgnoreCase(s)) { dup = true; break; }
+                if (!dup) out.add(s);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    public void pushRecentSearch(String q) {
+        String v = q == null ? "" : q.trim();
+        if (v.length() < 2) return;
+        if (v.length() > 80) v = v.substring(0, 80);
+        List<String> list = recentSearches();
+        for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).equalsIgnoreCase(v)) list.remove(i);
+        list.add(0, v);
+        while (list.size() > 8) list.remove(list.size() - 1);
+        JSONArray a = new JSONArray();
+        for (String s : list) a.put(s);
+        plain.edit().putString("searchRecent", a.toString()).apply();
+    }
+
+    public void clearRecentSearches() {
+        plain.edit().remove("searchRecent").apply();
+    }
+
+    // ---- Watch later (watchlist) ----
+    private static final String WATCH_LATER_KEY = "watchLater.v1";
+
+    public List<String> watchLater() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(plain.getString(WATCH_LATER_KEY, "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String s = a.optString(i, "");
+                if (!s.isEmpty() && !out.contains(s)) out.add(s);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    public boolean isWatchLater(String id) {
+        return id != null && !id.isEmpty() && watchLater().contains(id);
+    }
+
+    /** Adds or removes a title from Watch later. Returns true when it was added. */
+    public boolean toggleWatchLater(String id) {
+        if (id == null || id.isEmpty()) return false;
+        List<String> ids = watchLater();
+        boolean added;
+        if (ids.contains(id)) { ids.remove(id); added = false; }
+        else {
+            ids.add(0, id);
+            while (ids.size() > 40) ids.remove(ids.size() - 1);
+            added = true;
+        }
+        JSONArray a = new JSONArray();
+        for (String s : ids) a.put(s);
+        plain.edit().putString(WATCH_LATER_KEY, a.toString())
+                .putInt("watchLaterVersion", plain.getInt("watchLaterVersion", 0) + 1).apply();
+        return added;
+    }
+
+    public void clearWatchLater() {
+        plain.edit().remove(WATCH_LATER_KEY)
+                .putInt("watchLaterVersion", plain.getInt("watchLaterVersion", 0) + 1).apply();
+    }
+
+    // ---- Download / recording save location ----
+    public static final String DL_LOC_APP = "app";
+    public static final String DL_LOC_PUBLIC = "public";
+
+    public String downloadLocation() {
+        String v = plain.getString("downloadLocation", DL_LOC_APP);
+        return v == null || v.isEmpty() ? DL_LOC_APP : v;
+    }
+
+    public void setDownloadLocation(String value) {
+        String v = value == null ? "" : value.trim();
+        if (v.isEmpty()) v = DL_LOC_APP;
+        plain.edit().putString("downloadLocation", v).apply();
+    }
+
     public String browseCategory() {
         return plain.getString("browseCategory", "*");
     }

@@ -129,7 +129,7 @@ public class PlayerActivity extends BaseActivity {
     private final List<View> controlButtons = new ArrayList<>();
     private TextView title, meta, current, duration, liveBadge, errorText, epgNowNext, sleepChip;
     private TextView reconnectBanner, gestureBubble, tapIndicator;
-    private ImageView logo, playPause, mute, fullscreenIcon, favIcon;
+    private ImageView logo, playPause, mute, fullscreenIcon, favIcon, watchLaterIcon;
     private SeekBar seekBar;
     private ProgressBar loading;
     private LinearLayout errorBox;
@@ -601,6 +601,15 @@ public class PlayerActivity extends BaseActivity {
         sleepLp.setMargins(0, 0, Ui.dp(this, 6), 0);
         topBar.addView(sleepChip, sleepLp);
 
+        watchLaterIcon = new ImageView(this);
+        watchLaterIcon.setImageResource(R.drawable.ic_watch_later);
+        watchLaterIcon.setPadding(Ui.dp(this, 11), Ui.dp(this, 11), Ui.dp(this, 11), Ui.dp(this, 11));
+        watchLaterIcon.setBackground(Ui.selectable(this));
+        watchLaterIcon.setContentDescription("Watch later");
+        watchLaterIcon.setVisibility(View.GONE);
+        watchLaterIcon.setOnClickListener(v -> toggleWatchLater());
+        topBar.addView(watchLaterIcon, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+
         favIcon = new ImageView(this);
         favIcon.setImageResource(R.drawable.ic_star);
         favIcon.setColorFilter(0xFFF5B83D);
@@ -916,6 +925,11 @@ public class PlayerActivity extends BaseActivity {
         title.setText(channel.name);
         meta.setText(channel.meta());
         favIcon.setImageResource(prefs.isFavourite(channel.id) ? R.drawable.ic_star_filled : R.drawable.ic_star);
+        if (watchLaterIcon != null) {
+            boolean isVod = ChannelMeta.isVod(channel);
+            watchLaterIcon.setVisibility(isVod ? View.VISIBLE : View.GONE);
+            if (isVod) watchLaterIcon.setColorFilter(prefs.isWatchLater(channel.id) ? ui.accent : Ui.playerText(this));
+        }
         Glide.with(this).load(channel.logo.isEmpty() ? null : channel.logo)
                 .placeholder(R.drawable.logo_placeholder).error(R.drawable.logo_placeholder)
                 .fitCenter().into(logo);
@@ -970,6 +984,16 @@ public class PlayerActivity extends BaseActivity {
         } catch (Exception ignored) { }
     }
 
+    /** Leave an in-progress VOD download running in the background (shown in Downloads & recordings). */
+    private void detachDownload() {
+        DvrRecorder r = dvrRecorder;
+        dvrRecorder = null;
+        vodDownloading = false;
+        if (r != null) { try { r.setListener(null); } catch (Exception ignored) { } }
+        tintTransferIcons();
+        updateTransferControls();
+    }
+
     private void stopActiveTransfer() {
         transferSeq++;
         DvrRecorder r = dvrRecorder;
@@ -1011,7 +1035,7 @@ public class PlayerActivity extends BaseActivity {
         });
         dvrRecorder.start();
         tintTransferIcons();
-        Ui.toast(this, "Recording started · " + (channel == null ? "" : channel.name));
+        Ui.toast(this, "Recording started ? manage in Downloads");
     }
 
     private void toggleVodDownload() {
@@ -1045,7 +1069,7 @@ public class PlayerActivity extends BaseActivity {
         });
         dvrRecorder.start();
         tintTransferIcons();
-        Ui.toast(this, "Download started · " + channel.name);
+        Ui.toast(this, "Download started ? " + channel.name + " ? manage in Downloads");
     }
 
     // ------------------------------------------------------------------
@@ -1752,6 +1776,14 @@ public class PlayerActivity extends BaseActivity {
         showControls();
     }
 
+    private void toggleWatchLater() {
+        if (channel == null) return;
+        boolean added = prefs.toggleWatchLater(channel.id);
+        setChannelUi();
+        Ui.toast(this, added ? "Added to Watch later" : "Removed from Watch later");
+        showControls();
+    }
+
     private void switchChannel(int delta) {
         if (ids.isEmpty()) return;
         int next = index + delta;
@@ -1759,7 +1791,7 @@ public class PlayerActivity extends BaseActivity {
         if (next >= ids.size()) next = 0;
         Channel c = repo().find(ids.get(next));
         if (c == null) return;
-        if (dvrRecorder != null) stopActiveTransfer();
+        if (dvrRecorder != null) { if (vodDownloading) detachDownload(); else stopActiveTransfer(); }
         saveVodProgress(true);
         resetReconnectAttempts();
         index = next;
@@ -2629,7 +2661,9 @@ public class PlayerActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
-        if (dvrRecorder != null) stopActiveTransfer();
+        // VOD downloads keep running in the background so they can be managed
+        // (progress, speed, time left, cancel) from Downloads & recordings.
+        if (dvrRecorder != null) { if (vodDownloading) detachDownload(); else stopActiveTransfer(); }
         saveVodProgress(true);
         unregisterNetworkMonitor();
         resetReconnectAttempts();
