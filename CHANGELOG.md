@@ -11,6 +11,19 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.15] — 2026-12-25
+
+**Platform versions:** Windows desktop **2.1.15** · Android TV / LG webOS / Samsung Tizen **0.13.14 (code 28)** · Android phone **2.1.13 (code 30, unchanged)**.
+
+Release: `updates-20261225-170043` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261225-170043). Report: [`updates/ASTRAX-2.1.15-REPORT.md`](updates/ASTRAX-2.1.15-REPORT.md).
+
+### Fixed
+
+- **Free TV restored as its own tab and screen** on Windows, Android TV, LG webOS and Samsung Tizen. The 2.1.12 top-nav patch had dropped Free TV, and the Quick Guide router intercepted `freetv`; `freetv` now navigates normally again and the Quick Guide router only intercepts `guide`.
+- **HD kept as the dedicated HD channel list** in the same navigation; top nav is now `Home · Free TV · HD · Guide · Favourites` (plus `Jio TV` when signed in). Guide stays visible when signed out and still opens as an overlay over Home, Free TV, HD or player.
+- **Carries forward all 2.1.14 Guide fixes** (day-aware search, single-Escape search close on desktop, outside-click selector menu dismissal) and **2.1.13 desktop auto-install**; live PC update verified 2.1.14 → 2.1.15.
+- **Android phone unchanged at 2.1.13** (shared-web top tabs do not apply there); same APK hash and Guide fixes remain.
+
 ## [2.1.14] — 2026-12-25
 
 **Platform versions:** Windows desktop **2.1.14** · Android phone **2.1.13 (code 30)** · Android TV / LG webOS / Samsung Tizen **0.13.13 (code 27)**.
