@@ -51,7 +51,13 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — 2.1.11 / TV 0.13.11 / phone 2.1.11
+## Latest update — 2.1.12 / TV 0.13.12 / phone 2.1.12
+
+- **Guide-first channel browsing on every device:** the **Guide** tab is now always visible even without a Jio sign-in and opens the Quick Guide grid directly. Windows / Android TV / LG webOS / Samsung Tizen top navigation shows **Home · Guide · HD · Favourites** (Jio TV stays when signed in); Free TV routes open the same guide and the focused channel preview plays behind the grid. Android phone bottom navigation shows **Home · Guide · Favourites · Settings**, with the full redesigned TV Guide one tap away.
+- **Guide layout:** Languages / Categories / Day selectors, quick chips (Clear All, Most Popular, For You, favourite channels, languages, categories), day chips, 2-hour timeline with NOW marker, channel logo rows, blue focused programme block and colour-key legend; programme details keep Remind me / Catch-up / Watch live / Close.
+- **Includes 2.1.11:** direct M3U/M3U8/PHP/STB/JSON playlist URL sources with four built-in Premium PlugX JIO playlist defaults, ClearKey/DASH/redirect plumbing, 2.1.10 cosmic logo and all earlier fixes. Package IDs, signing keys and user data unchanged; Samsung Tizen WGT remains unsigned; Tizen third-party playlist fetch depends on provider CORS headers; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
+## Previous update — 2.1.11 / TV 0.13.11 / phone 2.1.11
 
 - **Playlist URL sources:** the source manager now accepts direct http(s) **M3U / M3U8 / PHP / STB / JSON** playlist URLs alongside StreamBox links and 32-character tokens — add, rename, replace a link, remove, merge and pick active sources. Shared web/TV and native phone source managers both support arbitrary playlist URLs; Free TV playlist link fields accept them too.
 - **Premium PlugX JIO playlists built in:** four defaults are added on new installs and once to existing source lists without removing custom entries — **PlugX JIO TV (OTT/NS)** (`premiumplugx.live/jiotv/playlist.php`), **PlugX JIO TV (TiviMate)** (`premiumplugx.net`), **PlugX JIO STB (OTT/NS)** (`premiumplugx.live/stb/playlist.php`) and **PlugX JIO TV+ STB (TiviMate)** (`stb.premiumplugx.net`).
@@ -273,11 +279,11 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.1.11 (code 28) | `Lucifer-AstraX-Phone.apk` |
-| Windows desktop | 2.1.11 | `Lucifer-AstraX-Desktop-x64.exe` |
-| Android TV | 0.13.11 (code 25) | `Lucifer-AstraX-AndroidTV.apk` |
-| LG webOS | 0.13.11 | `Lucifer-AstraX-webOS-0.13.11.ipk` |
-| Samsung Tizen (unsigned) | 0.13.11 | `Lucifer-AstraX-Tizen-0.13.11.wgt` |
+| Android phone | 2.1.12 (code 29) | `Lucifer-AstraX-Phone.apk` |
+| Windows desktop | 2.1.12 | `Lucifer-AstraX-Desktop-x64.exe` |
+| Android TV | 0.13.12 (code 26) | `Lucifer-AstraX-AndroidTV.apk` |
+| LG webOS | 0.13.12 | `Lucifer-AstraX-webOS-0.13.12.ipk` |
+| Samsung Tizen (unsigned) | 0.13.12 | `Lucifer-AstraX-Tizen-0.13.12.wgt` |
 
 ## Source layout
 
@@ -317,16 +323,16 @@ gradle :app:assembleRelease
 # -> app\build\outputs\apk\release\app-release.apk
 
 # Android TV debug APK (same debug key as previous releases)
-node updates\build-androidtv.cjs 0.13.11 --build
-# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.11.apk
+node updates\build-androidtv.cjs 0.13.12 --build
+# -> updates\build\Lucifer-AstraX-AndroidTV-0.13.12.apk
 
 # LG webOS IPK
-node updates\build-tv-ipk.cjs 0.13.11
-# -> updates\build\Lucifer-AstraX-webOS-0.13.11.ipk
+node updates\build-tv-ipk.cjs 0.13.12
+# -> updates\build\Lucifer-AstraX-webOS-0.13.12.ipk
 
 # Samsung Tizen WGT (unsigned)
-node updates\build-tv-wgt.cjs 0.13.11
-# -> updates\build\Lucifer-AstraX-Tizen-0.13.11.wgt
+node updates\build-tv-wgt.cjs 0.13.12
+# -> updates\build\Lucifer-AstraX-Tizen-0.13.12.wgt
 
 # Publish release manifest + artifacts to GitHub
 node updates\publish-update.cjs --github

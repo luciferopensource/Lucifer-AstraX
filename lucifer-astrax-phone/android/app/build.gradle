@@ -26,8 +26,8 @@ android {
         applicationId "com.luciferopensource.iptv"
         minSdk 24
         targetSdk 34
-        versionCode 28
-        versionName "2.1.11"
+        versionCode 29
+        versionName "2.1.12"
         vectorDrawables.useSupportLibrary true
         buildConfigField "String", "UPDATE_MANIFEST_URL", "\"${updateManifestUrl}\""
     }
@@ -67,6 +67,10 @@ android {
             versionNameSuffix "-debug"
         }
     }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
 }
 
 dependencies {

@@ -30,6 +30,7 @@ import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.luciferopensource.iptv.AppearanceActivity;
 import com.luciferopensource.iptv.BrowseActivity;
+import com.luciferopensource.iptv.EpgActivity;
 import com.luciferopensource.iptv.FavouritesActivity;
 import com.luciferopensource.iptv.MainActivity;
 import com.luciferopensource.iptv.LuciferApp;
@@ -430,7 +431,7 @@ public final class Ui {
         bar.setClipChildren(false);
         bar.setPadding(dp(a, 6), dp(a, 4), dp(a, 6), dp(a, 4));
         addTab(a, bar, "Home", R.drawable.ic_home, MainActivity.class, selected, p);
-        addTab(a, bar, "Browse", R.drawable.ic_browse, BrowseActivity.class, selected, p);
+        addTab(a, bar, "Guide", R.drawable.ic_guide, EpgActivity.class, selected, p);
         addTab(a, bar, "Favourites", R.drawable.ic_star, FavouritesActivity.class, selected, p);
         addTab(a, bar, "Settings", R.drawable.ic_settings, SettingsActivity.class, selected, p);
         wrap.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 62)));

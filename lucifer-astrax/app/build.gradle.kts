@@ -12,8 +12,8 @@ android {
         applicationId = "com.vistaar.tv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 25
-        versionName = "0.13.11"
+        versionCode = 26
+        versionName = "0.13.12"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

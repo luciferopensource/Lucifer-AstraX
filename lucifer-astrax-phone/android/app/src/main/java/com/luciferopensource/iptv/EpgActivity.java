@@ -202,6 +202,7 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 6));
         root.addView(hint);
+        addBottom(root, EpgActivity.class);
 
         setContentView(root);
         Ui.applyTypography(root);

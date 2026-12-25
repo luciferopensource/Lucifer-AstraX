@@ -3700,7 +3700,7 @@ function remoteApplySources(sync) {
     if (!/^[a-z0-9][a-z0-9-]{0,47}$/i.test(id) || seenId[id]) id = 'src-remote-' + (list.length + 1) + '-' + Date.now().toString(36)
     seenId[id] = 1
     seenUri[uri] = 1
-    list.push({ id: id, name: cleanSourceName(raw.name, 'Source'), uri: uri })
+    list.push({ id: id, name: cleanSourceName(raw.name, 'StreamBox'), uri: uri })
   }
   if (!list.length) return false
   applyManagedSourceList(list, null)
@@ -3927,13 +3927,13 @@ function remoteSearch(text) {
 
 function remoteSendStreamBox(uriRaw, nameRaw, modeRaw) {
   const uri = normalizeSourceUri(uriRaw)
-  if (!uri) { toast('Phone sent an invalid playlist link'); return { ok: false, error: 'invalid_link' } }
+  if (!uri) { toast('Phone sent an invalid StreamBox link'); return { ok: false, error: 'invalid_link' } }
   const isAdd = modeRaw === 'add'
   const list = readSourceList()
   const mainId = 'main-streambox'
   const dup = list.find((s) => s.uri === uri && s.id !== (isAdd ? '' : mainId))
   if (dup) {
-    toast('That link is already used by "' + dup.name + '"')
+    toast('StreamBox link already used by "' + dup.name + '"')
     return { ok: false, error: 'duplicate', name: dup.name }
   }
   const nm = cleanSourceName(nameRaw, '')
@@ -3944,12 +3944,12 @@ function remoteSendStreamBox(uriRaw, nameRaw, modeRaw) {
     if (idx >= 0) {
       next = list.map((s) => s.id === mainId ? { id: mainId, name: nm || s.name, uri: uri } : s)
     } else {
-      next = [{ id: mainId, name: nm || 'Main Source', uri: uri }].concat(list)
+      next = [{ id: mainId, name: nm || 'Main StreamBox', uri: uri }].concat(list)
     }
   } else {
     changedId = 'src-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
     while (list.some((s) => s.id === changedId)) changedId += 'x'
-    next = list.concat([{ id: changedId, name: nm || 'Source', uri: uri }])
+    next = list.concat([{ id: changedId, name: nm || 'StreamBox', uri: uri }])
   }
   applyManagedSourceList(next, 'row:' + changedId)
   if (isAdd) {
@@ -3965,7 +3965,7 @@ function remoteSendStreamBox(uriRaw, nameRaw, modeRaw) {
       }
     } catch { /* ignore */ }
   }
-  toast(isAdd ? 'New source received from phone' : 'Source link updated from phone')
+  toast(isAdd ? 'New StreamBox source received from phone' : 'StreamBox link updated from phone')
   return { ok: true, id: changedId }
 }
 
@@ -7223,7 +7223,7 @@ function qgEnsureRouter() {
     var orig = app.go
     app.__qgOrigGo = orig
     app.go = function (name, params) {
-      if (name === 'guide') { qgOpen(params || {}); return }
+      if (name === 'guide' || name === 'freetv') { qgOpen(params || {}); return }
       if (qgState && qgState.open) qgClose({ navigating: true })
       return orig.apply(this, arguments)
     }
@@ -7236,7 +7236,7 @@ function qgBoot() {
   qgEnsureRouter()
   qgBindGlobalKeys()
   try {
-    if (window.__v.App.name === 'guide' && (!qgState || !qgState.open)) {
+    if ((window.__v.App.name === 'guide' || window.__v.App.name === 'freetv') && (!qgState || !qgState.open)) {
       var p = window.__v.App.params || {}
       qgOpen({ id: p.id || '' })
     }
