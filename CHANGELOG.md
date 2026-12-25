@@ -11,6 +11,20 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.14] — 2026-12-25
+
+**Platform versions:** Windows desktop **2.1.14** · Android phone **2.1.13 (code 30)** · Android TV / LG webOS / Samsung Tizen **0.13.13 (code 27)**.
+
+Release: `updates-20261225-132049` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261225-132049). Report: [`updates/ASTRAX-2.1.14-REPORT.md`](updates/ASTRAX-2.1.14-REPORT.md).
+
+### Fixed
+
+- **Quick Guide programme search now honours the selected day** on Windows, Android TV, LG webOS and Samsung Tizen. The search dialog title/subtitle uses the guide's current day and the scan loads that day's EPG instead of always Today (verified on a real LG TV and Windows desktop).
+- **Search dialog closes in one Escape/Back press while typing on desktop** — the focused text field now routes Escape to modal close instead of only blurring.
+- **Clicking outside an open Languages / Categories / Day selector menu dismisses it** on shared TV/desktop Quick Guide, including chips, grid tiles, legend and pointer clicks.
+- **Android phone TV Guide polish:** removed helper hint text hidden behind the floating bottom navigation bar; the subtitle is now day-first and compact with end ellipsis (`Today · 1338 channels`, `Tomorrow · 33/1338 channels`).
+- **Windows auto-install verified live:** publishing 2.1.14 with `autoInstall` armed on the test PC made 2.1.13 check, download, verify SHA-256, silently install and relaunch as 2.1.14 with no prompt.
+
 ## [2.1.13] — 2026-12-25
 
 **Platform versions:** Windows desktop **2.1.13** · Android phone 2.1.12 (code 29) · Android TV / LG webOS / Samsung Tizen 0.13.12 (code 26).

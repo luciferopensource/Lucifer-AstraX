@@ -55,7 +55,12 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update ? desktop 2.1.13 ? TV 0.13.12 ? phone 2.1.12
+## Latest update — desktop 2.1.14 · TV 0.13.13 · phone 2.1.13
+
+- **Guide fixes on every device:** Quick Guide programme search on Windows, Android TV, LG webOS and Samsung Tizen now follows the day selected in the guide (previously it always searched Today). On desktop the search dialog closes with one Escape/Back press while typing, and clicking outside an open selector menu dismisses it. On Android phone the TV Guide subtitle shows the selected day with compact counts (`Today · 1338 channels`, `Tomorrow · 33/1338 channels`) and hidden helper text behind the floating bottom bar is removed.
+- **Includes 2.1.13 desktop auto-install test mode:** with `autoInstall` in `update-state.json` (or `LUCIFER_AUTO_INSTALL=1`) the desktop app checks on launch and every 2 minutes, verifies size + SHA-256, installs silently and relaunches with no prompt — live-verified on the test PC (2.1.13 → 2.1.14). Also includes 2.1.12 Guide-first navigation, 2.1.11 playlist URL sources and four PlugX JIO defaults, 2.1.10 cosmic logo. Package IDs, signing keys and data unchanged; Tizen WGT remains unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
+## Previous update — desktop 2.1.13 · TV 0.13.12 · phone 2.1.12
 
 - **Windows automatic update install (testing mode):** when `autoInstall` is enabled in the desktop `update-state.json` (or `LUCIFER_AUTO_INSTALL=1`), the app checks on launch and every 2 minutes, downloads the newer installer, verifies size + SHA-256, runs NSIS silently and relaunches without the Later/Update prompt. Default installs keep the 12-hour check and prompt flow.
 - **Includes 2.1.12:** Guide-first Quick Guide navigation across Windows, Android TV, LG webOS, Samsung Tizen and Android phone; 2.1.11 playlist URL sources and PlugX defaults; 2.1.10 cosmic logo. TV/phone builds remain 0.13.12 / 2.1.12; package IDs/signing keys/data unchanged; Tizen WGT remains unsigned.
