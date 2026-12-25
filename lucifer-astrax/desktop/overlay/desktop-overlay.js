@@ -5015,6 +5015,10 @@ function epgOpenSearchModal() {
     epgSearchRenderQuery()
   }
   if (nativeInput) {
+    // The overlay's text-field guard intercepts Escape/Back before the modal
+    // key handler sees it and otherwise only blurs the field; route it to the
+    // modal close so one Escape press returns to the guide.
+    nativeInput.__vsEscape = () => { try { epgCloseModal() } catch (e) { /* ignore */ } }
     nativeInput.addEventListener('input', () => { query = nativeInput.value.slice(0, 60) })
     nativeInput.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); epgRunSearchFromModal() }
@@ -5072,7 +5076,7 @@ function epgOpenSearchModal() {
     const q = query.trim()
     if (!q) { epgNotify('Type a programme name first'); return }
     if (epgSearchState && epgSearchState.cancel) epgSearchState.cancel()
-    const day = typeof window.__luciferGuideDay === 'number' ? window.__luciferGuideDay : 0
+    const day = epgActiveGuideDay()
     const channels = epgSearchChannels()
     if (!channels.length) { progress.textContent = 'No EPG channels available.'; return }
     currentResults = []
@@ -5126,13 +5130,16 @@ function epgOpenSearchModal() {
   // physical keyboard support while the search modal is open (TV/desktop)
   const keyHandler = (ev) => {
     if (!epgModalUi || !epgModalUi.dlg.querySelector('.vs-epg-search-inner')) return
-    const k = ev.keyCode
+    const key = ev.keyCode
+    // Always let Escape/Back close the modal, even while the desktop text
+    // input has keyboard focus (otherwise the first press only blurs it).
+    if (key === 27 || ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); epgCloseModal(); return }
     if (ev.target === nativeInput) return
-    if (k === 8) { ev.preventDefault(); ev.stopPropagation(); query = query.slice(0, -1); epgSearchRenderQuery(); return }
-    if (k === 13) { return } // let focus engine activate focused button/key
-    if (k >= 48 && k <= 57) { ev.preventDefault(); ev.stopImmediatePropagation(); epgSearchAppend(String.fromCharCode(k)); return }
-    if (k >= 65 && k <= 90) { ev.preventDefault(); ev.stopImmediatePropagation(); epgSearchAppend(String.fromCharCode(k).toLowerCase()); return }
-    if (k === 32) { ev.preventDefault(); ev.stopImmediatePropagation(); epgSearchAppend(' '); return }
+    if (key === 8) { ev.preventDefault(); ev.stopPropagation(); query = query.slice(0, -1); epgSearchRenderQuery(); return }
+    if (key === 13) { return } // let focus engine activate focused button/key
+    if (key >= 48 && key <= 57) { ev.preventDefault(); ev.stopImmediatePropagation(); epgSearchAppend(String.fromCharCode(key)); return }
+    if (key >= 65 && key <= 90) { ev.preventDefault(); ev.stopImmediatePropagation(); epgSearchAppend(String.fromCharCode(key).toLowerCase()); return }
+    if (key === 32) { ev.preventDefault(); ev.stopImmediatePropagation(); epgSearchAppend(' '); return }
   }
   const timer = setInterval(() => {
     if (!epgModalUi || !document.body.contains(wrap) || !document.body.contains(results)) {
@@ -5151,9 +5158,19 @@ function epgOpenSearchModal() {
   epgSearchRenderQuery()
 }
 
+function epgActiveGuideDay() {
+  // Quick Guide keeps its selected day in qgState; the legacy full guide used
+  // window.__luciferGuideDay. Prefer whichever guide surface is currently open
+  // so programme search always scans the day the viewer is looking at.
+  try {
+    if (typeof qgState !== 'undefined' && qgState && qgState.open && typeof qgState.day === 'number') return qgState.day
+  } catch (e) { /* ignore */ }
+  return typeof window.__luciferGuideDay === 'number' ? window.__luciferGuideDay : 0
+}
+
 function epgGuideDayLabel() {
   const d = new Date()
-  const day = typeof window.__luciferGuideDay === 'number' ? window.__luciferGuideDay : 0
+  const day = epgActiveGuideDay()
   if (day === 0) return 'today'
   if (day === 1) return 'tomorrow'
   d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + day)
@@ -6855,6 +6872,7 @@ function qgSetDay(day) {
   day = qgClamp(day, 0, QG_DAY_COUNT - 1)
   if (day === st.day) return
   st.day = day
+  try { window.__luciferGuideDay = day } catch (e) { /* ignore */ }
   st.winStart = qgDayStart(day) + qgTodHourMs()
   st.focus.time = qgDefaultTime(day)
   st.nowVisible = undefined
@@ -6871,6 +6889,7 @@ function qgActionRed() {
   var st = qgState
   if (!st) return
   st.day = 0
+  try { window.__luciferGuideDay = 0 } catch (e) { /* ignore */ }
   st.winStart = qgDayStart(0) + qgTodHourMs()
   st.focus.time = Date.now()
   st.focus.zone = 'grid'
@@ -7056,6 +7075,17 @@ function qgBuildShell() {
     })(lgs[li].code)
     legend.appendChild(lg)
   }
+  // Clicking anywhere outside an open selector menu (chips, grid, legend,
+  // empty panel space) dismisses the menu first. Capture phase so it also
+  // works for controls that stop propagation in their own click handlers.
+  root.addEventListener('click', function (ev) {
+    var st2 = qgState
+    if (!st2 || !st2.menu) return
+    var t = ev.target
+    if (t && t.closest && (t.closest('.vs-qg-menu') || t.closest('.vs-qg-sel'))) return
+    qgCloseMenu()
+    qgApplyFocus()
+  }, true)
   root.appendChild(legend)
   st.root = root
   st.panel = panel
@@ -7082,6 +7112,7 @@ function qgReloadChannels(opts) {
   st.focus.row = 0
   st.focus.time = Date.now()
   st.day = 0
+  try { window.__luciferGuideDay = 0 } catch (e) { /* ignore */ }
   st.winStart = qgDayStart(0) + st.todHour
   st.rowOffset = 0
   st.lang = ''

@@ -1060,6 +1060,7 @@ function qgSetDay(day) {
   day = qgClamp(day, 0, QG_DAY_COUNT - 1)
   if (day === st.day) return
   st.day = day
+  try { window.__luciferGuideDay = day } catch (e) { /* ignore */ }
   st.winStart = qgDayStart(day) + qgTodHourMs()
   st.focus.time = qgDefaultTime(day)
   st.nowVisible = undefined
@@ -1076,6 +1077,7 @@ function qgActionRed() {
   var st = qgState
   if (!st) return
   st.day = 0
+  try { window.__luciferGuideDay = 0 } catch (e) { /* ignore */ }
   st.winStart = qgDayStart(0) + qgTodHourMs()
   st.focus.time = Date.now()
   st.focus.zone = 'grid'
@@ -1261,6 +1263,17 @@ function qgBuildShell() {
     })(lgs[li].code)
     legend.appendChild(lg)
   }
+  // Clicking anywhere outside an open selector menu (chips, grid, legend,
+  // empty panel space) dismisses the menu first. Capture phase so it also
+  // works for controls that stop propagation in their own click handlers.
+  root.addEventListener('click', function (ev) {
+    var st2 = qgState
+    if (!st2 || !st2.menu) return
+    var t = ev.target
+    if (t && t.closest && (t.closest('.vs-qg-menu') || t.closest('.vs-qg-sel'))) return
+    qgCloseMenu()
+    qgApplyFocus()
+  }, true)
   root.appendChild(legend)
   st.root = root
   st.panel = panel
@@ -1287,6 +1300,7 @@ function qgReloadChannels(opts) {
   st.focus.row = 0
   st.focus.time = Date.now()
   st.day = 0
+  try { window.__luciferGuideDay = 0 } catch (e) { /* ignore */ }
   st.winStart = qgDayStart(0) + st.todHour
   st.rowOffset = 0
   st.lang = ''

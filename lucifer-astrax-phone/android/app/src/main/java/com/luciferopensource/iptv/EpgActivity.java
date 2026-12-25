@@ -119,6 +119,7 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
         guideCount = Ui.text(this, "", 11, ui.muted);
         guideCount.setMaxLines(1);
+        guideCount.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(title);
         titles.addView(guideCount);
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -197,11 +198,9 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         root.addView(grid, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        TextView hint = Ui.text(this, "Tap a programme for options \u00b7 Tap a channel logo to watch live",
-                10.5f, ui.muted);
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 6));
-        root.addView(hint);
+        // Let the grid run down to the floating bottom bar (like the other
+        // tabs); no helper text underneath it, where it would be hidden or
+        // clipped behind the bar.
         addBottom(root, EpgActivity.class);
 
         setContentView(root);
@@ -499,8 +498,12 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
                         : repo().channels().isEmpty() ? "Waiting for channels\u2026"
                         : "No EPG channels in the current playlist");
             } else {
-                guideCount.setText(rows.size() + " of " + epgChannels.size() + " channels \u00b7 "
-                        + EpgRepository.dayLabel(dayOffset));
+                String dayLabel = EpgRepository.dayLabel(dayOffset);
+                // Keep the day visible on 360dp phones: the full
+                // "1338 of 1338 channels · Tomorrow" subtitle was clipped.
+                guideCount.setText(rows.size() == epgChannels.size()
+                        ? dayLabel + " \u00b7 " + rows.size() + " channels"
+                        : dayLabel + " \u00b7 " + rows.size() + "/" + epgChannels.size() + " channels");
             }
         }
         updateSelectorLabels();
