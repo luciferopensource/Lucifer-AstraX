@@ -38,7 +38,12 @@ All builds are published with SHA-256 hashes in
 > certificate profile before installing. Tizen web widgets cannot host the
 > inbound LAN phone-remote server (the app explains this).
 
-## Latest update — 2.1.12 / TV 0.13.12 / phone 2.1.12
+## Latest update ? desktop 2.1.13 ? TV 0.13.12 ? phone 2.1.12
+
+- **Windows automatic update install (testing mode):** when `autoInstall` is enabled in the desktop `update-state.json` (or `LUCIFER_AUTO_INSTALL=1`), the app checks on launch and every 2 minutes, downloads the newer installer, verifies size + SHA-256, runs NSIS silently and relaunches without the Later/Update prompt. Default installs keep the 12-hour check and prompt flow.
+- **Includes 2.1.12:** Guide-first Quick Guide navigation across Windows, Android TV, LG webOS, Samsung Tizen and Android phone; 2.1.11 playlist URL sources and PlugX defaults; 2.1.10 cosmic logo. TV/phone builds remain 0.13.12 / 2.1.12; package IDs/signing keys/data unchanged; Tizen WGT remains unsigned.
+
+## Previous update ? 2.1.12 / TV 0.13.12 / phone 2.1.12
 
 - **Guide-first channel browsing on every device:** the **Guide** tab is now always visible even without a Jio sign-in and opens the Quick Guide grid directly. Windows / Android TV / LG webOS / Samsung Tizen top navigation shows **Home · Guide · HD · Favourites** (Jio TV stays when signed in); Free TV routes open the same guide and the focused channel preview plays behind the grid. Android phone bottom navigation shows **Home · Guide · Favourites · Settings**, with the full redesigned TV Guide one tap away.
 - **Guide layout:** Languages / Categories / Day selectors, quick chips (Clear All, Most Popular, For You, favourite channels, languages, categories), day chips, 2-hour timeline with NOW marker, channel logo rows, blue focused programme block and colour-key legend; programme details keep Remind me / Catch-up / Watch live / Close.

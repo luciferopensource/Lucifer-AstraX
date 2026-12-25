@@ -20,6 +20,7 @@ const { spawn } = require('node:child_process')
 const DEFAULT_MANIFEST = 'https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/latest.json'
 const BETA_MANIFEST = 'https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/beta.json'
 const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000
+const AUTO_POLL_MS = 2 * 60 * 1000
 const MAX_BYTES = 350 * 1024 * 1024
 
 let getWin = () => null
@@ -37,6 +38,14 @@ function saveState() {
   try { fs.writeFileSync(stateFile(), JSON.stringify(state)) } catch { /* private profile */ }
 }
 function testOverride() { return !!process.env.LUCIFER_UPDATE_URL }
+function autoInstallEnabled() {
+  return process.env.LUCIFER_AUTO_INSTALL === '1' || state.autoInstall === true
+}
+function setAutoInstall(enabled) {
+  state.autoInstall = !!enabled
+  saveState()
+  return state.autoInstall
+}
 
 function manifestUrl() {
   const env = process.env.LUCIFER_UPDATE_URL
@@ -95,25 +104,27 @@ function init(options = {}) {
 function scheduleAutoCheck() {
   if (autoScheduled) return
   autoScheduled = true
+  const auto = autoInstallEnabled()
   const delay = Number(process.env.LUCIFER_UPDATE_CHECK_DELAY_MS)
-  const wait = Number.isFinite(delay) && delay >= 0 ? delay : 6000
+  const wait = Number.isFinite(delay) && delay >= 0 ? delay : (auto ? 2500 : 6000)
   const timer = setTimeout(() => {
     const last = Number(state.lastCheck) || 0
-    if (last && Date.now() - last < CHECK_INTERVAL_MS) return
+    if (!auto && last && Date.now() - last < CHECK_INTERVAL_MS) return
     check({ manual: false }).catch(() => {})
   }, wait)
   if (timer.unref) timer.unref()
   const poll = setInterval(() => {
-    if (pendingInfo) return
+    if (pendingInfo && !autoInstallEnabled()) return
     check({ manual: false }).catch(() => {})
-  }, 6 * 60 * 60 * 1000)
+  }, auto ? AUTO_POLL_MS : 6 * 60 * 60 * 1000)
   if (poll.unref) poll.unref()
 }
 
 async function check({ manual = false } = {}) {
   if (checking) return { status: 'checking' }
+  const auto = autoInstallEnabled()
   const last = Number(state.lastCheck) || 0
-  if (!manual && last && Date.now() - last < CHECK_INTERVAL_MS) {
+  if (!manual && !auto && last && Date.now() - last < CHECK_INTERVAL_MS) {
     return { status: 'throttled' }
   }
   checking = true
@@ -130,6 +141,12 @@ async function check({ manual = false } = {}) {
     const info = manifest && manifest.platforms && manifest.platforms.windows
     if (info && info.url && info.version && newer(info.version, app.getVersion())) {
       pendingInfo = info
+      if (autoInstallEnabled()) {
+        const started = startDownload()
+        if (started && started.ok) return { status: 'auto-installing', version: String(info.version), current: app.getVersion() }
+        send('vistaar:update-error', { message: (started && started.error) || 'Could not start automatic update' })
+        return { status: 'error', message: (started && started.error) || 'Could not start automatic update' }
+      }
       const offer = publicInfo(info)
       send('vistaar:update-available', offer)
       return { status: 'available', version: String(info.version), current: app.getVersion() }
@@ -250,4 +267,4 @@ function startDownload() {
   return { ok: true }
 }
 
-module.exports = { init, scheduleAutoCheck, check, dismiss, startDownload, publicInfo, getChannel, setChannel }
+module.exports = { init, scheduleAutoCheck, check, dismiss, startDownload, publicInfo, getChannel, setChannel, autoInstallEnabled, setAutoInstall }
