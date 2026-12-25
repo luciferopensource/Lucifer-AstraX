@@ -11,6 +11,27 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.12] — 2026-12-25
+
+**Platform versions:** Android phone 2.1.12 (code 29) · Windows desktop 2.1.12 · Android TV 0.13.12 (code 26) · LG webOS 0.13.12 · Samsung Tizen 0.13.12.
+
+Release: `updates-20261225-114502` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261225-114502). Report: [`updates/ASTRAX-2.1.12-REPORT.md`](updates/ASTRAX-2.1.12-REPORT.md).
+
+### Changed
+
+- **Guide-first channel browsing:** shared TV/desktop top navigation is now Home · Guide · HD · Favourites (Jio TV stays when signed in); Guide is always visible without a Jio sign-in and opens the Quick Guide grid directly. `freetv` routes open the same guide with live preview background.
+- **Android phone:** bottom navigation is now Home · Guide · Favourites · Settings; Guide opens the full TV Guide one tap away. Java compilation uses UTF-8 so programme-dialog punctuation renders cleanly.
+
+### Verified
+
+- Windows Electron/CDP: signed-out top navigation shows Guide; `guide` and `freetv` both open Quick Guide preview mode; OK on focused channel opens full player; programme dialog punctuation clean.
+- Android 7.0 API 24 emulator: bottom navigation shows Home/Guide/Favourites/Settings; Guide opens TV Guide with 1,338 channels, selectors, chips, day chips and timeline.
+- Phone 2.1.12 release APK and Android TV 0.13.12 APK built with unchanged signing keys; Windows NSIS 2.1.12, LG webOS IPK 0.13.12 and Tizen WGT 0.13.12 built. Real TV/phone hardware unavailable.
+
+### Included
+
+- Includes 2.1.11 direct playlist URL sources and four PlugX JIO defaults, 2.1.10 cosmic logo and all earlier fixes. Package IDs, signing keys and data are unchanged; Tizen WGT remains unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
 ## [2.1.11] — 2026-12-25
 
 **Platform versions:** Android phone 2.1.11 (code 28) · Windows desktop 2.1.11 · Android TV 0.13.11 (code 25) · LG webOS 0.13.11 · Samsung Tizen 0.13.11.
