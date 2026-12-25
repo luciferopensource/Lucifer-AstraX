@@ -11,6 +11,29 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.11] — 2026-12-25
+
+**Platform versions:** Android phone 2.1.11 (code 28) · Windows desktop 2.1.11 · Android TV 0.13.11 (code 25) · LG webOS 0.13.11 · Samsung Tizen 0.13.11.
+
+Release: `updates-20261225-104200` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261225-104200). Report: [`updates/ASTRAX-2.1.11-REPORT.md`](updates/ASTRAX-2.1.11-REPORT.md).
+
+### Added
+
+- **Playlist URL sources:** shared Windows/Android TV/LG webOS/Tizen source manager and native Android phone source manager now accept direct `http(s)` M3U/M3U8/PHP/STB/JSON playlist URLs alongside StreamBox links and 32-character tokens (add, rename, replace link, remove, merge and select).
+- **Premium PlugX JIO defaults:** PlugX JIO TV (OTT/NS), PlugX JIO TV (TiviMate), PlugX JIO STB (OTT/NS) and PlugX JIO TV+ STB (TiviMate) are built-in defaults on new installs and added once to existing source lists (`vistaar.desktop.sources.v5` / phone `sourcesPlugxV1`) without duplicating entries or removing custom sources.
+- **Playback plumbing:** M3U `#EXTHTTP` headers/cookies, ClearKey `KID:KEY` pairs and `inputstream.adaptive.manifest_type=mpd` are parsed; extensionless TiviMate `/stream` redirects resolve to the final manifest with `__hdnea__` token propagation on Windows, LG webOS, Android TV and phone.
+
+### Verified
+
+- Windows Electron/CDP: all four PlugX feeds parsed (1,304 / 1,275 / 1,201 / 1,160 channels) and Star Gold HD played on each source; TiviMate redirect resolution, source manager add/replace/remove/duplicate guard and old-profile migration to 7 sources tested.
+- Android phone API 24 emulator: release 2.1.11 (code 28) installed over 2.1.0 data; 7 sources migrated and persisted; `.live` PlugX OTT feeds loaded 1,304 + 1,201 channels; `.net` endpoints timed out from the emulator network (loaded/resolved on Windows); Airtel upstream 503. Phone playback of the new PlugX channels was not run on physical hardware.
+- Android TV APK 0.13.11 (code 25), LG webOS IPK 0.13.11, Tizen WGT 0.13.11 and Windows NSIS 2.1.11 built; phone release signer and Android TV debug signer unchanged. Real TV/phone hardware unavailable.
+- Tizen has no local helper proxy; third-party playlist fetch depends on provider CORS headers.
+
+### Included
+
+- Includes 2.1.10 cosmic logo rollout, 2.1.9 Quick Guide overlay and phone guide redesign, 2.1.8 HD detection and all earlier fixes. Package IDs, signing keys and user data are unchanged; Tizen WGT remains unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
 ## [2.1.10] — 2026-12-25
 
 **Platform versions:** Android phone 2.1.10 (code 27) · Windows desktop 2.1.10 · Android TV 0.13.10 (code 24) · LG webOS 0.13.10 · Samsung Tizen 0.13.10.

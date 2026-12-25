@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-24T22:30:39.275Z",
+  "updatedAt": "2026-12-25T10:41:59.290Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX 2.1.10 / TV 0.13.10 / phone 2.1.10 - New cosmic logo rollout.\n\nNEW LOGO EVERYWHERE: the crown-and-orbit A emblem with the play-button core, LUCIFER AstraX wordmark and \"YOUR CHANNELS. YOUR UNIVERSE.\" tagline now replaces the old gold icon across every app and platform - Windows desktop installer/runtime/tray icon and in-app header/splash brand mark, Android phone launcher/round/adaptive/splash icons and in-app header, Android TV launcher icon and TV banner, LG webOS icons, Samsung Tizen icon and shared web UI overlay brand marks (Windows, Android TV, webOS, Tizen). Old icon files (SVG logo sources, old launcher PNGs, old banners, old overlay mark) were removed/replaced; every asset is generated from updates/branding/astraX-logo-source.png via updates/branding/build-brand-assets.cjs. Product names, package IDs and signing keys are unchanged; Tizen WGT remains unsigned.\n\nINCLUDES 2.1.9 Quick Guide overlay (Windows/Android TV/webOS/Tizen) and phone TV Guide redesign, plus 2.1.8 HD tab fix, 2.1.7 source recovery/new-link import/Settings scroll/performance cache, 2.1.6 download folder/Home freeze/loading/EPIPE, 2.1.5 seekable StreamBox downloads/HLS sniffing and earlier fixes. DRM/ClearKey/DASH/encrypted HLS remain blocked.",
+  "releaseNotes": "Lucifer AstraX 2.1.11 / TV 0.13.11 / phone 2.1.11 - Playlist URL sources & Premium PlugX JIO playlists.\n\nPLAYLIST SOURCES: the source manager now accepts direct http(s) M3U, M3U8, PHP, STB and JSON playlist URLs alongside StreamBox links/tokens. Four built-in Premium PlugX defaults are added on new installs and once to existing source lists without removing custom entries: PlugX JIO TV (OTT/NS), PlugX JIO TV (TiviMate), PlugX JIO STB (OTT/NS) and PlugX JIO TV+ STB (TiviMate). M3U parsing now reads #EXTHTTP headers, #KODIPROP inputstream.adaptive.manifest_type and ClearKey license_key pairs; extensionless TiviMate /stream redirects resolve to the final manifest with __hdnea__ token propagation. Existing StreamBox sources, playback, downloads, EPG, remote/sync, profiles and UI are unchanged. DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked. Package IDs, signing keys and user data are unchanged; Samsung Tizen WGT remains unsigned.",
   "platforms": {
     "android": {
-      "versionName": "2.1.10",
-      "versionCode": 27,
+      "versionName": "2.1.11",
+      "versionCode": 28,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "52e6451a5b13ca8131e874c618ac6f408bff6486bf1480bf69251fa506eb7b55",
-      "size": 4482088,
-      "notes": "Lucifer AstraX 2.1.10 for Android phones (com.luciferopensource.iptv, versionCode 27, same signing key):\n- NEW cosmic crown/orbit A logo with play-button core and LUCIFER AstraX wordmark applied to launcher icons (legacy square and round), adaptive icon foreground, splash screen and in-app header mark; old icon files removed.\n- Includes 2.1.9 TV Guide redesign (Languages/Categories selectors, quick chips, logo tiles, blue selected/live blocks, NOW line) and all earlier features: downloads, HLS saving, EPG, reminders, profiles and remote/sync. Downloads stay in Settings > Recordings & Downloads; DRM/ClearKey/DASH/encrypted HLS remain blocked."
+      "sha256": "7f6d1ab80cf2cd241beba3ee3b3795fa17257e796b27be1ee20d5f45689978fa",
+      "size": 4482820,
+      "notes": "Lucifer AstraX 2.1.11 for Android phones (com.luciferopensource.iptv, versionCode 28, same signing key):\n- SOURCE MANAGER: add/edit/replace direct http(s) M3U/M3U8/PHP/JSON playlist URLs alongside StreamBox links/tokens; Free TV playlist link accepts both.\n- BUILT-IN PLAYLISTS: four Premium PlugX JIO playlist sources are added once without duplicating or removing existing sources.\n- PARSING & PLAYBACK: #EXTHTTP headers, #KODIPROP ClearKey keys and manifest_type=mpd are honoured; extensionless DASH /stream redirects resolve with token propagation so TiviMate sources play through the existing ClearKey/DASH pipeline.\n- All 2.1.10 features included. ClearKey/DASH/encrypted-HLS download and recording remain blocked; package ID, signing key and app data are unchanged."
     },
     "windows": {
-      "version": "2.1.10",
-      "versionName": "2.1.10",
+      "version": "2.1.11",
+      "versionName": "2.1.11",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "c45e54703ccb9322a0e9122c31b825cd86d44c303fe45c4dbea0695fc9a4b1f7",
-      "size": 122557938,
-      "notes": "Lucifer AstraX 2.1.10 for Windows:\n- NEW cosmic crown/orbit A logo where the crown tops a metallic A with a purple play-button core, orbital ring, Earth horizon and LUCIFER AstraX wordmark/tagline. Applied to the NSIS installer/window/taskbar/tray icon (assets/icon.png) and the in-app header/splash brand marks; old gold icon and old SVG logo sources removed.\n- Brand assets regenerate from updates/branding/astraX-logo-source.png with node updates/branding/build-brand-assets.cjs.\n- Includes 2.1.9 Quick Guide overlay (Live video background, Languages/Categories/Day selectors, quick chips, 2-hour timeline, logo rows, blue focused block, colour-key legend) and 2.1.8 HD tab fix plus earlier fixes."
+      "sha256": "de27de05c97e4de26fbf5ddfa9521b3d1a2d87d99fe790f937150802ee124d63",
+      "size": 122559175,
+      "notes": "Lucifer AstraX 2.1.11 for Windows:\n- PLAYLIST SOURCES: Playlist Sources manager and Free TV link field accept http(s) M3U/M3U8/PHP/STB/JSON URLs alongside StreamBox links/tokens; rename, replace, remove, merge and per-source selection work as before.\n- PREMIUM PLUGX DEFAULTS: PlugX JIO TV (OTT/NS), PlugX JIO TV (TiviMate), PlugX JIO STB (OTT/NS) and PlugX JIO TV+ STB (TiviMate) are added on new profiles and once to existing source lists without touching custom sources.\n- PROXY PLAYBACK: playlist fetches use the local helper proxy; M3U #EXTHTTP headers, #KODIPROP ClearKey keys, manifest_type=mpd and extensionless TiviMate redirect URLs are supported.\n- Includes all 2.1.10 features. DRM/ClearKey/DASH/encrypted-HLS downloads and recordings remain blocked; package ID, data and installer continuity are unchanged."
     },
     "androidtv": {
-      "version": "0.13.10",
-      "versionName": "0.13.10",
-      "versionCode": 24,
+      "version": "0.13.11",
+      "versionName": "0.13.11",
+      "versionCode": 25,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "e1142ce8583a743e044aae43984ca38d5abfd58957d29fc6d8cec7a42f1af7fc",
-      "size": 7370306,
-      "notes": "Lucifer AstraX 0.13.10 for Android TV (com.vistaar.tv, versionCode 24, same key/data):\n- NEW cosmic crown/orbit A logo applied to Android TV launcher icons, the 640x360 TV banner and the shared web UI overlay header/splash brand marks; old icon removed.\n- Includes 2.1.9 shared Quick Guide overlay (selectors, quick chips, timeline, logo rows, blue focused block, colour-key legend), 2.1.8 HD tab name fix and earlier fixes. Chrome 52-compatible bundle; TV apps do not store downloads."
+      "sha256": "1f78e98d699fbc415d509005610eb039a3bba977edc4721453d780e728ed1099",
+      "size": 7080710,
+      "notes": "Lucifer AstraX 0.13.11 for Android TV (com.vistaar.tv, versionCode 25, same key/data):\n- PLAYLIST SOURCES: shared Playlist Sources manager accepts direct http(s) M3U/M3U8/PHP/STB/JSON URLs plus StreamBox links/tokens; four Premium PlugX defaults are added once to existing lists.\n- PLAYBACK: shared M3U parser handles #EXTHTTP headers, ClearKey pairs, manifest_type=mpd and extensionless redirect endpoints; the native LocalProxy exposes the final manifest URL and propagates __hdnea__ tokens.\n- Includes 2.1.10 Quick Guide overlay, HD fix and earlier features. Chrome 52-compatible bundle; DRM/ClearKey/DASH download and recording stay blocked; TV apps do not store downloads."
     },
     "webos": {
-      "version": "0.13.10",
-      "versionName": "0.13.10",
-      "file": "Lucifer-AstraX-webOS-0.13.10.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.10.ipk",
-      "sha256": "52af2ad83ac14d51740fc846b70ac5ee3a664b9aeb399fe307a0b682b756dabb",
-      "size": 672392,
-      "notes": "Lucifer AstraX 0.13.10 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.10):\n- NEW cosmic crown/orbit A logo applied to the LG webOS 80px icon, 130px large icon, staged app icon and shared overlay header/splash brand marks; old icon removed.\n- Includes 2.1.9 shared Quick Guide overlay over live video with Languages/Categories/Day selectors, quick chips, 2-hour timeline, logo rows, blue focused block and colour-key legend, plus 2.1.8 HD fix and earlier fixes. Same package ID keeps data; TV apps do not store downloads."
+      "version": "0.13.11",
+      "versionName": "0.13.11",
+      "file": "Lucifer-AstraX-webOS-0.13.11.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.11.ipk",
+      "sha256": "46e47aa27b54738c796d36c1ef6ef25f30c7fec1c01dc290624a2e5a8302966d",
+      "size": 673532,
+      "notes": "Lucifer AstraX 0.13.11 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.11):\n- PLAYLIST SOURCES: Playlist Sources manager accepts direct http(s) M3U/M3U8/PHP/STB/JSON playlist URLs plus StreamBox links/tokens; four Premium PlugX JIO sources are added once to existing lists.\n- HELPER PROXY: playlist fetches go through the local helper service; #EXTHTTP cookies/headers, ClearKey keys, manifest_type=mpd and extensionless TiviMate redirects are resolved, with __hdnea__ tokens remembered per host for manifests and segments.\n- Includes 2.1.10 Quick Guide overlay and earlier fixes. Same package ID keeps data; DRM/ClearKey/DASH download and recording remain blocked; TV apps do not store downloads."
     },
     "tizen": {
-      "version": "0.13.10",
-      "versionName": "0.13.10",
-      "file": "Lucifer-AstraX-Tizen-0.13.10.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.10.wgt",
-      "sha256": "549c2dc4362814baf78702310eb04d3c833297198e933562ebe22f6f0c512bbe",
-      "size": 831244,
-      "notes": "Lucifer AstraX 0.13.10 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- NEW cosmic crown/orbit A logo applied to the 512px Tizen WGT icon, staged app icon and shared overlay header/splash brand marks; old icon removed.\n- Includes 2.1.9 shared Quick Guide overlay over live video with Languages/Categories/Day selectors, quick chips, 2-hour timeline, logo rows, blue focused block and colour-key legend, plus 2.1.8 HD fix and earlier fixes. Same package ID keeps data; Tizen cannot host the LAN remote server and TV apps do not store downloads."
+      "version": "0.13.11",
+      "versionName": "0.13.11",
+      "file": "Lucifer-AstraX-Tizen-0.13.11.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.11.wgt",
+      "sha256": "59fd2fe16bbe6eccfa7d8a070161154d74c25790b6629266e5fef08bd1d1492a",
+      "size": 832204,
+      "notes": "Lucifer AstraX 0.13.11 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- PLAYLIST SOURCES: shared Playlist Sources manager accepts direct http(s) M3U/M3U8/PHP/STB/JSON URLs plus StreamBox links/tokens; four Premium PlugX defaults are added once to existing lists.\n- M3U headers, ClearKey pairs and manifest_type=mpd are parsed by the shared player; providers that do not send CORS headers may still need a proxy unavailable on Tizen.\n- Includes 2.1.10 Quick Guide overlay and earlier fixes. Same package ID/data; Tizen cannot host the LAN remote server, has no helper proxy and TV apps do not store downloads."
     }
   }
 }
