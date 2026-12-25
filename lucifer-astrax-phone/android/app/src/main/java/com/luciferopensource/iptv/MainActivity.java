@@ -52,6 +52,11 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
     private String renderedHidden = "";
     private int renderedOrder = -1;
     private String renderedProfile = "";
+    private final Runnable catalogChanged = () -> {
+        if (isFinishing() || isDestroyed() || content == null) return;
+        saveScroll();
+        render();
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -87,7 +92,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
 
         refresh.setOnRefreshListener(this::doRefresh);
         render();
-        if (repo().channels().isEmpty()) doRefresh();
+        // Catalogue refresh runs automatically on every launch/foreground from LuciferApp.
         if (!prefs.disclaimerAccepted()) disclaimer();
         AppUpdater.autoCheck(this, prefs);
     }
@@ -407,6 +412,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
 
     @Override
     protected void onPause() {
+        repo().removeChangeListener(catalogChanged);
         super.onPause();
         saveScroll();
     }
@@ -414,6 +420,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
     @Override
     protected void onResume() {
         super.onResume();
+        repo().addChangeListener(catalogChanged);
         AppUpdater.resumePendingInstall(this, prefs);
         if (content != null) {
             List<String> favs = prefs.favourites();

@@ -28,6 +28,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -101,6 +102,7 @@ public final class CatalogRepository {
     private final AtomicBoolean loading = new AtomicBoolean(false);
     private final AtomicBoolean reloadQueued = new AtomicBoolean(false);
     private final List<Callback> waiters = new ArrayList<>();
+    private final CopyOnWriteArrayList<Runnable> changeListeners = new CopyOnWriteArrayList<>();
     private final Map<String, SourceState> states = new LinkedHashMap<>();
     private volatile List<Channel> merged = Collections.emptyList();
     private volatile Map<String, Channel> byId = Collections.emptyMap();
@@ -199,6 +201,24 @@ public final class CatalogRepository {
     }
 
     public boolean isLoading() { return loading.get(); }
+
+    /** Visible screens subscribe while resumed so launch/foreground refreshes repaint automatically. */
+    public void addChangeListener(Runnable listener) {
+        if (listener != null && !changeListeners.contains(listener)) changeListeners.add(listener);
+    }
+
+    public void removeChangeListener(Runnable listener) {
+        if (listener != null) changeListeners.remove(listener);
+    }
+
+    private void notifyChanged() {
+        if (changeListeners.isEmpty()) return;
+        main.post(() -> {
+            for (Runnable listener : changeListeners) {
+                try { listener.run(); } catch (Throwable ignored) { }
+            }
+        });
+    }
 
     public SourceState sourceState(String sourceId) {
         if (sourceId == null) return null;
@@ -381,6 +401,7 @@ public final class CatalogRepository {
             final boolean ok = anyOk;
             final List<Callback> finalTargets = targets;
             main.post(() -> {
+                notifyChanged();
                 for (Callback callback : finalTargets) {
                     if (callback != null) callback.done(ok, ok ? "" : "No source could be refreshed");
                 }

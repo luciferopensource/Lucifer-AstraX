@@ -44,6 +44,9 @@ public class FavouritesActivity extends BaseActivity implements ChannelGridAdapt
     private HorizontalScrollView chipsScroll;
     private String mode = "all";
     private String collectionId = "";
+    private final Runnable catalogChanged = () -> {
+        if (adapter != null && !isFinishing() && !isDestroyed()) rebuild();
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -309,6 +312,13 @@ public class FavouritesActivity extends BaseActivity implements ChannelGridAdapt
     @Override
     protected void onResume() {
         super.onResume();
+        repo().addChangeListener(catalogChanged);
         if (adapter != null) rebuild();
+    }
+
+    @Override
+    protected void onPause() {
+        repo().removeChangeListener(catalogChanged);
+        super.onPause();
     }
 }

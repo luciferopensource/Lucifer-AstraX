@@ -1143,6 +1143,9 @@
     const main = $('.set-main')
     if (!main) return
     if ($('.screen.vs-appearance-screen')) return
+    // Only the Library tab owns this row. Without this guard the row leaked
+    // into Startup (pushing its rows down), Account and About.
+    if (((main.querySelector('h1') || {}).textContent || '').trim() !== 'Library') return
     const api = window.__vistaarSourceApi
     if (!api) return
     let row = main.querySelector('[data-vistaar-sources]')
@@ -1166,6 +1169,25 @@
       const value = ensureRowValue(row, false)
       if (value.textContent !== api.label()) value.textContent = api.label()
     }
+  }
+
+  function ensureAboutDevice() {
+    const main = $('.set-main')
+    if (!main) return
+    if (((main.querySelector('h1') || {}).textContent || '').trim() !== 'About') return
+    // The shared frontend only knows webOS/Tizen and otherwise reports
+    // "Browser", which is wrong in the Windows EXE and Android TV WebView.
+    let platformName = ''
+    if (window.vistaarDesktop && window.vistaarDesktop.isDesktop) platformName = 'Windows Desktop'
+    else if (typeof tpIsAndroidTV === 'function' && tpIsAndroidTV()) platformName = 'Android TV'
+    if (!platformName) return
+    const rows = Array.from(main.querySelectorAll('.srow'))
+    const row = rows.find((r) => ((r.querySelector('.lb') || {}).textContent || '').trim() === 'Device')
+    if (!row) return
+    const value = ensureRowValue(row, false)
+    const chromium = parseInt((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1] || '0', 10)
+    const wanted = platformName + (chromium ? ' \u00b7 Chromium ' + chromium : '')
+    if (value.textContent !== wanted) value.textContent = wanted
   }
 
   function appearanceSummary() {
@@ -1207,7 +1229,9 @@
     let appearanceRow = rowsHost.querySelector('[data-vs-appearance-row]')
     if (appearanceRow) {
       const v = ensureRowValue(appearanceRow, false)
-      v.textContent = appearanceSummary(); v.style.display = ''
+      const summary = appearanceSummary()
+      if (v.textContent !== summary) v.textContent = summary
+      if (v.style.display) v.style.display = ''
     } else {
       appearanceRow = anchor.cloneNode(true)
       appearanceRow.setAttribute('data-vs-appearance-row', '1')
@@ -1262,7 +1286,7 @@
       if (tvVer) {
         desktopVersion = String(tvVer)
         const value = updateRow.querySelector('.v')
-        if (value) value.textContent = 'v' + desktopVersion
+        if (value && value.textContent !== 'v' + desktopVersion) value.textContent = 'v' + desktopVersion
       }
       return
     }
@@ -1270,11 +1294,15 @@
       Promise.resolve(window.vistaarDesktop.version()).then((v) => {
         desktopVersion = String(v || '')
         const value = updateRow.querySelector('.v')
-        if (value) value.textContent = desktopVersion ? 'v' + desktopVersion : ''
+        if (value) {
+          const next = desktopVersion ? 'v' + desktopVersion : ''
+          if (value.textContent !== next) value.textContent = next
+        }
       }).catch(() => {})
     } else if (desktopVersion) {
       const value = updateRow.querySelector('.v')
-      if (value) value.textContent = 'v' + desktopVersion
+      const next = 'v' + desktopVersion
+      if (value && value.textContent !== next) value.textContent = next
     }
   }
 
@@ -1289,9 +1317,11 @@
     try { cacheHeader() } catch { /* no header */ }
     try { ensureSourceRow() } catch { /* not Settings */ }
     try { ensureSettingsExtras() } catch { /* not Settings */ }
+    try { ensureAboutDevice() } catch { /* not Settings/About */ }
     try { ensureRemoteRow() } catch { /* not Settings */ }
     try { ensureEpgRow() } catch { /* not Settings */ }
     try { if (typeof ensurePlaybackRow === 'function') ensurePlaybackRow() } catch { /* not Settings */ }
+    try { if (typeof ensureHealthRow === 'function') ensureHealthRow() } catch { /* not Settings */ }
     try { if (window.__luciferFamily && typeof window.__luciferFamily.ensureSettingsRows === 'function') window.__luciferFamily.ensureSettingsRows() } catch { /* not Settings */ }
     try { if (window.__luciferTvPro && typeof window.__luciferTvPro.ensureSettingsRows === 'function') window.__luciferTvPro.ensureSettingsRows() } catch { /* not Settings */ }
     try { ensureViewAll() } catch { /* not Home */ }
@@ -1304,14 +1334,25 @@
     } catch { /* dialog cleanup */ }
   }
   let queued = false
+  let augmenting = false
+  const runAugment = () => {
+    // Mark the pass so the document MutationObserver does not immediately queue
+    // another pass for the DOM writes made by augment() itself. The Settings
+    // rows used to rewrite identical values on every pass, creating a 60 Hz
+    // mutation/layout loop while the Settings screen was open.
+    augmenting = true
+    try { augment() } finally {
+      setTimeout(() => { augmenting = false }, 0)
+    }
+  }
   const queue = () => {
-    if (queued) return
+    if (queued || augmenting) return
     queued = true
     // setTimeout, not requestAnimationFrame: Electron may pause rAF when the
     // window is occluded, which would leave Home/Settings augmentations stuck.
     setTimeout(() => {
       queued = false
-      augment()
+      if (!augmenting) runAugment()
     }, 16)
   }
   // Settings re-render: base rows are rebuilt before the overlay rows exist, so
@@ -1322,7 +1363,7 @@
       const st = Number(ev && ev.detail && ev.detail.scrollTop) || 0
       const focusLabel = ev && ev.detail ? String(ev.detail.focusLabel || '') : ''
       const before = document.querySelector('.set-main')
-      augment()
+      runAugment()
       const after = document.querySelector('.set-main')
       if (before && after && before === after) {
         const title = (after.querySelector('h1') || {}).textContent || ''
@@ -1417,7 +1458,7 @@
     const ch = v.Free.preview
     let btn = aside.querySelector('.vs-favbtn')
     if (!ch || !ch.url) {
-      if (btn) btn.classList.add('hide')
+      if (btn && !btn.classList.contains('hide')) btn.classList.add('hide')
       previewSeen = ''
       return
     }
@@ -1439,7 +1480,7 @@
       })
       acts.appendChild(btn)
     }
-    btn.classList.remove('hide')
+    if (btn.classList.contains('hide')) btn.classList.remove('hide')
     paintFavButton(btn, ch, v.Catalog ? v.Catalog.isFav(ch.id) : false)
     previewSeen = ch.id
   }
@@ -5948,6 +5989,8 @@ function qgEnsureStyle() {
     '.vs-qg-empty{position:absolute;left:0;top:150px;width:1792px;text-align:center;font-size:24px;font-weight:600;color:#dfe5f2;z-index:3}',
     '.vs-qg-empty small{display:block;font-size:17px;font-weight:400;color:#98a2b6;margin-top:8px}',
     '.vs-qg-fade{position:absolute;left:0;bottom:0;width:1920px;height:126px;background:linear-gradient(180deg,rgba(6,9,15,0) 0%,rgba(6,9,15,.84) 58%,rgba(6,9,15,.98) 100%);z-index:3;pointer-events:none}',
+    '.vs-qg-back{position:absolute;left:64px;top:40px;z-index:6;display:flex;align-items:center;height:52px;padding:0 24px 0 18px;border-radius:26px;background:rgba(16,20,29,.9);border:1px solid rgba(255,255,255,.24);color:#fff;font-size:20px;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4);user-select:none}',
+    '.vs-qg-back:hover{background:rgba(36,43,59,.98);border-color:rgba(255,255,255,.5)}',
     '.vs-qg-legend{position:absolute;left:0;bottom:10px;width:1920px;height:42px;display:flex;align-items:center;justify-content:center;z-index:5}',
     '.vs-qg-lg{display:flex;align-items:center;margin:0 26px;font-size:16px;font-weight:600;color:#e9eef8;cursor:pointer;white-space:nowrap}',
     '.vs-qg-lg i{display:block;width:36px;height:4px;border-radius:2px;margin-right:10px}',
@@ -5956,6 +5999,7 @@ function qgEnsureStyle() {
     '.vs-qg-mi{display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-radius:10px;font-size:19px;font-weight:500;color:#e8edf8;cursor:pointer;white-space:nowrap}',
     '.vs-qg-mi small{font-size:14px;color:#98a2b6;margin-left:16px;font-weight:400}',
     '.vs-qg-mi.vs-qg-qf{background:#3d68ee;color:#fff}',
+    '.vs-qg-mi.vs-qg-mi-back{color:#a9b7cc;border-bottom:1px solid rgba(255,255,255,.12);margin-bottom:6px;padding-bottom:2px}',
     '.vs-qg-mi.vs-qg-mi-on{color:#9fc0ff}',
     '.vs-qg-mi.vs-qg-qf small{color:rgba(255,255,255,.8)}',
     '.screen.vs-qg-open .hud{opacity:0!important;visibility:hidden!important;pointer-events:none!important}',
@@ -6295,7 +6339,7 @@ function qgOpenMenu(type, selIndex) {
   var st = qgState
   if (!st) return
   if (st.menu && st.menu.type === type) { qgCloseMenu(); return }
-  var items = [], idx = 0
+  var items = [{ value: '', label: '\u2039 Back', back: true }], idx = 1
   if (type === 'lang') {
     items.push({ value: '', label: 'All languages', sub: st.langs.length ? '' : 'No language tags' })
     for (var i = 0; i < st.langs.length; i++) {
@@ -6342,6 +6386,11 @@ function qgSelectMenu() {
   var anchor = st.menu.anchor
   qgCloseMenu()
   if (!item) return
+  if (item.back) {
+    if (st.focus.zone === 'sel') st.focus.sel = anchor
+    qgApplyFocus()
+    return
+  }
   if (type === 'lang') { st.lang = item.value; qgApplyFilters(); }
   else if (type === 'cat') { st.cat = item.value; qgApplyFilters(); }
   else { qgSetDay(parseInt(item.value, 10) || 0) }
@@ -6362,7 +6411,7 @@ function qgRenderMenu() {
   box.style.width = QG_SEL_W[menu.anchor] + 'px'
   for (var i = 0; i < menu.items.length; i++) {
     var it = menu.items[i]
-    var mi = qgMakeEl('div', 'vs-qg-mi' + (i === menu.index ? ' vs-qg-qf' : ''))
+    var mi = qgMakeEl('div', 'vs-qg-mi' + (i === menu.index ? ' vs-qg-qf' : '') + (it.back ? ' vs-qg-mi-back' : ''))
     if (it.value && ((menu.type === 'lang' && it.value === st.lang) || (menu.type === 'cat' && it.value === st.cat) || (menu.type === 'day' && String(st.day) === it.value))) mi.classList.add('vs-qg-mi-on')
     mi.appendChild(qgMakeEl('span', '', it.label))
     if (it.sub) mi.appendChild(qgMakeEl('small', '', it.sub))
@@ -7018,6 +7067,17 @@ function qgBuildShell() {
     st.bgVideo = video
   }
   root.appendChild(qgMakeEl('div', 'vs-qg-shade'))
+  var backBtn = qgMakeEl('div', 'vs-qg-back', '\u2039 Back')
+  backBtn.setAttribute('role', 'button')
+  backBtn.setAttribute('tabindex', '0')
+  backBtn.setAttribute('title', 'Back')
+  backBtn.addEventListener('click', function (ev) {
+    ev.preventDefault(); ev.stopPropagation()
+    if (!qgState) return
+    if (qgState.menu) { qgCloseMenu(); qgApplyFocus(); return }
+    qgClose()
+  })
+  root.appendChild(backBtn)
   var panel = qgMakeEl('div', 'vs-qg-panel')
   var sels = qgMakeEl('div', 'vs-qg-selectors')
   st.selEls = []
@@ -7082,7 +7142,7 @@ function qgBuildShell() {
     var st2 = qgState
     if (!st2 || !st2.menu) return
     var t = ev.target
-    if (t && t.closest && (t.closest('.vs-qg-menu') || t.closest('.vs-qg-sel'))) return
+    if (t && t.closest && (t.closest('.vs-qg-menu') || t.closest('.vs-qg-sel') || t.closest('.vs-qg-back'))) return
     qgCloseMenu()
     qgApplyFocus()
   }, true)
@@ -12247,7 +12307,9 @@ function tpEnsureSettingsRows() {
     var next = tpSummary()
     if (v.textContent !== next) v.textContent = next
   }
-  try { row.setAttribute('data-vs-tvpro-row', '1') } catch (e) { /* ignore */ }
+  if (row.getAttribute('data-vs-tvpro-row') !== '1') {
+    try { row.setAttribute('data-vs-tvpro-row', '1') } catch (e) { /* ignore */ }
+  }
   try { famI18nApply(row) } catch (e) { /* ignore */ }
 }
 function tpRefreshSettingsRows() { try { tpEnsureSettingsRows() } catch (e) { /* ignore */ } }
@@ -13013,6 +13075,12 @@ function tp2EnsureDiagSettingsRow() {
     val.textContent = m ? m.name : 'Run'
     row.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); tp2OpenDiagnostics(null) })
     tpRow.parentNode.insertBefore(row, tpRow.nextSibling)
+  } else {
+    var diagVal = ensureRowValue(row, false)
+    var nextVal = tpCurrentMeta() || tpLastDiagId ? tpFindMeta(tpCurrentMeta() && tpCurrentMeta().id || tpLastDiagId) : null
+    if (!nextVal) nextVal = tpLiveMetas()[0] || null
+    var label = nextVal ? nextVal.name : 'Run'
+    if (diagVal.textContent !== label) diagVal.textContent = label
   }
   try { famI18nApply(row) } catch (e) { /* ignore */ }
 }
@@ -13101,7 +13169,7 @@ tp2Init()
       const originalGo = appObj.go
       appObj.go = function () {
         const result = originalGo.apply(this, arguments)
-        try { augment() } catch { /* annotation only */ }
+        try { runAugment() } catch { /* annotation only */ }
         return result
       }
       appObj.__vsGoWrapped = true
@@ -13116,8 +13184,44 @@ tp2Init()
   })
 
   // Observe screen content changes (Home rows, Settings redraws, player mount).
-  new MutationObserver(queue).observe(document.documentElement, { childList: true, subtree: true })
+  new MutationObserver(() => { if (!augmenting) queue() }).observe(document.documentElement, { childList: true, subtree: true })
   setTimeout(queue, 0); setTimeout(queue, 800)
+
+  // Refresh playlist / StreamBox sources automatically on every app launch,
+  // reinstall or foreground open so nobody has to open Settings -> Refresh
+  // StreamBox by hand. The cached catalogue stays visible while this runs and
+  // is used as fallback when every provider is offline.
+  const launchSourceRefresh = window.__vsAutoRefresh = { started: false, done: false, error: '' }
+  function startLaunchSourceRefresh() {
+    if (launchSourceRefresh.started) return
+    const v = window.__v
+    const Bt = v && v.Free
+    if (!Bt || typeof Bt.load !== 'function') { setTimeout(startLaunchSourceRefresh, 400); return }
+    launchSourceRefresh.started = true
+    let waited = 0
+    const run = () => {
+      if (Bt.loading) {
+        if (waited < 40000) { waited += 250; setTimeout(run, 250); return }
+        // Initial load is unusually slow; retry later instead of piling on.
+        waited = 0; setTimeout(run, 5000); return
+      }
+      const finish = () => {
+        launchSourceRefresh.done = true
+        try { if (v.Catalog && typeof v.Catalog.start === 'function') v.Catalog.start(false) } catch (e) { /* ignore */ }
+        try { updateSourceLabels() } catch (e) { /* ignore */ }
+        try { if (srcUi && srcUi.refresh) srcUi.refresh() } catch (e) { /* ignore */ }
+        try { window.dispatchEvent(new CustomEvent('vs-sources-refreshed')) } catch (e) { /* ignore */ }
+      }
+      try {
+        const api = window.__vistaarSourceApi
+        if (api && typeof api.reload === 'function') api.reload(finish)
+        else Bt.load(true, finish)
+      } catch (e) { launchSourceRefresh.error = String((e && e.message) || e); launchSourceRefresh.done = true }
+    }
+    setTimeout(run, 350)
+  }
+  setTimeout(startLaunchSourceRefresh, 900)
+
   window.__vsDebug = {
     queue, ensureViewAll, ensureSettingsExtras, ensurePreviewFav, initPlayer, sectionFromTitle, isTV,
     prefs: () => prefs,

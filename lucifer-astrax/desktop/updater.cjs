@@ -96,9 +96,25 @@ function publicInfo(info) {
   }
 }
 
+function cleanupOldUpdateTemp() {
+  try {
+    const dir = app.getPath('temp')
+    const cutoff = Date.now() - 10 * 60 * 1000
+    for (const name of fs.readdirSync(dir)) {
+      if (!/^lucifer-(?:desktop-update-\d+\.exe|update-\d+\.cmd)$/i.test(name)) continue
+      const file = path.join(dir, name)
+      try {
+        const st = fs.statSync(file)
+        if (st.isFile() && st.mtimeMs < cutoff) fs.unlinkSync(file)
+      } catch { /* still in use or already gone */ }
+    }
+  } catch { /* temp cleanup is best-effort */ }
+}
+
 function init(options = {}) {
   getWin = typeof options.getWindow === 'function' ? options.getWindow : () => null
   loadState()
+  cleanupOldUpdateTemp()
 }
 
 function scheduleAutoCheck() {
@@ -234,6 +250,7 @@ function launchSilentInstaller(installer) {
     'ping 127.0.0.1 -n 3 >nul',
     `start "" /wait ${q(installer)} /S`,
     `start "" ${q(exe)}`,
+    `del /f /q ${q(installer)} >nul 2>&1`,
     '',
   ]
   fs.writeFileSync(scriptPath, lines.join('\r\n'), 'utf8')

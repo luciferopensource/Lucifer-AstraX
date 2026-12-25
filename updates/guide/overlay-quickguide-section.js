@@ -136,6 +136,8 @@ function qgEnsureStyle() {
     '.vs-qg-empty{position:absolute;left:0;top:150px;width:1792px;text-align:center;font-size:24px;font-weight:600;color:#dfe5f2;z-index:3}',
     '.vs-qg-empty small{display:block;font-size:17px;font-weight:400;color:#98a2b6;margin-top:8px}',
     '.vs-qg-fade{position:absolute;left:0;bottom:0;width:1920px;height:126px;background:linear-gradient(180deg,rgba(6,9,15,0) 0%,rgba(6,9,15,.84) 58%,rgba(6,9,15,.98) 100%);z-index:3;pointer-events:none}',
+    '.vs-qg-back{position:absolute;left:64px;top:40px;z-index:6;display:flex;align-items:center;height:52px;padding:0 24px 0 18px;border-radius:26px;background:rgba(16,20,29,.9);border:1px solid rgba(255,255,255,.24);color:#fff;font-size:20px;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4);user-select:none}',
+    '.vs-qg-back:hover{background:rgba(36,43,59,.98);border-color:rgba(255,255,255,.5)}',
     '.vs-qg-legend{position:absolute;left:0;bottom:10px;width:1920px;height:42px;display:flex;align-items:center;justify-content:center;z-index:5}',
     '.vs-qg-lg{display:flex;align-items:center;margin:0 26px;font-size:16px;font-weight:600;color:#e9eef8;cursor:pointer;white-space:nowrap}',
     '.vs-qg-lg i{display:block;width:36px;height:4px;border-radius:2px;margin-right:10px}',
@@ -144,6 +146,7 @@ function qgEnsureStyle() {
     '.vs-qg-mi{display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-radius:10px;font-size:19px;font-weight:500;color:#e8edf8;cursor:pointer;white-space:nowrap}',
     '.vs-qg-mi small{font-size:14px;color:#98a2b6;margin-left:16px;font-weight:400}',
     '.vs-qg-mi.vs-qg-qf{background:#3d68ee;color:#fff}',
+    '.vs-qg-mi.vs-qg-mi-back{color:#a9b7cc;border-bottom:1px solid rgba(255,255,255,.12);margin-bottom:6px;padding-bottom:2px}',
     '.vs-qg-mi.vs-qg-mi-on{color:#9fc0ff}',
     '.vs-qg-mi.vs-qg-qf small{color:rgba(255,255,255,.8)}',
     '.screen.vs-qg-open .hud{opacity:0!important;visibility:hidden!important;pointer-events:none!important}',
@@ -483,7 +486,7 @@ function qgOpenMenu(type, selIndex) {
   var st = qgState
   if (!st) return
   if (st.menu && st.menu.type === type) { qgCloseMenu(); return }
-  var items = [], idx = 0
+  var items = [{ value: '', label: '\u2039 Back', back: true }], idx = 1
   if (type === 'lang') {
     items.push({ value: '', label: 'All languages', sub: st.langs.length ? '' : 'No language tags' })
     for (var i = 0; i < st.langs.length; i++) {
@@ -530,6 +533,11 @@ function qgSelectMenu() {
   var anchor = st.menu.anchor
   qgCloseMenu()
   if (!item) return
+  if (item.back) {
+    if (st.focus.zone === 'sel') st.focus.sel = anchor
+    qgApplyFocus()
+    return
+  }
   if (type === 'lang') { st.lang = item.value; qgApplyFilters(); }
   else if (type === 'cat') { st.cat = item.value; qgApplyFilters(); }
   else { qgSetDay(parseInt(item.value, 10) || 0) }
@@ -550,7 +558,7 @@ function qgRenderMenu() {
   box.style.width = QG_SEL_W[menu.anchor] + 'px'
   for (var i = 0; i < menu.items.length; i++) {
     var it = menu.items[i]
-    var mi = qgMakeEl('div', 'vs-qg-mi' + (i === menu.index ? ' vs-qg-qf' : ''))
+    var mi = qgMakeEl('div', 'vs-qg-mi' + (i === menu.index ? ' vs-qg-qf' : '') + (it.back ? ' vs-qg-mi-back' : ''))
     if (it.value && ((menu.type === 'lang' && it.value === st.lang) || (menu.type === 'cat' && it.value === st.cat) || (menu.type === 'day' && String(st.day) === it.value))) mi.classList.add('vs-qg-mi-on')
     mi.appendChild(qgMakeEl('span', '', it.label))
     if (it.sub) mi.appendChild(qgMakeEl('small', '', it.sub))
@@ -1206,6 +1214,17 @@ function qgBuildShell() {
     st.bgVideo = video
   }
   root.appendChild(qgMakeEl('div', 'vs-qg-shade'))
+  var backBtn = qgMakeEl('div', 'vs-qg-back', '\u2039 Back')
+  backBtn.setAttribute('role', 'button')
+  backBtn.setAttribute('tabindex', '0')
+  backBtn.setAttribute('title', 'Back')
+  backBtn.addEventListener('click', function (ev) {
+    ev.preventDefault(); ev.stopPropagation()
+    if (!qgState) return
+    if (qgState.menu) { qgCloseMenu(); qgApplyFocus(); return }
+    qgClose()
+  })
+  root.appendChild(backBtn)
   var panel = qgMakeEl('div', 'vs-qg-panel')
   var sels = qgMakeEl('div', 'vs-qg-selectors')
   st.selEls = []
@@ -1270,7 +1289,7 @@ function qgBuildShell() {
     var st2 = qgState
     if (!st2 || !st2.menu) return
     var t = ev.target
-    if (t && t.closest && (t.closest('.vs-qg-menu') || t.closest('.vs-qg-sel'))) return
+    if (t && t.closest && (t.closest('.vs-qg-menu') || t.closest('.vs-qg-sel') || t.closest('.vs-qg-back'))) return
     qgCloseMenu()
     qgApplyFocus()
   }, true)

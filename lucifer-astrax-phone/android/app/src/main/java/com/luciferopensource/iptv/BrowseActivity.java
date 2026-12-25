@@ -59,6 +59,23 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
     private int renderedOrder = -1;
     private String renderedProfile = "";
     private boolean landscape;
+    private final Runnable catalogChanged = () -> {
+        if (grid == null || isFinishing() || isDestroyed()) return;
+        if (glm != null) {
+            int first = glm.findFirstVisibleItemPosition();
+            if (first >= 0) restorePosition = first;
+        }
+        renderedSource = prefs.activeSource();
+        renderedLang = prefs.languages().toString();
+        renderedSourcesVersion = prefs.sourcesVersion();
+        renderedFavs = prefs.favourites().toString();
+        renderedHidden = prefs.hiddenIds().toString();
+        renderedOrder = prefs.channelOrder().hashCode();
+        renderedProfile = prefs.activeProfileId() + "|" + prefs.parentalVersion();
+        buildFilters();
+        applyFilter();
+        refreshToolbarLabel();
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -133,7 +150,6 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
 
         buildFilters();
         applyFilter();
-        if (repo().channels().isEmpty()) doRefresh();
         renderedFavs = prefs.favourites().toString();
         renderedSource = prefs.activeSource();
         renderedLang = prefs.languages().toString();
@@ -451,6 +467,7 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
 
     @Override
     protected void onPause() {
+        repo().removeChangeListener(catalogChanged);
         super.onPause();
         if (glm != null) restorePosition = glm.findFirstVisibleItemPosition();
     }
@@ -459,6 +476,7 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
     protected void onResume() {
         super.onResume();
         if (grid == null) return;
+        repo().addChangeListener(catalogChanged);
         refreshToolbarLabel();
         if (!prefs.activeSource().equals(renderedSource) || !prefs.languages().toString().equals(renderedLang)
                 || prefs.sourcesVersion() != renderedSourcesVersion) {

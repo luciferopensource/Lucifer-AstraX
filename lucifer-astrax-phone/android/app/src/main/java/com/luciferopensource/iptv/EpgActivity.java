@@ -450,7 +450,9 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
                     d.dismiss();
                     rebuildChips();
                     rebuildRows(true);
-                }).create();
+                })
+                .setNegativeButton("Back", null)
+                .create();
         dlg.setOnShowListener(x -> {
             Ui.styleDialog(dlg);
             Ui.applyTypography(dlg.getWindow().getDecorView());

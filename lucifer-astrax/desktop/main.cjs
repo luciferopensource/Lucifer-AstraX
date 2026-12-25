@@ -905,7 +905,7 @@ if (!gotLock) {
       } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
 
-    void sources.getSources(false).catch(() => {})
+    void sources.getSources(true).catch(() => {})
     createWindow()
     app.on('will-quit', () => { try { if (remoteServer) remoteServer.stop() } catch (e) {} try { if (recording) finishRecording() } catch (e) {} })
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
