@@ -35,6 +35,12 @@ Manifests: `updates/latest.json` + `updates/beta.json` (5,971 chars); raw mirror
 
 Commits: source `1dba721`, manifest mirror `023361d`. GitHub and GitLab `main` carry the source; local copies placed in workspace root, `updates/dist`, Desktop and Downloads.
 
+## Telegram auto-delivery
+
+- `updates/telegram-release.cjs` is now invoked automatically by `updates/publish-update.cjs --github` after a release goes live.
+- Every publish sends: one summary message with release/version/manifest details, then every platform package — phone APK, Android TV APK, webOS IPK, Tizen WGT — and the Windows desktop EXE split into three <45 MB parts (Telegram Bot API 50 MB per-file limit) with the `copy /b` join command in each caption.
+- First live delivery for `updates-20261225-120405` used bot `@LuciferAgentXbot` and delivered messages `1657–1664` (summary + 7 documents). `LUCIFER_TELEGRAM_AUTO=0` skips the Telegram step for a local/test publish.
+
 ## How to enable on the test PC
 
 In `%APPDATA%\Vistaar Desktop\update-state.json` (or `%APPDATA%\LUCIFER OPEN SOURCE IPTV\update-state.json` where that folder is used):

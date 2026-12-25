@@ -26,6 +26,10 @@ Premium open-source IPTV for Windows, Android phones, Android TV, LG webOS and S
 | LG webOS TV | 0.13.12 | `Lucifer-AstraX-webOS-0.13.12.ipk` |
 | Samsung Tizen TV (unsigned WGT) | 0.13.12 | `Lucifer-AstraX-Tizen-0.13.12.wgt` |
 
+## Telegram release delivery
+
+`updates/publish-update.cjs --github` sends the release summary and every platform package to the owner Telegram chat via `updates/telegram-release.cjs` (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USER_ID` in `%APPDATA%\opencode-telegram-bot\.env`). Because Telegram Bot API multipart uploads are capped at 50 MB, the 122 MB Windows installer is split into three under-45 MB parts with a `copy /b` join command; phone APK, Android TV APK, webOS IPK and Tizen WGT go whole with version, size and SHA-256 captions. Set `LUCIFER_TELEGRAM_AUTO=0` to skip for local publishes.
+
 All builds are published with SHA-256 hashes in
 [`updates/latest.json`](updates/latest.json) and
 [`updates/SHA256SUMS.txt`](updates/SHA256SUMS.txt).

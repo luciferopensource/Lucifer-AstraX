@@ -33,6 +33,10 @@ https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/
 TV apps cannot fetch release assets directly (no CORS header); `publish-update.cjs`
 mirrors the manifest to the repository `main` branch on every publish.
 
+## Telegram release delivery
+
+`updates/publish-update.cjs --github` also sends the release summary and every platform package to the owner Telegram chat using `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USER_ID` from `%APPDATA%\opencode-telegram-bot\.env` (via `updates/telegram-release.cjs`). Telegram Bot API multipart uploads are capped at 50 MB, so the 122 MB Windows installer is split into three under-45 MB parts with a `copy /b` join command; phone APK, Android TV APK, webOS IPK and Tizen WGT are sent whole with version, size and SHA-256 captions. Set `LUCIFER_TELEGRAM_AUTO=0` to skip Telegram for a local/test publish.
+
 ## Brand
 
 - Name: **Lucifer AstraX**

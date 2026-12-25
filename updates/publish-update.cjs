@@ -264,4 +264,14 @@ async function mirrorManifest() {
     const res = await fetch(latestUrl + '?t=' + Date.now());
     console.log(`[updates] latest manifest check: HTTP ${res.status} (${(await res.text()).length} chars)`);
   } catch (e) { console.warn('[updates] manifest check failed:', e.message); }
+
+  // Send every platform package to the owner's Telegram bot after publish.
+  // Set LUCIFER_TELEGRAM_AUTO=0 to skip for a local/test publish.
+  if (process.env.LUCIFER_TELEGRAM_AUTO !== '0') {
+    try {
+      const tg = require('./telegram-release.cjs');
+      const r = await tg.sendRelease({ tag, distDir: DIST });
+      console.log(`[updates] telegram delivered ${r.sent.length} messages to chat ${r.chat}`);
+    } catch (e) { console.warn('[updates] telegram send skipped:', String((e && e.message) || e).slice(0, 240)); }
+  }
 })().catch((e) => { console.error('[updates] publish failed:', e.message); process.exit(1); });
