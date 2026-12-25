@@ -176,6 +176,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         }
 
         content.addView(filterRow());
+        content.addView(shortcutRow());
         Channel hero = heroChannel();
         if (hero != null) content.addView(heroCard(hero));
 
@@ -239,6 +240,31 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         hs.addView(row);
         wrap.addView(hs);
         return wrap;
+    }
+
+    /** Compact Free TV and HD shortcuts that mirror the PC/TV top navigation. */
+    private View shortcutRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 16), Ui.dp(this, 0), Ui.dp(this, 16), Ui.dp(this, 6));
+
+        TextView free = Ui.chip(this, "Free TV", false, v -> openShortcut("free"));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        row.addView(free, flp);
+
+        TextView hd = Ui.chip(this, "HD", false, v -> openShortcut("hd"));
+        row.addView(hd, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    private void openShortcut(String mode) {
+        Intent i = new Intent(this, BrowseActivity.class);
+        i.putExtra(BrowseActivity.EXTRA_SHORTCUT, mode);
+        startActivity(i);
     }
 
     private Channel heroChannel() {

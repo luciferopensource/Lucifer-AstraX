@@ -34,6 +34,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.Listener, PreviewPane.Listener {
+    public static final String EXTRA_SHORTCUT = "shortcut_mode";
+    private String shortcutMode = "";
+    private TextView toolbarTitle;
     private RecyclerView grid;
     private GridLayoutManager glm;
     private ChannelGridAdapter adapter;
@@ -82,6 +85,8 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         super.onCreate(savedInstanceState);
         landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         if (savedInstanceState != null) restorePosition = savedInstanceState.getInt("pos", -1);
+        String shortcut = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_SHORTCUT);
+        shortcutMode = "hd".equals(shortcut) || "free".equals(shortcut) ? shortcut : "";
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -173,14 +178,14 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         LinearLayout titleBox = new LinearLayout(this);
         titleBox.setOrientation(LinearLayout.VERTICAL);
         titleBox.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
-        TextView title = Ui.text(this, "Browse", 22, ui.text);
-        title.setTypeface(title.getTypeface(), Typeface.BOLD);
-        title.setMaxLines(1);
-        toolbarSub = Ui.text(this, Ui.sourceLabel(this) + "  ·  " + Ui.languageLabel(this), 11, ui.muted);
+        toolbarTitle = Ui.text(this, shortcutTitle(), 22, ui.text);
+        toolbarTitle.setTypeface(toolbarTitle.getTypeface(), Typeface.BOLD);
+        toolbarTitle.setMaxLines(1);
+        toolbarSub = Ui.text(this, shortcutMode.isEmpty() ? Ui.sourceLabel(this) + "  ·  " + Ui.languageLabel(this) : shortcutSubtitle(), 11, ui.muted);
         toolbarSub.setPadding(0, Ui.dp(this, 2), 0, 0);
         toolbarSub.setMaxLines(1);
         toolbarSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        titleBox.addView(title);
+        titleBox.addView(toolbarTitle);
         titleBox.addView(toolbarSub);
         bar.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -352,8 +357,11 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
 
     private void refreshToolbarLabel() {
         if (toolbarSub != null) {
-            toolbarSub.setText(Ui.sourceLabel(this) + "  ·  " + Ui.languageLabel(this));
+            toolbarSub.setText(shortcutMode.isEmpty()
+                    ? Ui.sourceLabel(this) + "  ·  " + Ui.languageLabel(this)
+                    : shortcutSubtitle());
         }
+        if (toolbarTitle != null) toolbarTitle.setText(shortcutTitle());
     }
 
     private void doRefresh() {
@@ -366,12 +374,52 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         });
     }
 
+    private String shortcutTitle() {
+        if ("hd".equals(shortcutMode)) return "HD Channels";
+        if ("free".equals(shortcutMode)) return "Free TV";
+        return "Browse";
+    }
+
+    private String shortcutSubtitle() {
+        if ("hd".equals(shortcutMode)) return "HD / 4K channels  ·  " + current.size() + " channels";
+        if ("free".equals(shortcutMode)) return "Direct playlist URL sources  ·  " + current.size() + " channels";
+        return Ui.sourceLabel(this) + "  ·  " + Ui.languageLabel(this);
+    }
+
+    private static boolean isHdChannel(Channel c) {
+        if (c == null) return false;
+        if (c.hd || c.fourK || Channel.looks4k(c.name)) return true;
+        return c.name != null && c.name.matches("(?i).*(\\bHD\\b|HD\\+|FHD|UHD|\\b4K\\b|1080p?|720p?).*");
+    }
+
+    private static boolean isFreeTvChannel(Channel c) {
+        if (c == null || c.streams == null) return false;
+        for (String sid : c.streams.keySet()) {
+            com.luciferopensource.iptv.data.SourceConfig src = com.luciferopensource.iptv.data.Sources.byId(sid);
+            if (src != null && src.isDirectPlaylist()) return true;
+        }
+        return false;
+    }
+
+    private boolean matchesShortcut(Channel c) {
+        if ("hd".equals(shortcutMode)) return isHdChannel(c);
+        if ("free".equals(shortcutMode)) return isFreeTvChannel(c);
+        return true;
+    }
+
     private void applyFilter() {
-        String key = prefs.activeSource() + "|" + prefs.languages() + "|" + prefs.browseCategory();
+        String key = shortcutMode + "|" + prefs.activeSource() + "|" + prefs.languages() + "|" + prefs.browseCategory();
         boolean filtersChanged = !key.equals(lastFilterKey);
         lastFilterKey = key;
-        current = ChannelMeta.visibleOrdered(repo().filtered(prefs.activeSource(), prefs.languages(),
+        List<Channel> base = ChannelMeta.visibleOrdered(repo().filtered(prefs.activeSource(), prefs.languages(),
                 prefs.browseCategory(), ""), prefs);
+        if (shortcutMode.isEmpty()) {
+            current = base;
+        } else {
+            List<Channel> filtered = new ArrayList<>();
+            for (Channel c : base) if (matchesShortcut(c)) filtered.add(c);
+            current = filtered;
+        }
         renderedHidden = prefs.hiddenIds().toString();
         renderedOrder = prefs.channelOrder().hashCode();
         adapter.submitList(current);
@@ -389,6 +437,7 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
             grid.post(() -> grid.scrollToPosition(0));
         }
         Ui.applyTypography(grid);
+        refreshToolbarLabel();
     }
 
     private FrameLayout emptyView() {

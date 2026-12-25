@@ -1335,6 +1335,18 @@
   }
   let queued = false
   let augmenting = false
+  function focusFirstSettingsRow() {
+    try {
+      const main = document.querySelector('.set-main')
+      if (!main || ((main.querySelector('h1') || {}).textContent || '').trim() !== 'Library') return
+      const rows = main.querySelectorAll('.srow')
+      if (!rows.length || !window.__v || typeof window.__v.focus !== 'function') return
+      const focused = document.querySelector('.set-main .focus')
+      if (!focused) { window.__v.focus(rows[0]); return }
+      const label = ((focused.querySelector('.lb') || {}).textContent || '').trim()
+      if (label === 'Refresh channels' && focused !== rows[0]) window.__v.focus(rows[0])
+    } catch (e) { /* ignore */ }
+  }
   const runAugment = () => {
     // Mark the pass so the document MutationObserver does not immediately queue
     // another pass for the DOM writes made by augment() itself. The Settings
@@ -5952,6 +5964,7 @@ function qgEnsureStyle() {
     '.vs-qg-chip{height:48px;padding:0 22px;border-radius:10px;background:rgba(28,33,44,.86);color:#eef2fa;font-size:19px;font-weight:600;display:flex;align-items:center;box-sizing:border-box;border:2px solid transparent;margin-right:10px;flex:none;cursor:pointer;white-space:nowrap}',
     '.vs-qg-chip.vs-qg-on{background:#3d68ee;color:#fff}',
     '.vs-qg-chip.vs-qg-qf{border-color:#fff}',
+    '.vs-qg-chip.vs-qg-backchip{color:#a9b7cc;border-color:rgba(255,255,255,.18)}',
     '.vs-qg-head{display:flex;height:38px;align-items:center;margin-bottom:6px}',
     '.vs-qg-corner{width:104px;flex:none;font-size:18px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.vs-qg-headtrack{position:relative;width:1688px;height:38px;flex:none}',
@@ -6141,6 +6154,7 @@ function qgBuildChips() {
     }
   }
   if (st.cat && !shownCat[st.cat]) chips.push({ type: 'cat', value: st.cat, label: st.cat, active: true })
+  chips.push({ type: 'back', label: '\u2039 Back' })
   st.chips = chips
   if (st.focus && st.focus.zone === 'chips') {
     if (st.focus.chipIndex >= chips.length) st.focus.chipIndex = chips.length - 1
@@ -6466,7 +6480,7 @@ function qgRenderChips() {
   while (track.firstChild) track.removeChild(track.firstChild)
   for (var i = 0; i < st.chips.length; i++) {
     var c = st.chips[i]
-    var chip = qgMakeEl('div', 'vs-qg-chip' + (c.active ? ' vs-qg-on' : ''), c.label)
+    var chip = qgMakeEl('div', 'vs-qg-chip' + (c.active ? ' vs-qg-on' : '') + (c.type === 'back' ? ' vs-qg-backchip' : ''), c.label)
     ;(function (index) {
       chip.addEventListener('click', function (ev) {
         ev.preventDefault(); ev.stopPropagation()
@@ -6790,7 +6804,7 @@ function qgMove(dirX, dirY) {
   }
   if (f.zone === 'chips') {
     if (dirX !== 0) {
-      f.chipIndex = qgClamp(f.chipIndex + dirX, 0, Math.max(0, st.chips.length - 1))
+      if (st.chips.length) f.chipIndex = (f.chipIndex + dirX + st.chips.length) % st.chips.length
       qgApplyFocus()
     } else if (dirY < 0) {
       f.zone = 'sel'
@@ -6805,6 +6819,7 @@ function qgActivateChip(index) {
   if (!st) return
   var chip = st.chips[index]
   if (!chip) return
+  if (chip.type === 'back') { qgClose(); return }
   if (chip.type === 'clear') {
     st.lang = ''
     st.cat = ''
@@ -13170,6 +13185,12 @@ tp2Init()
       appObj.go = function () {
         const result = originalGo.apply(this, arguments)
         try { runAugment() } catch { /* annotation only */ }
+        if (arguments[0] === 'settings') {
+          // Overlay rows are inserted before the base "Refresh channels" row;
+          // move initial focus to the first Settings row (Appearance) too.
+          setTimeout(focusFirstSettingsRow, 60)
+          setTimeout(focusFirstSettingsRow, 180)
+        }
         return result
       }
       appObj.__vsGoWrapped = true
@@ -13205,8 +13226,17 @@ tp2Init()
         // Initial load is unusually slow; retry later instead of piling on.
         waited = 0; setTimeout(run, 5000); return
       }
+      const beforeChannels = Array.isArray(Bt.channels) ? Bt.channels.length : 0
       const finish = () => {
         launchSourceRefresh.done = true
+        try {
+          const afterChannels = Array.isArray(Bt.channels) ? Bt.channels.length : 0
+          const delta = afterChannels - beforeChannels
+          // A zero baseline means this forced refresh was also the first
+          // catalogue load (fresh install / cold profile) - not an update.
+          launchSourceRefresh.delta = beforeChannels > 0 ? delta : 0
+          if (beforeChannels > 0 && delta !== 0) toast('Sources refreshed \u00b7 ' + (delta > 0 ? '+' : '') + delta + ' channels')
+        } catch (e) { /* ignore */ }
         try { if (v.Catalog && typeof v.Catalog.start === 'function') v.Catalog.start(false) } catch (e) { /* ignore */ }
         try { updateSourceLabels() } catch (e) { /* ignore */ }
         try { if (srcUi && srcUi.refresh) srcUi.refresh() } catch (e) { /* ignore */ }

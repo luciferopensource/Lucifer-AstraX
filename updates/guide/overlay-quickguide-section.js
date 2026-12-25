@@ -99,6 +99,7 @@ function qgEnsureStyle() {
     '.vs-qg-chip{height:48px;padding:0 22px;border-radius:10px;background:rgba(28,33,44,.86);color:#eef2fa;font-size:19px;font-weight:600;display:flex;align-items:center;box-sizing:border-box;border:2px solid transparent;margin-right:10px;flex:none;cursor:pointer;white-space:nowrap}',
     '.vs-qg-chip.vs-qg-on{background:#3d68ee;color:#fff}',
     '.vs-qg-chip.vs-qg-qf{border-color:#fff}',
+    '.vs-qg-chip.vs-qg-backchip{color:#a9b7cc;border-color:rgba(255,255,255,.18)}',
     '.vs-qg-head{display:flex;height:38px;align-items:center;margin-bottom:6px}',
     '.vs-qg-corner{width:104px;flex:none;font-size:18px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.vs-qg-headtrack{position:relative;width:1688px;height:38px;flex:none}',
@@ -288,6 +289,7 @@ function qgBuildChips() {
     }
   }
   if (st.cat && !shownCat[st.cat]) chips.push({ type: 'cat', value: st.cat, label: st.cat, active: true })
+  chips.push({ type: 'back', label: '\u2039 Back' })
   st.chips = chips
   if (st.focus && st.focus.zone === 'chips') {
     if (st.focus.chipIndex >= chips.length) st.focus.chipIndex = chips.length - 1
@@ -613,7 +615,7 @@ function qgRenderChips() {
   while (track.firstChild) track.removeChild(track.firstChild)
   for (var i = 0; i < st.chips.length; i++) {
     var c = st.chips[i]
-    var chip = qgMakeEl('div', 'vs-qg-chip' + (c.active ? ' vs-qg-on' : ''), c.label)
+    var chip = qgMakeEl('div', 'vs-qg-chip' + (c.active ? ' vs-qg-on' : '') + (c.type === 'back' ? ' vs-qg-backchip' : ''), c.label)
     ;(function (index) {
       chip.addEventListener('click', function (ev) {
         ev.preventDefault(); ev.stopPropagation()
@@ -937,7 +939,7 @@ function qgMove(dirX, dirY) {
   }
   if (f.zone === 'chips') {
     if (dirX !== 0) {
-      f.chipIndex = qgClamp(f.chipIndex + dirX, 0, Math.max(0, st.chips.length - 1))
+      if (st.chips.length) f.chipIndex = (f.chipIndex + dirX + st.chips.length) % st.chips.length
       qgApplyFocus()
     } else if (dirY < 0) {
       f.zone = 'sel'
@@ -952,6 +954,7 @@ function qgActivateChip(index) {
   if (!st) return
   var chip = st.chips[index]
   if (!chip) return
+  if (chip.type === 'back') { qgClose(); return }
   if (chip.type === 'clear') {
     st.lang = ''
     st.cat = ''
