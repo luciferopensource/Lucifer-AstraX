@@ -42,7 +42,15 @@ All builds are published with SHA-256 hashes in
 > certificate profile before installing. Tizen web widgets cannot host the
 > inbound LAN phone-remote server (the app explains this).
 
-## Latest update — desktop 2.1.16 · TV 0.13.15 · phone 2.1.14
+## Latest update — desktop 2.1.17 · TV 0.13.16 · phone 2.1.15
+
+- **Phone Free TV + HD shortcuts:** Home now has compact **Free TV** and **HD** chips. Free TV lists channels from direct playlist URL sources (PHP / M3U / M3U8 / STB / JSON); HD lists HD / 4K channels. Both keep source/language/category filters, preview and bottom nav.
+- **Guide D-pad Back:** Quick Guide chips now end with a remote-focusable **‹ Back** chip (Left from Clear All wraps to it, OK closes the Guide) alongside the visible top-left Back button, selector-menu Back rows and phone dialog Back button.
+- **Settings & refresh polish:** opening Settings focuses the first real row (**Appearance**) instead of Refresh channels; launch auto-refresh now shows a subtle channel-count delta toast only when an existing catalogue actually changes.
+- **Release hygiene:** added `updates/tests/pc-regression.cjs` (16 automated shared checks) + README, and `updates/SIGNING.md` for Windows/Tizen signing setup. Actual code-signing certificates, physical TV/Tizen/Android TV testing and larger items (XMLTV EPG, Settings search/reset-all, full localization) remain pending.
+- Includes all 2.1.16 fixes (60 Hz Settings loop, auto refresh every open, Guide fixes, updater temp cleanup). Package IDs, signing keys and data unchanged; Tizen WGT unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
+## Previous update — desktop 2.1.16 · TV 0.13.15 · phone 2.1.14
 
 - **Guide Back + Language controls:** Quick Guide now shows a visible **‹ Back** button (top-left) and every **Languages / Categories / Day** menu starts with a **‹ Back** row; Back closes an open menu first. Android phone Guide Languages/Categories dialogs include an explicit **Back** button.
 - **Automatic source refresh on every open:** every launch, reinstall or foreground open automatically refreshes StreamBox / playlist sources on Windows, Android TV, LG webOS, Samsung Tizen and Android phone (no Settings → Refresh StreamBox click); cached channels remain the offline fallback.

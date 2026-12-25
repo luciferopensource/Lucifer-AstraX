@@ -11,6 +11,24 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.17] — 2026-12-26
+
+**Platform versions:** Windows desktop **2.1.17** · Android phone **2.1.15 (code 32)** · Android TV / LG webOS / Samsung Tizen **0.13.16 (code 30)**.
+
+Release: `updates-20261225-215856` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261225-215856). Report: [`updates/ASTRAX-2.1.17-REPORT.md`](updates/ASTRAX-2.1.17-REPORT.md).
+
+### Added
+
+- **Android phone Free TV + HD shortcuts:** Home chips open dedicated browse screens filtered to direct playlist URL sources (Free TV) and HD/4K channels (HD), with the usual filters, preview and bottom nav.
+- **Remote-focusable Guide Back chip:** Quick Guide chips end with `‹ Back`; Left wraps from Clear All to it and OK closes the Guide. Top-left Back button, menu Back rows and phone dialog Back remain.
+- **Automated regression suite:** `updates/tests/pc-regression.cjs` (16 checks) + README; `updates/SIGNING.md` documents Windows/Tizen signing setup (actual certificates still pending).
+
+### Changed
+
+- **Settings initial focus:** opening Settings focuses the first real row (Appearance) instead of Refresh channels.
+- **Refresh status:** launch auto-refresh reports a subtle channel-count delta toast only when an existing catalogue changes; first load shows no false delta.
+- **Live verified:** PC auto-updated 2.1.16 → 2.1.17 at 03:39:15 IST; installer EXE deleted after install. Android 2.1.15 verified on API 24 emulator (Free TV 1460 channels, HD 158 channels). Physical TV not touched per request.
+
 ## [2.1.16] — 2026-12-26
 
 **Platform versions:** Windows desktop **2.1.16** · Android phone **2.1.14 (code 31)** · Android TV / LG webOS / Samsung Tizen **0.13.15 (code 29)**.
