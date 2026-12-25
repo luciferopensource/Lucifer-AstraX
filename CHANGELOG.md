@@ -11,6 +11,20 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.16] — 2026-12-26
+
+**Platform versions:** Windows desktop **2.1.16** · Android phone **2.1.14 (code 31)** · Android TV / LG webOS / Samsung Tizen **0.13.15 (code 29)**.
+
+Release: `updates-20261225-182634` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261225-182634). Full audit report: [`updates/ASTRAX-2.1.16-REPORT.md`](updates/ASTRAX-2.1.16-REPORT.md) (13 issues found, 13 fixed, 0 actionable remaining).
+
+### Fixed
+
+- **Guide controls:** shared Quick Guide adds a visible top-left `‹ Back` button and a `‹ Back` row at the top of every Languages / Categories / Day menu (Back closes an open menu first); the Back button no longer exits the whole guide while a menu is open. Android phone Languages/Categories dialogs now have an explicit `Back` button.
+- **Automatic source refresh:** shared Windows/TV/web overlay forces a fresh source/StreamBox refresh on every launch (initial load waits, cached feeds stay as offline fallback, catalog and labels repaint). Android phone refreshes on every process start / install / reinstall and on every return to foreground, with change listeners repainting Home / Browse / Favourites automatically. Desktop main-process warm-up now forces fresh sources too.
+- **Settings performance & correctness:** eliminated the self-triggering Settings augment loop that rewrote identical values/attributes at ~60 Hz (Settings idle 3 s: 525 mutations + 175 layouts → 0 + 7 ms); StreamBox sources row no longer leaked into Startup / Account / About; Source health row renders immediately; About → Device shows “Windows Desktop” / “Android TV”; Diagnostics row value updates; HD preview favourite button no longer toggles its class every 500 ms.
+- **Updater hygiene:** desktop update script deletes its installer after installing; startup cleanup removes old `lucifer-desktop-update-*.exe` / `lucifer-update-*.cmd` older than 10 minutes.
+- **Live verification:** PC auto-updated 2.1.15 → 2.1.16 at 00:01:03 IST on 26 Dec with no prompt; Android 2.1.14 verified on API 24 emulator (launch/foreground/fresh-data auto refresh, Guide Back dialog, Settings toggles). Physical TV not touched per request.
+
 ## [2.1.15] — 2026-12-25
 
 **Platform versions:** Windows desktop **2.1.15** · Android TV / LG webOS / Samsung Tizen **0.13.14 (code 28)** · Android phone **2.1.13 (code 30, unchanged)**.

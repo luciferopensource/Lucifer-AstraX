@@ -55,7 +55,14 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — desktop 2.1.15 · TV 0.13.14 · phone 2.1.13
+## Latest update — desktop 2.1.16 · TV 0.13.15 · phone 2.1.14
+
+- **Guide Back + Language controls:** Quick Guide now shows a visible **‹ Back** button (top-left) and every **Languages / Categories / Day** menu starts with a **‹ Back** row; Back closes an open menu first. Android phone Guide Languages/Categories dialogs include an explicit **Back** button.
+- **Automatic source refresh on every open:** every launch, reinstall or foreground open automatically refreshes StreamBox / playlist sources on Windows, Android TV, LG webOS, Samsung Tizen and Android phone (no Settings → Refresh StreamBox click); cached channels remain the offline fallback.
+- **Settings & PC performance:** fixed the 60 Hz Settings mutation/re-render loop behind PC lag/glitches (Settings idle 3 s: 525 mutations + 175 layouts → 0 mutations + 7 ms task), stopped the StreamBox sources row leaking into Startup/Account/About, Source health appears immediately, About Device shows Windows Desktop / Android TV, Diagnostics value updates, HD preview DOM churn removed, and updater temp installers are cleaned up.
+- Includes 2.1.15 Free TV + HD + Guide navigation, 2.1.14 Guide search/modal fixes and 2.1.13 desktop auto-install (live-verified 2.1.15 → 2.1.16). Package IDs, signing keys and data unchanged; Tizen WGT unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
+## Previous update — desktop 2.1.15 · TV 0.13.14 · phone 2.1.13
 
 - **Free TV, HD and Guide all stay in the top navigation:** Windows, Android TV, LG webOS and Samsung Tizen now show **Home · Free TV · HD · Guide · Favourites** (plus **Jio TV** when signed in). **Free TV** opens the full Free TV channel screen again (sources, language/category lists, playlist field), **HD** opens the dedicated HD channel list, and **Guide** still opens the Quick Guide overlay over any screen and stays visible even when signed out. The Guide router no longer hijacks the `freetv` route.
 - **Includes 2.1.14 Guide fixes and 2.1.13 desktop auto-install:** day-aware Quick Guide programme search, single-Escape search dialog close on desktop, click-outside selector menu dismissal, compact day-first phone Guide subtitle, automatic silent desktop updates (live-verified 2.1.14 → 2.1.15), 2.1.12 Guide-first navigation features, 2.1.11 playlist URL sources and four PlugX JIO defaults. Android phone stays 2.1.13. Package IDs, signing keys and data unchanged; Tizen WGT remains unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
