@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-25T17:00:43.206Z",
+  "updatedAt": "2026-12-25T18:26:34.012Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX desktop 2.1.15 / TV 0.13.14 / phone 2.1.13 - Free TV, HD and Guide all remain in the top navigation.\n\nFREE TV + HD RESTORED: the top navigation on Windows, Android TV, LG webOS and Samsung Tizen now shows Home / Free TV / HD / Guide / Favourites (plus Jio TV when signed in). Free TV opens the full Free TV channel screen again with its sources, language/category lists and playlist field; HD opens the dedicated HD channel list; Guide still opens the Quick Guide overlay over any screen and the Guide tab stays visible even when signed out. The Guide search day fix, single-Escape search close, outside-click menu dismissal and phone Guide fixes from 2.1.14 / 2.1.13 remain. Phone build is unchanged at 2.1.13. Package IDs, signing keys and data are unchanged; Tizen WGT stays unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.",
+  "releaseNotes": "Lucifer AstraX desktop 2.1.16 / TV 0.13.15 / phone 2.1.14 - Guide Back + Language controls, automatic source refresh and Settings/performance fixes.\n\nGUIDE: Quick Guide now has a visible Back button (top-left) and every Languages / Categories / Day menu starts with a Back row; Back closes an open menu first and then the Guide. The phone TV Guide Languages / Categories dialogs also have an explicit Back button. The Languages selector stays visible and working on every guide.\nAUTO REFRESH: sources refresh automatically on every app launch, reinstall and foreground open on Windows, Android TV, LG webOS, Samsung Tizen and Android phone; no more opening Settings and tapping Refresh StreamBox. Cached channels remain available offline as fallback.\nSETTINGS & PERFORMANCE: fixed the 60 Hz self-triggering Settings mutation loop that made the PC app lag and glitch, removed the StreamBox sources row that leaked into Startup/Account/About, Source health now appears immediately, About Device shows Windows Desktop / Android TV, Diagnostics value updates, and needless HD preview DOM churn is gone. Updater temp installers are cleaned up automatically.\nIncludes all 2.1.15 Free TV + HD + Guide navigation and 2.1.14 Guide fixes. Package IDs, signing keys and data unchanged; Tizen WGT unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.",
   "platforms": {
     "android": {
-      "versionName": "2.1.13",
-      "versionCode": 30,
+      "versionName": "2.1.14",
+      "versionCode": 31,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "4a2535ac828d1c321a86b2c6d96141387f6bfdf86e6e8a6fad04a870e07c726e",
-      "size": 4483360,
-      "notes": "Lucifer AstraX 2.1.13 for Android phones (com.luciferopensource.iptv, versionCode 30, same signing key):\n- TV GUIDE FIXES: header subtitle now shows the selected day first with compact counts (Today / Tomorrow / date) so it is not clipped on 360dp screens; removed the helper hint text that was hidden behind the floating bottom navigation bar.\n- Includes 2.1.12 Guide-first bottom navigation with full native TV Guide, Languages / Categories selectors, quick chips, day chips, timeline grid, logo tiles and NOW marker; 2.1.11 playlist URL sources with four PlugX JIO defaults, 2.1.10 cosmic logo and all earlier features.\n- Package ID, signing key and app data are unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked."
+      "sha256": "c6348d9df7e2a7400fb61380313549fd464fcf569f8e317f25942099e5d87529",
+      "size": 4483812,
+      "notes": "Lucifer AstraX 2.1.14 for Android phones (com.luciferopensource.iptv, versionCode 31, same signing key):\n- GUIDE BACK: Languages and Categories dialogs in the TV Guide now include an explicit Back button; the Guide header Back arrow and Languages / Categories selectors remain visible.\n- AUTO REFRESH ON EVERY OPEN: StreamBox / playlist sources refresh automatically when the app starts, after install or reinstall, and whenever the app returns from the background; visible Home / Browse / Favourites screens update automatically when the refresh finishes. No need to open Settings and tap Refresh StreamBox.\n- Works offline from the saved catalogue cache when providers fail. Includes 2.1.13 phone Guide fixes (compact day-first subtitle, hidden hint removed). Package ID, signing key and app data unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked."
     },
     "windows": {
-      "version": "2.1.15",
-      "versionName": "2.1.15",
+      "version": "2.1.16",
+      "versionName": "2.1.16",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "86ad631a8a2439237806a0254ad3b77c9e9bbb7f24f5954d4042f9c4e6b21e12",
-      "size": 122559556,
-      "notes": "Lucifer AstraX 2.1.15 for Windows:\n- NAVIGATION RESTORED: top navigation is Home / Free TV / HD / Guide / Favourites (plus Jio TV when signed in). Free TV opens the full Free TV screen again instead of the Quick Guide; HD opens the dedicated HD channel list; Guide still opens the Quick Guide overlay from any screen and stays visible when signed out.\n- Keeps all 2.1.14 Guide fixes: day-aware programme search, single-Escape search dialog close, click-outside selector menu dismissal, and 2.1.13 automatic silent update install for test mode.\n- Installer continuity, package data and earlier features unchanged; DRM/ClearKey/DASH/encrypted-HLS downloads and recordings remain blocked."
+      "sha256": "e0a14e23192c779bef268c6b00e0a722e0891471326b6bed70b5aee8a2d0cb7f",
+      "size": 122561139,
+      "notes": "Lucifer AstraX 2.1.16 for Windows:\n- GUIDE: Quick Guide has a visible top-left Back button and a Back row at the top of every Languages / Categories / Day menu; Back closes an open menu before leaving the Guide. Languages selector remains available.\n- AUTO REFRESH STREAMBOX: every launch/reinstall automatically fetches fresh StreamBox and playlist sources (cached channels fall back offline), so Settings -> Refresh StreamBox is no longer needed.\n- PERFORMANCE & SETTINGS FIXES: removed the 60 Hz Settings re-render/mutation loop that caused PC lag and glitches; Settings rows no longer leak StreamBox sources into Startup / Account / About; Source health appears immediately; About Device correctly says Windows Desktop; Diagnostics value updates; less HD preview DOM churn; old updater temp installers are cleaned automatically.\n- Includes 2.1.15 Free TV + HD + Guide navigation, 2.1.14 Guide search/Escape/menu fixes and 2.1.13 automatic silent updates. Installer continuity, data and earlier features unchanged; DRM/ClearKey/DASH/encrypted-HLS downloads and recordings remain blocked."
     },
     "androidtv": {
-      "version": "0.13.14",
-      "versionName": "0.13.14",
-      "versionCode": 28,
+      "version": "0.13.15",
+      "versionName": "0.13.15",
+      "versionCode": 29,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "7745d7ce4fcdb0cfbb3588efc55bd499f68bda9cb8fdbfdc7747c3b2d75266f1",
-      "size": 7080844,
-      "notes": "Lucifer AstraX 0.13.14 for Android TV (com.vistaar.tv, versionCode 28, same key/data):\n- NAVIGATION RESTORED: shared top navigation shows Home / Free TV / HD / Guide / Favourites (plus Jio TV when signed in). Free TV opens the full Free TV screen again; HD opens the dedicated HD channel list; Guide opens the Quick Guide overlay and stays visible when signed out.\n- Includes all 0.13.13 Guide fixes (day-aware search, single-Escape search close, outside-click menu dismissal). Chrome 52-compatible bundle; TV apps do not store downloads; DRM/ClearKey/DASH download and recording stay blocked."
+      "sha256": "4cd0c4d789044e22f4ad9ee0c54c90d172f726ea2f2c5ab033dd82a08534e24c",
+      "size": 7081904,
+      "notes": "Lucifer AstraX 0.13.15 for Android TV (com.vistaar.tv, versionCode 29, same key/data):\n- GUIDE: Quick Guide has a visible Back button and Back row in every selector menu; Languages / Categories / Day selectors stay available; phone-style Back options in menus.\n- AUTO REFRESH: StreamBox and playlist sources refresh automatically on every app launch and foreground open, using cached channels offline as fallback.\n- SETTINGS FIXES: removed the Settings mutation/re-render loop, fixed StreamBox sources row leaking into other Settings tabs, Source health appears immediately, About Device shows Android TV, Diagnostics value updates.\n- Includes 0.13.14 Free TV + HD + Guide navigation and all 0.13.13 Guide fixes. Chrome 52-compatible bundle; TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
     },
     "webos": {
-      "version": "0.13.14",
-      "versionName": "0.13.14",
-      "file": "Lucifer-AstraX-webOS-0.13.14.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.14.ipk",
-      "sha256": "5ee39760e9db7901f39a8dab646177fb248ea722584b88ea17a8261759202cbe",
-      "size": 673626,
-      "notes": "Lucifer AstraX 0.13.14 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.14):\n- NAVIGATION RESTORED: shared top navigation shows Home / Free TV / HD / Guide / Favourites (plus Jio TV when signed in). Free TV opens the full Free TV screen again; HD opens the dedicated HD channel list; Guide opens the Quick Guide overlay and stays visible when signed out.\n- Includes all 0.13.13 Guide fixes (day-aware search, single-Escape search close, outside-click menu dismissal) and 0.13.11 playlist URL sources / helper proxy support. Same package ID keeps data; TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
+      "version": "0.13.15",
+      "versionName": "0.13.15",
+      "file": "Lucifer-AstraX-webOS-0.13.15.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.15.ipk",
+      "sha256": "25e16563fb71db3e8a845af947556bd1adbe2a798a2d318e027487f102ae0359",
+      "size": 674500,
+      "notes": "Lucifer AstraX 0.13.15 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.15):\n- GUIDE: Quick Guide has a visible Back button and Back row in every selector menu; Languages / Categories / Day selectors stay available.\n- AUTO REFRESH: StreamBox and playlist sources refresh automatically on every app launch and foreground open, using cached channels offline as fallback.\n- SETTINGS FIXES: removed the Settings mutation/re-render loop, fixed StreamBox sources row leaking into other Settings tabs, Source health appears immediately, Diagnostics value updates.\n- Includes 0.13.14 Free TV + HD + Guide navigation, 0.13.13 Guide fixes and 0.13.11 playlist URL sources / helper proxy support. Same package ID keeps data; TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
     },
     "tizen": {
-      "version": "0.13.14",
-      "versionName": "0.13.14",
-      "file": "Lucifer-AstraX-Tizen-0.13.14.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.14.wgt",
-      "sha256": "beff4e0d544c13cb64053025ca28e0eeb7d03a5c57eb48c109d2cb62b68f5f4d",
-      "size": 832737,
-      "notes": "Lucifer AstraX 0.13.14 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- NAVIGATION RESTORED: shared top navigation shows Home / Free TV / HD / Guide / Favourites (plus Jio TV when signed in). Free TV opens the full Free TV screen again; HD opens the dedicated HD channel list; Guide opens the Quick Guide overlay and stays visible when signed out.\n- Includes all 0.13.13 Guide fixes (day-aware search, single-Escape search close, outside-click menu dismissal). Direct third-party playlist fetch still depends on provider CORS headers because Tizen has no helper proxy service; Tizen cannot host the LAN remote server; TV apps do not store downloads."
+      "version": "0.13.15",
+      "versionName": "0.13.15",
+      "file": "Lucifer-AstraX-Tizen-0.13.15.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.15.wgt",
+      "sha256": "629ba637892d5bc106b3e6dec0478cfde8fdc1f9ecf498dc3447b87e6e9e2522",
+      "size": 834173,
+      "notes": "Lucifer AstraX 0.13.15 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- GUIDE: Quick Guide has a visible Back button and Back row in every selector menu; Languages / Categories / Day selectors stay available.\n- AUTO REFRESH: StreamBox and playlist sources refresh automatically on every app launch and foreground open, using cached channels offline as fallback.\n- SETTINGS FIXES: removed the Settings mutation/re-render loop, fixed StreamBox sources row leaking into other Settings tabs, Source health appears immediately, Diagnostics value updates.\n- Includes 0.13.14 Free TV + HD + Guide navigation and 0.13.13 Guide fixes. Direct third-party playlist fetch still depends on provider CORS headers because Tizen has no helper proxy service; Tizen cannot host the LAN remote server; TV apps do not store downloads."
     }
   }
 }
