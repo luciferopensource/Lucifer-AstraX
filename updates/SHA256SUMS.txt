@@ -1,5 +1,5 @@
 cfeabe0459b8a3d5f17fe9f573a8c76221c4a8b94f4d9ee8b26fb2a67133f674  Lucifer-AstraX-Phone.apk
 fb4ec21d0e0a2d430c3d8d07b469a92377d6c3d761d283ccb1025f37a98c0395  Lucifer-AstraX-Desktop-x64.exe
-5d781c168e6af920c053b9f7e54b3c313ed1d5b17be1443237d43d9b290dd663  Lucifer-AstraX-AndroidTV.apk
-04edbd3e80f3f40901d235fb99c608e303c1026987cab6578545a3108847891e  Lucifer-AstraX-webOS-0.13.18.ipk
-b713be9c35b9c4cb0ad305f938904843bda01884dbda3c04e2ffd66dd57e0ab6  Lucifer-AstraX-Tizen-0.13.18.wgt
+ef5a6f72c0a6743b06c4886562ad8b263d8f4c1f8d3dcd5a19ab12b5bfac26ba  Lucifer-AstraX-AndroidTV.apk
+677dd1422ae13ac3f14bde3a9454de749f5143f9a8e0fcbb623bd32557902783  Lucifer-AstraX-webOS-0.13.19.ipk
+628b33ea04e1a289de1683955efca70ab8970a74d16f5515e00d2f42f4ce3435  Lucifer-AstraX-Tizen-0.13.19.wgt

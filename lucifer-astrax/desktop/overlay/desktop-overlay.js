@@ -534,6 +534,7 @@
     '.screen.player .hud .ptime{display:none!important}',
     '.screen.player .hud .pmeta .live{display:none!important}',
     '.screen.player .hud .btn.vs-hudbtn{background:var(--fill)}',
+    '.screen.player .hud .close:hover,.screen.player .hud .close.focus{background:#f5f6f8!important;color:#0a0d12!important;box-shadow:none!important;transform:none!important}',
     '.screen.player .vs-seekwrap{display:flex;align-items:center;width:1500px;margin-top:14px;font:20px "Roboto Mono",Consolas,monospace;color:var(--text2);gap:14px}',
     '.screen.player .vs-seek{position:relative;flex:1;height:22px;display:flex;align-items:center;cursor:pointer}',
     '.screen.player .vs-seek .vs-track{position:relative;width:100%;height:6px;border-radius:3px;background:rgba(255,255,255,.24);overflow:hidden}',

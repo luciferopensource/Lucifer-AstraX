@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-26T13:10:56.342Z",
+  "updatedAt": "2026-12-26T16:33:45.618Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX phone 2.2.1 (code 38) - audio language selection fix for multi-audio channels (e.g. Cartoon Network HD+ Hindi).\n\nFIX: saved audio language (Hindi/Italian/etc.) ab master track list par apply hota hai, track groups change hone par bhi re-apply hota hai, aur agar saved track current list me unavailable ho to stale override clear kar ke default audio chalti hai (phir track aane par saved language wapas apply hoti hai). Audio track ab clear + select hota hai taaki Media3 me silent renderer re-select par theek ho; language-code fallback se purani saved preferences (jaise 'hi|Hindi' vs 'hin|' / 'hi|') bhi match hoti hain, dono engines (Media3 aur mpv) me.\n\nVERIFIED on signed release builds: multi-audio HLS channel (English/Italian) par saved Italian preference pehle hi open par selected aur active (Media3: Audio mp4a.40.2 · it, group Italian selected; mpv: Italian ✓ first open); English ↔ Italian manual switch + persistence; phone VOD core regression 41/41; mpv multi-audio HLS with audio+video works. Other devices unchanged: desktop 2.1.19, Android TV/webOS/Tizen 0.13.18. Same package ID, signing key and data. Physical TV untouched. DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.",
+  "releaseNotes": "Lucifer AstraX TV 0.13.19 (Android TV code 33; LG webOS and Samsung Tizen 0.13.19) - live-tested on a real LG webOS TV with the player HUD Back-to-channels hover contrast fix.\n\nFIX: in the player HUD, hovering the Back to channels button with the Magic Remote (or focusing it) turned the pill white while its label stayed light, making it hard to read. The close button now uses an explicit white pill with dark text and no hover lift/shadow, so it stays readable whenever hovered or focused. Other HUD buttons and layouts are unchanged.\n\nVERIFIED on the physical LG webOS TV (192.168.0.108) with the installed 0.13.19 IPK: 16/16 live checks across Home, top tabs, Search, Free TV, HD, Quick Guide with preview video, live HLS playback, HUD show, Back-to-channels hover contrast, Red-key Guide from player, Settings and Check for updates (reports up to date 0.13.19), with no JS exceptions. The pre-fix 0.13.18 build was also swept live on the same TV: Guide filters (languages, categories, day/Tomorrow, Clear All, Most Popular, For You), favourite toggle, future-programme dialog and reminder set/remove, EPG search modal, unified Search typing/results/recents, Settings screens and dialogs (Appearance, StreamBox sources add/cancel, Source health, Playback & buffer, Diagnostics, TV & Desktop Controls, Profiles, Phone Remote, UI Language, About), Favourites folder dialog, Search See all, channel cards, Ch+/Ch- zapping, direct channel number tuning, HUD option dialogs (Quality, Subtitles, Aspect, Buffer, Sleep, Audio, Mini player, Diagnose, mute/unmute) and player mini-player restore.\n\nPhone 2.2.1 (code 38) and Windows desktop 2.1.19 packages are unchanged. Android TV 0.13.19 (code 33), LG webOS 0.13.19 and Samsung Tizen 0.13.19 (unsigned WGT) were rebuilt with the same fix. Package IDs, signing keys and user data unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.",
   "platforms": {
     "android": {
       "versionName": "2.2.1",
@@ -23,32 +23,32 @@
       "notes": "Lucifer AstraX 2.1.19 for Windows:\n- SOURCES UI UNIFIED: Settings > Library > StreamBox sources opens the dialog titled 'StreamBox sources' with '+ Add Source' and editors 'Add StreamBox source' / 'Edit StreamBox source' (Add Source / Save changes), matching the Android phone wording. Row description: 'Add, edit or choose active StreamBox & playlist sources'. Accepts M3U/M3U8/PHP/JSON URL, streambox://open/... link or 32-char token; Edit/Remove as before.\n- Includes all 2.1.18 features (recent searches, Watch later, Download manager panel, scroll reset). Installer remains unsigned; DRM blocks unchanged; data/package ID unchanged."
     },
     "androidtv": {
-      "version": "0.13.18",
-      "versionName": "0.13.18",
-      "versionCode": 32,
+      "version": "0.13.19",
+      "versionName": "0.13.19",
+      "versionCode": 33,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "5d781c168e6af920c053b9f7e54b3c313ed1d5b17be1443237d43d9b290dd663",
-      "size": 7090859,
-      "notes": "Lucifer AstraX 0.13.18 for Android TV (com.vistaar.tv, versionCode 32, same key/data):\n- SOURCES UI UNIFIED: Settings > StreamBox sources dialog titled 'StreamBox sources' with '+ Add Source' and editors 'Add StreamBox source' / 'Edit StreamBox source', same wording as phone and Windows.\n- Includes all 0.13.17 features (recent searches, Watch later row + toggles, top nav Free TV/HD/Guide, Guide Back chip, Settings fixes).\n- TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
+      "sha256": "ef5a6f72c0a6743b06c4886562ad8b263d8f4c1f8d3dcd5a19ab12b5bfac26ba",
+      "size": 7090899,
+      "notes": "Lucifer AstraX 0.13.19 for Android TV (com.vistaar.tv, versionCode 33, same debug signing key and data):\n- PLAYER HUD FIX: hovering/focusing the Back to channels button in the player HUD now renders a white pill with dark readable text (previously white pill with light text). No hover lift/shadow on that button. Shared TV web frontend, so same fix as LG webOS and Tizen 0.13.19.\n- Includes all 0.13.18 features: unified StreamBox sources flow, Universal Search 2.0 with recent searches, Watch later, top nav Home / Free TV / HD / Guide / Favourites, Guide filters/reminders/catch-up, phone remote & sync, source health, profiles/parental lock, etc.\n- Built with Gradle 8.7 (assembleDebug, signed with the existing debug key), versionName 0.13.19 / versionCode 33 confirmed by aapt. Not re-run on an Android TV emulator for this CSS-only change; the shared bundle was staged and syntax-checked."
     },
     "webos": {
-      "version": "0.13.18",
-      "versionName": "0.13.18",
-      "file": "Lucifer-AstraX-webOS-0.13.18.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.18.ipk",
-      "sha256": "04edbd3e80f3f40901d235fb99c608e303c1026987cab6578545a3108847891e",
-      "size": 680406,
-      "notes": "Lucifer AstraX 0.13.18 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.18):\n- SOURCES UI UNIFIED: Settings > StreamBox sources dialog titled 'StreamBox sources' with '+ Add Source' and editors 'Add StreamBox source' / 'Edit StreamBox source', same wording as phone and Windows.\n- Includes all 0.13.17 features (recent searches, Watch later row + toggles, top nav Free TV/HD/Guide, Guide Back chip, Settings fixes). Same package ID keeps data; TV apps do not store downloads; DRM blocks unchanged."
+      "version": "0.13.19",
+      "versionName": "0.13.19",
+      "file": "Lucifer-AstraX-webOS-0.13.19.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.19.ipk",
+      "sha256": "677dd1422ae13ac3f14bde3a9454de749f5143f9a8e0fcbb623bd32557902783",
+      "size": 680422,
+      "notes": "Lucifer AstraX 0.13.19 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service com.luciferopensource.iptv.webos.service, same package ID/data):\n- PLAYER HUD FIX: in the player HUD, hovering the Back to channels button with the Magic Remote (or focusing it) previously produced a white pill with near-white text. It now uses an explicit white pill with dark text (and no hover lift/shadow), so it is readable.\n- VERIFIED LIVE on the physical LG webOS TV with the 0.13.19 IPK installed: 16/16 checks passed - Home loads 0.13.19, top tabs, Search, Free TV, HD, Quick Guide with live preview video, live HLS channel playback, HUD show, Back-to-channels hover contrast (white background, dark text), Red-key Guide from player focused on the playing channel, Back returns to player audio/video still playing, Back to Free TV, Settings, Check for updates reports up to date 0.13.19, no JS exceptions.\n- The previous 0.13.18 build was live-swept on the same TV first (Guide filters/reminders/search modal, unified Search, Settings dialogs, StreamBox sources add/cancel, Favourites, Ch+/Ch-, direct number tuning, HUD options, mini player, Diagnose) - all functional; the HUD hover contrast was the issue fixed in 0.13.19.\n- Includes all 0.13.18 features. Phone 2.2.1 / Windows desktop 2.1.19 unchanged."
     },
     "tizen": {
-      "version": "0.13.18",
-      "versionName": "0.13.18",
-      "file": "Lucifer-AstraX-Tizen-0.13.18.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.18.wgt",
-      "sha256": "b713be9c35b9c4cb0ad305f938904843bda01884dbda3c04e2ffd66dd57e0ab6",
-      "size": 842043,
-      "notes": "Lucifer AstraX 0.13.18 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- SOURCES UI UNIFIED: Settings > StreamBox sources dialog titled 'StreamBox sources' with '+ Add Source' and editors 'Add StreamBox source' / 'Edit StreamBox source', same wording as phone and Windows.\n- Includes all 0.13.17 features (recent searches, Watch later row + toggles, top nav Free TV/HD/Guide, Guide Back chip, Settings fixes). TV apps do not store downloads; DRM blocks unchanged."
+      "version": "0.13.19",
+      "versionName": "0.13.19",
+      "file": "Lucifer-AstraX-Tizen-0.13.19.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.19.wgt",
+      "sha256": "628b33ea04e1a289de1683955efca70ab8970a74d16f5515e00d2f42f4ce3435",
+      "size": 842071,
+      "notes": "Lucifer AstraX 0.13.19 for Samsung Tizen TV (unsigned WGT, package LuciferOpenSrc.LuciferTV; sign with your own Samsung/Tizen certificate profile before installing):\n- PLAYER HUD FIX: in the player HUD, the Back to channels button now shows a consistent white pill with dark text on hover/focus (no more white-on-white), using the same shared TV web bundle as LG webOS 0.13.19 and Android TV 0.13.19.\n- Includes all 0.13.18 features: unified StreamBox sources flow, Universal Search with recents, Watch later, top nav Home / Free TV / HD / Guide / Favourites, Guide filters/reminders, etc.\n- Built from the same stage as webOS 0.13.19; not run on Tizen hardware in this release (WGT remains unsigned, same as before)."
     }
   }
 }

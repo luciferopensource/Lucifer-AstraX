@@ -11,6 +11,29 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [0.13.19] - 2026-12-26 (TV live test + player HUD hover fix)
+
+**Platform versions:** Windows desktop **2.1.19** (unchanged) · Android phone **2.2.1 (code 38)** (unchanged) · Android TV **0.13.19 (code 33)** · LG webOS **0.13.19** · Samsung Tizen **0.13.19** (unsigned WGT).
+
+Report: [`updates/ASTRAX-0.13.19-REPORT.md`](updates/ASTRAX-0.13.19-REPORT.md).
+
+### Fixed
+
+- **Player HUD "Back to channels" hover/focus contrast (TV/web shared bundle):** hovering the button with the Magic Remote (or focusing it) produced a white pill with near-white text, leaving the label unreadable. The close button now uses an explicit white pill with dark text and no hover lift/shadow, matching the other HUD controls.
+
+### Verified live on the physical LG webOS TV (0.13.18 sweep, then 0.13.19 final)
+
+- 0.13.18 live sweep: Home, top tabs, unified Search (typing ABP -> 9 results, guide scan, recents), Free TV / HD lists, Quick Guide (preview video, languages English 190, categories News 301, day Tomorrow, Clear All, Most Popular, For You, favourite toggle restored, future programme dialog + reminder set/remove, Blue-key EPG search dialog), Favourites folder dialog, Settings (Appearance, Startup, Account, About, Check for updates, Playback & buffer, UI Language, Diagnostics, Free TV & StreamBox, Home categories, Languages, Source health, TV & Desktop Controls, Profiles & Parental Lock, Phone Remote & Sync, StreamBox sources Add Source/Cancel), live HLS playback, HUD option dialogs (Quality, Subtitles, Aspect, Buffer, Sleep, Recent channels), mini player restore, mute/unmute, Diagnose, Ch+/Ch- zap, digits channel tuning, Red-key Guide from player. Issue found: Back-to-channels hover contrast.
+- 0.13.19 final live suite on the same TV: **16/16 PASS** (Home 0.13.19, top pills, Search, Free TV, HD, Guide with preview video, Back closes Guide, live playback ready/playing, OK shows HUD, **Back-to-channels hover white bg rgb(245,246,248) + dark text rgb(10,13,18)**, Red-key Guide focused on playing channel, Back keeps playback, Back to Free TV, Gear Settings, Check for updates reports up to date 0.13.19, zero JS exceptions). Screenshot reviewed; test recents cleaned and TV left on Home.
+
+### Artifacts
+
+- Android TV 0.13.19 (code 33): `Lucifer-AstraX-AndroidTV-0.13.19.apk`, 7,090,899 bytes, SHA-256 `ef5a6f72c0a6743b06c4886562ad8b263d8f4c1f8d3dcd5a19ab12b5bfac26ba`, aapt confirms versionName 0.13.19 / versionCode 33, apksigner debug cert SHA-256 `e707a295...`.
+- LG webOS 0.13.19: `Lucifer-AstraX-webOS-0.13.19.ipk`, 680,422 bytes, SHA-256 `677dd1422ae13ac3f14bde3a9454de749f5143f9a8e0fcbb623bd32557902783`.
+- Samsung Tizen 0.13.19: `Lucifer-AstraX-Tizen-0.13.19.wgt`, 842,071 bytes, SHA-256 `628b33ea04e1a289de1683955efca70ab8970a74d16f5515e00d2f42f4ce3435` (unsigned).
+- Phone 2.2.1 and desktop 2.1.19 packages unchanged. Package IDs, signing keys and user data unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+- Limits: Android TV 0.13.19 / Tizen 0.13.19 were built from the same verified bundle but not re-run on an emulator/Tizen hardware for this CSS-only change; remote input was via debug-socket key/pointer events, not physical button presses.
+
 ## [2.2.1] — 2026-12-26 (phone audio language fix)
 
 **Platform versions:** Windows desktop **2.1.19** (unchanged) · Android phone **2.2.1 (code 38)** · Android TV / LG webOS / Samsung Tizen **0.13.18 (code 32)** (unchanged).
