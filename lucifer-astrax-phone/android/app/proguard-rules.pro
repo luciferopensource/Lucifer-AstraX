@@ -4,6 +4,8 @@
 -keep class com.bumptech.glide.** { *; }
 -keep class com.luciferopensource.iptv.data.** { *; }
 -keep class com.luciferopensource.iptv.player.** { *; }
+-keep class dev.jdtech.mpv.** { *; }
+-keepclasseswithmembernames class * { native <methods>; }
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn org.conscrypt.**

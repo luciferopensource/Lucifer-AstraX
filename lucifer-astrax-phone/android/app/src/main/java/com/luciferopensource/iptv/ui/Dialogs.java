@@ -7,6 +7,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -37,6 +38,7 @@ import com.luciferopensource.iptv.data.I18n;
 import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.data.SourceConfig;
 import com.luciferopensource.iptv.data.Sources;
+import com.luciferopensource.iptv.player.MpvSupport;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -728,6 +730,26 @@ public final class Dialogs {
         dlg.show();
     }
 
+    /** Clean action list without radio buttons (player More menu, secondary popups). */
+    public static void actions(Context c, String title, String[] items, Pick pick) {
+        Ui.Palette p = Ui.palette(c);
+        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
+                .setTitle(title)
+                .setItems(items, null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dlg.setOnShowListener(x -> {
+            Ui.styleDialog(dlg);
+            Ui.applyTypography(dlg.getWindow().getDecorView());
+            dlg.getListView().setOnItemClickListener((parent, view, position, id) -> {
+                dlg.dismiss();
+                if (pick != null) pick.pick(position);
+            });
+            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
+        });
+        dlg.show();
+    }
+
     public static void playbackSettings(Context c, Prefs prefs, Runnable after) {
         int[] buffers = {15, 30, 45, 60};
         String[] labels = {
@@ -753,6 +775,113 @@ public final class Dialogs {
             }
             if (after != null) after.run();
         });
+    }
+
+    /** Settings → Playback → Player engine: Auto / Media3 / real libmpv + fallback + diagnostics. */
+    public static void playerEngine(Context c, final Prefs prefs, final Runnable after) {
+        final boolean mpvOk = MpvSupport.isAvailable(c);
+        List<String> labels = new ArrayList<>();
+        labels.add("Auto  -  Media3 preferred, mpv only as fallback");
+        labels.add("Media3  -  ExoPlayer (HLS, DASH, ClearKey)");
+        if (mpvOk) labels.add("mpv  -  libmpv native player (HLS, MP4/MKV/WebM)");
+        else labels.add("mpv  -  not available: " + MpvSupport.reason(c));
+        labels.add("Auto-fallback between engines: " + (prefs.playerAutoFallback() ? "ON" : "OFF"));
+        labels.add("Engine diagnostics");
+        labels.add("Troubleshooting");
+        int selected = "media3".equals(prefs.playerEngine()) ? 1
+                : ("mpv".equals(prefs.playerEngine()) && mpvOk ? 2 : 0);
+        options(c, "Player engine", labels.toArray(new String[0]), selected, index -> {
+            boolean reopen = false;
+            if (index == 0) {
+                prefs.setPlayerEngine("auto");
+                Ui.toast(c, "Player engine: Auto");
+            } else if (index == 1) {
+                prefs.setPlayerEngine("media3");
+                Ui.toast(c, "Player engine: Media3");
+            } else if (index == 2) {
+                if (mpvOk) {
+                    prefs.setPlayerEngine("mpv");
+                    Ui.toast(c, "Player engine: mpv");
+                } else {
+                    Ui.toast(c, "mpv is not available: " + MpvSupport.reason(c));
+                    reopen = true;
+                }
+            } else if (index == 3) {
+                prefs.setPlayerAutoFallback(!prefs.playerAutoFallback());
+                Ui.toast(c, prefs.playerAutoFallback() ? "Auto-fallback on" : "Auto-fallback off");
+                reopen = true;
+            } else if (index == 4) {
+                engineDiagnostics(c, prefs);
+            } else if (index == 5) {
+                troubleshooting(c);
+            }
+            if (after != null) after.run();
+            if (reopen) playerEngine(c, prefs, after);
+        });
+    }
+
+    public static void playerGestures(Context c, final Prefs prefs, final Runnable after) {
+        String[] labels = {
+                "Double-tap left/right seek ±10s: " + (prefs.gestureDoubleTap() ? "ON" : "OFF"),
+                "Vertical swipe (left brightness / right volume): " + (prefs.gestureVertical() ? "ON" : "OFF"),
+                "Horizontal swipe left/right seek: " + (prefs.gestureSeekHorizontal() ? "ON" : "OFF"),
+        };
+        options(c, "Player gestures", labels, -1, index -> {
+            if (index == 0) {
+                prefs.setGestureDoubleTap(!prefs.gestureDoubleTap());
+                Ui.toast(c, prefs.gestureDoubleTap() ? "Double-tap seek on" : "Double-tap seek off");
+            } else if (index == 1) {
+                prefs.setGestureVertical(!prefs.gestureVertical());
+                Ui.toast(c, prefs.gestureVertical() ? "Vertical swipe on" : "Vertical swipe off");
+            } else if (index == 2) {
+                prefs.setGestureSeekHorizontal(!prefs.gestureSeekHorizontal());
+                Ui.toast(c, prefs.gestureSeekHorizontal() ? "Swipe seek on" : "Swipe seek off");
+            }
+            if (after != null) after.run();
+            playerGestures(c, prefs, after);
+        });
+    }
+
+    public static void engineDiagnostics(Context c, Prefs prefs) {
+        boolean mpvOk = MpvSupport.isAvailable(c);
+        StringBuilder sb = new StringBuilder();
+        sb.append("Requested engine: ").append(engineLabel(prefs.playerEngine())).append("\n");
+        sb.append("Auto-fallback: ").append(prefs.playerAutoFallback() ? "ON" : "OFF").append("\n");
+        String last = prefs.playerLastEngine();
+        sb.append("Last used engine: ").append(last.isEmpty() ? "—" : last).append("\n");
+        sb.append("Media3: ExoPlayer 1.4.1 (HLS, DASH, ClearKey, StreamBox headers)\n");
+        sb.append("mpv library: libmpv-android 0.5.1 AAR · ABIs arm64-v8a, armeabi-v7a, x86, x86_64\n");
+        sb.append("mpv on this device: ").append(mpvOk ? "available" : "not available — " + MpvSupport.reason(c)).append("\n");
+        sb.append("Device: Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT)
+                .append(") · ").append(MpvSupport.abiSummary()).append("\n");
+        sb.append("Buffer: ").append(prefs.bufferSeconds()).append("s · Auto-reconnect: ")
+                .append(prefs.autoReconnect() ? "ON" : "OFF");
+        new MaterialAlertDialogBuilder(c)
+                .setTitle("Engine diagnostics")
+                .setMessage(sb.toString())
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Troubleshooting", (d, w) -> troubleshooting(c))
+                .show();
+    }
+
+    public static void troubleshooting(Context c) {
+        String msg = "• Auto prefers Media3 (ExoPlayer) for every stream. mpv is tried only when Media3 fails to decode/parse an eligible non-DRM stream.\n\n"
+                + "• mpv cannot play DASH or ClearKey streams; AstraX uses Media3 for those automatically when auto-fallback is ON.\n\n"
+                + "• mpv requires Android 8.0 or newer.\n\n"
+                + "• Switching engine while playing restarts the same source from the last position.\n\n"
+                + "• Network drops are retried by Auto-reconnect; failing sources fail over to the next StreamBox source.\n\n"
+                + "• For HTTP/DNS/DRM details open Settings → Diagnostics.";
+        new MaterialAlertDialogBuilder(c)
+                .setTitle("Player troubleshooting")
+                .setMessage(msg)
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
+    private static String engineLabel(String pref) {
+        if ("mpv".equals(pref)) return "mpv (libmpv)";
+        if ("media3".equals(pref)) return "Media3 (ExoPlayer)";
+        return "Auto (Media3 → mpv fallback)";
     }
 
     public interface IdsPick { void done(java.util.List<String> ids); }

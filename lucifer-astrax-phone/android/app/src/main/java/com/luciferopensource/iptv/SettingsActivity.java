@@ -81,6 +81,12 @@ public class SettingsActivity extends BaseActivity {
         addRow(R.drawable.ic_playback, "Playback & buffer",
                 "Quality, subtitles, aspect, auto-reconnect, buffer size and PiP",
                 playbackLabel(), v -> Dialogs.playbackSettings(this, prefs, this::rebuild));
+        addRow(R.drawable.ic_playback, "Player engine",
+                "Auto (Media3 preferred, mpv fallback), Media3 ExoPlayer or libmpv · auto-fallback · diagnostics",
+                engineLabel(), v -> Dialogs.playerEngine(this, prefs, this::rebuild));
+        addRow(R.drawable.ic_playback, "Player gestures",
+                "Double-tap seek, vertical brightness/volume swipe and horizontal swipe seek",
+                gestureLabel(), v -> Dialogs.playerGestures(this, prefs, this::rebuild));
         addRow(R.drawable.ic_search, "TV Guide & Reminders",
                 "EPG timeline grid, programme search, reminders and catch-up",
                 guideLabel(), v -> Ui.start(this, EpgActivity.class));
@@ -212,6 +218,22 @@ public class SettingsActivity extends BaseActivity {
         String quality = q == 0 ? "Auto" : q + "p";
         return quality + "  -  Buffer " + prefs.bufferSeconds() + "s"
                 + (prefs.autoReconnect() ? "  -  Reconnect on" : "  -  Reconnect off");
+    }
+
+    private String engineLabel() {
+        String v = prefs.playerEngine();
+        String pref = "mpv".equals(v) ? "mpv" : ("media3".equals(v) ? "Media3" : "Auto");
+        String last = prefs.playerLastEngine();
+        return pref + (prefs.playerAutoFallback() ? "  -  fallback on" : "  -  fallback off")
+                + (last.isEmpty() ? "" : "  -  last: " + last);
+    }
+
+    private String gestureLabel() {
+        int on = 0;
+        if (prefs.gestureDoubleTap()) on++;
+        if (prefs.gestureVertical()) on++;
+        if (prefs.gestureSeekHorizontal()) on++;
+        return on == 3 ? "All on" : on + " of 3 on";
     }
 
     private String guideLabel() {

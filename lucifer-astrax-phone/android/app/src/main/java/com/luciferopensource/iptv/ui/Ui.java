@@ -322,6 +322,32 @@ public final class Ui {
         return g;
     }
 
+    /**
+     * Translucent player control surface (circular buttons / compact popups).
+     * Follows the existing Liquid Glass master toggle and intensity; falls back to
+     * a clean solid translucent dark surface when glass is off.
+     */
+    public static GradientDrawable playerGlass(Context c, float radiusDp, boolean circle) {
+        boolean glass = glassOn(c);
+        float v = Math.max(0f, Math.min(1f, glassIntensity(c) / 100f));
+        int a1, a2, stroke;
+        if (glass) {
+            a1 = Math.round(255f * (0.34f + 0.22f * v));
+            a2 = Math.round(255f * (0.28f + 0.20f * v));
+            stroke = 0x55FFFFFF;
+        } else {
+            a1 = 0xB80E1118;
+            a2 = 0xA60A0C10;
+            stroke = 0x26FFFFFF;
+        }
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{(a1 << 24) | 0x12151D, (a2 << 24) | 0x0A0C10});
+        if (circle) g.setShape(GradientDrawable.OVAL);
+        else g.setCornerRadius(dp(c, Math.round(radiusDp)));
+        g.setStroke(Math.max(1, dp(c, 1)), stroke);
+        return g;
+    }
+
     public static int playerText(Context c) {
         return app(c).prefs().isLight() ? 0xFF11151D : 0xFFFFFFFF;
     }

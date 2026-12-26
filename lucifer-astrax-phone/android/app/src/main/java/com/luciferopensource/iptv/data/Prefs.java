@@ -827,6 +827,61 @@ public final class Prefs {
         plain.edit().putBoolean("playerPipEnabled", enabled).apply();
     }
 
+    // ---- Player engine, fallback and gestures ----
+
+    /** "auto" (Media3 preferred, mpv fallback), "media3" or "mpv". */
+    public String playerEngine() {
+        String v = plain.getString("playerEngine", "auto");
+        return "media3".equals(v) || "mpv".equals(v) ? v : "auto";
+    }
+
+    public void setPlayerEngine(String engine) {
+        String v = "media3".equals(engine) || "mpv".equals(engine) ? engine : "auto";
+        plain.edit().putString("playerEngine", v).apply();
+    }
+
+    public boolean playerAutoFallback() {
+        return plain.getBoolean("playerAutoFallback", true);
+    }
+
+    public void setPlayerAutoFallback(boolean enabled) {
+        plain.edit().putBoolean("playerAutoFallback", enabled).apply();
+    }
+
+    /** Last engine that actually played ("media3" or "mpv"). */
+    public String playerLastEngine() {
+        return plain.getString("playerLastEngine", "");
+    }
+
+    public void setPlayerLastEngine(String engineId) {
+        if (engineId == null) engineId = "";
+        plain.edit().putString("playerLastEngine", engineId).apply();
+    }
+
+    public boolean gestureDoubleTap() {
+        return plain.getBoolean("playerGestureDoubleTap", true);
+    }
+
+    public void setGestureDoubleTap(boolean enabled) {
+        plain.edit().putBoolean("playerGestureDoubleTap", enabled).apply();
+    }
+
+    public boolean gestureVertical() {
+        return plain.getBoolean("playerGestureVertical", true);
+    }
+
+    public void setGestureVertical(boolean enabled) {
+        plain.edit().putBoolean("playerGestureVertical", enabled).apply();
+    }
+
+    public boolean gestureSeekHorizontal() {
+        return plain.getBoolean("playerGestureSeekHorizontal", true);
+    }
+
+    public void setGestureSeekHorizontal(boolean enabled) {
+        plain.edit().putBoolean("playerGestureSeekHorizontal", enabled).apply();
+    }
+
     /** Per-channel saved audio track key "language|label". */
     public String audioPref(String channelId) {
         if (channelId == null || channelId.isEmpty()) return "";

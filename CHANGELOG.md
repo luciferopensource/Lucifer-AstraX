@@ -11,6 +11,33 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.2.0] — 2026-12-26 (phone player upgrade)
+
+**Platform versions:** Windows desktop **2.1.19** (unchanged) · Android phone **2.2.0 (code 37)** · Android TV / LG webOS / Samsung Tizen **0.13.18 (code 32)** (unchanged).
+
+Release: `updates-20261226-110050` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261226-110050). Report: [`updates/ASTRAX-2.2.0-REPORT.md`](updates/ASTRAX-2.2.0-REPORT.md).
+
+### Added
+
+- **Engine abstraction + real libmpv:** `PlaybackEngine` contract with `Media3Engine` (ExoPlayer 1.4.1: HLS, DASH, ClearKey, StreamBox headers/token) and `MpvEngine` (native `dev.jdtech.mpv:libmpv:0.5.1` AAR — arm64-v8a, armeabi-v7a, x86, x86_64; mpv v0.40.0-dirty / FFmpeg n7.1.1). `MpvSupport` runtime availability probe; `TrackLabels` shared track naming/keys; `TextureView` video surface for correct control/popup layering.
+- **Engine settings & fallback:** `Settings → Player engine` with **Auto** (default: Media3 preferred, mpv only as an eligible fallback for decode/parse failures), **Media3**, and **mpv** (Android 8.0+ only); Auto-fallback toggle; last-used engine memory; real Engine diagnostics; Troubleshooting. mpv ineligible for DASH/ClearKey (Auto uses Media3; manual mpv shows a clear gate message when fallback is off). Changing engine while playing offers controlled restart from the kept position (Restart now / Later).
+- **Premium overlay player UI:** subtle top info (title, category/HD, red LIVE prefix, NOW/NEXT guide strip + programme progress line, favourite, watch later, back); compact circular glass centre controls (play/pause + ±10 s for video or prev/next for live); slim bottom strip (thin seek bar for video or LIVE pill, speaker, quality, audio, subtitles, aspect, More). Old oversized panel and permanent volume row removed. New `Ui.playerGlass()` control surface follows the existing Liquid Glass master toggle.
+- **More sheet (long-press or ⋮):** playback speed 0.5×–2× (video), Player engine, Engine diagnostics, Troubleshooting, sleep timer, Picture-in-Picture (Android 8+), record, download, retry, fullscreen.
+- **Shared volume everywhere:** speaker tap mute/unmute, long-press anchored volume popup (slider + %), hardware volume keys (intercepted for the player, popup feedback), D-pad up/down, keyboard +/−/M, mouse wheel (`ACTION_SCROLL`), vertical right-half swipe; one persisted 0–100 % volume model shared by both engines.
+- **Gestures:** single tap controls toggle; double-tap left/right seek ±10 s; **horizontal swipe left/right seeks** (120 s across the screen) with indicator + progress bar and a “Live stream — seeking unavailable” message on live streams; vertical left = brightness / right = volume; long-press = More. `Settings → Player gestures` toggles double-tap seek, vertical swipe and horizontal swipe seek. Keyboard: Left/Right arrows ±10 s, Space/Enter/Media play-pause, F fullscreen, M mute.
+- **Live vs VOD polish:** live streams hide seek/speed, show LIVE badge/pill and channel prev/next; VOD/catch-up keep speed, resume prompt, audio/subtitle/quality overrides; diagnostics report LIVE for non-seekable streams even when HLS exposes an internal duration.
+
+### Verified
+
+- API 24 (Android 7.0 x86) signed release: Media3 VOD core **41/41** (final APK), live HLS **10/10** (final APK), menus/diagnostics/engine/speed/sleep **45/45**, engine switch from paused state **11/11**, Settings **29/29**, gesture toggle enforcement **9/9**; mpv option correctly shown as unavailable (Android 8.0+ required).
+- API 28 (Android 9 x86) signed release: real mpv VOD suite **29/29** (mpv v0.40.0-dirty, FFmpeg n7.1.1, audiotrack, H.264/AAC, swipe/double-tap/arrow seek, shared volume, audio-track select, quality/aspect/speed, engine round-trip mpv ↔ Auto with position kept); Auto fallback Media3 → mpv on MPEG-PS (fallback count 1, real `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`); mpv live HLS; DASH/ClearKey gating with fallback ON and OFF; Settings mpv dialog; Picture-in-Picture pinned window.
+- Signed APK: apksigner v2 verified, same certificate (`1e3fcd06…`), package `com.luciferopensource.iptv`, version 2.2.0 (37), minSdk 24, native code for 4 ABIs, size **48,801,453 bytes**, SHA-256 `cfeacb980e4d997506d0c0c5576868895b239ed831bd16a37ea406746906f323`.
+- Physical ARM phone/hardware and mouse-wheel input were not available here; details and limits in the report.
+
+### Unchanged
+
+- Desktop 2.1.19 and Android TV / LG webOS / Samsung Tizen 0.13.18 packages are byte-identical. Package IDs, signing keys and user data unchanged; physical LG TV untouched (0.13.14); Tizen WGT/Windows installer still unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording still blocked.
+
 ## [2.1.19.1] — 2026-12-26 (phone follow-up)
 
 **Platform versions:** Windows desktop **2.1.19** (unchanged) · Android phone **2.1.19 (code 36)** · Android TV / LG webOS / Samsung Tizen **0.13.18 (code 32)** (unchanged).
