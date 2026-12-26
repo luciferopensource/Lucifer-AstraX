@@ -25,6 +25,7 @@ import androidx.core.content.FileProvider;
 
 import com.luciferopensource.iptv.data.DvrRecorder;
 import com.luciferopensource.iptv.data.Prefs;
+import com.luciferopensource.iptv.data.SafStore;
 import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.Ui;
 
@@ -49,6 +50,7 @@ import java.util.Map;
  */
 public class DvrActivity extends BaseActivity {
     private static final int REQ_STORAGE = 4412;
+    private static final int REQ_TREE = 4413;
     private static final long POLL_MS = 800L;
 
     private static final class ActiveCard {
@@ -69,6 +71,7 @@ public class DvrActivity extends BaseActivity {
     private final Map<String, ActiveCard> cards = new LinkedHashMap<>();
     private String pendingLocation = null;
     private int lastActiveCount = 0;
+    private Uri customTree = null;
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -181,6 +184,11 @@ public class DvrActivity extends BaseActivity {
 
     private void rebuildAll() {
         if (content == null) return;
+        customTree = null;
+        if ("custom".equals(prefs.downloadLocation())) {
+            Uri tu = SafStore.treeUri(this);
+            if (tu != null) customTree = tu;
+        }
         renderLocation();
         renderFiles();
         List<DvrRecorder> active = DvrRecorder.activeJobs();
@@ -199,12 +207,18 @@ public class DvrActivity extends BaseActivity {
     private void renderLocation() {
         if (locationPath == null) return;
         String mode = prefs.downloadLocation();
+        String path;
         String label;
-        if (Prefs.DL_LOC_PUBLIC.equals(mode)) label = "Public Downloads folder (shared)";
-        else if (mode != null && mode.startsWith("vol:")) label = "External storage volume " + mode.substring(4);
-        else label = "App storage (default)";
-        String path = DvrRecorder.folder(this, true).getAbsolutePath();
-        String text = path + "\n" + label + "  ·  new downloads and recordings save here";
+        if ("custom".equals(mode) && customTree != null) {
+            path = SafStore.describeTree(this, customTree);
+            label = "Custom folder (picked in file manager)";
+        } else {
+            if (Prefs.DL_LOC_PUBLIC.equals(mode)) label = "Public Downloads folder (shared)";
+            else if (mode != null && mode.startsWith("vol:")) label = "External storage volume " + mode.substring(4);
+            else label = "App storage (default)";
+            path = DvrRecorder.folder(this, true).getAbsolutePath();
+        }
+        String text = path + "\n" + label + "  \u00b7  new downloads and recordings save here";
         if (!text.contentEquals(locationPath.getText())) locationPath.setText(text);
     }
 
@@ -212,7 +226,9 @@ public class DvrActivity extends BaseActivity {
         final List<String> ids = new ArrayList<>();
         final List<String> labels = new ArrayList<>();
         ids.add(Prefs.DL_LOC_APP);
-        labels.add("App storage (default) — internal app Movies folder");
+        labels.add("App storage (default) \u2014 internal app Movies folder");
+        ids.add("custom");
+        labels.add("Custom folder\u2026 \u2014 choose or create a folder in the file manager");
         try {
             File[] dirs = getExternalFilesDirs(null);
             if (dirs != null) {
@@ -225,13 +241,15 @@ public class DvrActivity extends BaseActivity {
         } catch (Exception ignored) { }
         if (Build.VERSION.SDK_INT <= 28) {
             ids.add(Prefs.DL_LOC_PUBLIC);
-            labels.add("Public Downloads folder — Download/Lucifer AstraX (shared)");
+            labels.add("Public Downloads folder \u2014 Download/Lucifer AstraX (shared)");
         }
         String cur = prefs.downloadLocation();
+        if ("custom".equals(cur) && customTree == null) cur = Prefs.DL_LOC_APP;
         int sel = Math.max(0, ids.indexOf(cur));
         Dialogs.options(this, "Save downloads to", labels.toArray(new String[0]), sel, i -> {
             if (i < 0 || i >= ids.size()) return;
             String pick = ids.get(i);
+            if ("custom".equals(pick)) { launchTreePicker(); return; }
             if (Prefs.DL_LOC_PUBLIC.equals(pick)
                     && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                 pendingLocation = pick;
@@ -240,6 +258,31 @@ public class DvrActivity extends BaseActivity {
             }
             applyLocation(pick);
         });
+    }
+
+    /** Opens the system file manager (DocumentsUI) so the user can pick or create any folder. */
+    private void launchTreePicker() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        try { startActivityForResult(i, REQ_TREE); }
+        catch (Exception e) { Ui.toast(this, "No file manager found to pick a custom folder"); }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_TREE) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri tree = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Exception ignored) { }
+        prefs.setDownloadTreeUri(tree.toString());
+        prefs.setDownloadLocation("custom");
+        rebuildAll();
+        Ui.toast(this, "Save location: " + SafStore.describeTree(this, tree));
     }
 
     private void applyLocation(String pick) {
@@ -428,15 +471,79 @@ public class DvrActivity extends BaseActivity {
     private void renderFiles() {
         if (filesBox == null) return;
         filesBox.removeAllViews();
-        filesBox.addView(sectionHeader("VOD downloads"));
-        addFolderSection(DvrRecorder.folder(this, true));
-        filesBox.addView(sectionHeader("DVR recordings"));
-        addFolderSection(DvrRecorder.folder(this, false));
-        TextView hint = Ui.text(this, "Record live channels with the record button in the player; download VOD titles with the Download button. Active transfers appear above with progress, speed and time left. DRM/ClearKey, encrypted HLS and DASH streams stay protected and can't be saved.", 12, ui.muted);
+        if (customTree != null) {
+            filesBox.addView(sectionHeader("Custom folder files"));
+            addSafSection(customTree);
+        } else {
+            filesBox.addView(sectionHeader("VOD downloads"));
+            addFolderSection(DvrRecorder.folder(this, true));
+            filesBox.addView(sectionHeader("DVR recordings"));
+            addFolderSection(DvrRecorder.folder(this, false));
+        }
+        TextView hint = Ui.text(this, "Record live channels with the record button in the player; download VOD titles with the Download button. Active transfers appear above with progress, speed and time left. With a custom folder, files are saved directly into the folder you picked in the file manager. DRM/ClearKey, encrypted HLS and DASH streams stay protected and can't be saved.", 12, ui.muted);
         hint.setLineSpacing(0, 1.15f);
         hint.setPadding(Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 10));
         filesBox.addView(hint);
         Ui.applyTypography(filesBox);
+    }
+
+    private void addSafSection(Uri tree) {
+        List<SafStore.Entry> list = SafStore.list(this, tree);
+        if (list.isEmpty()) {
+            TextView empty = Ui.text(this, "Nothing saved yet.", 12, ui.muted);
+            empty.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+            empty.setBackground(Ui.surface(this, Ui.dp(this, 14)));
+            filesBox.addView(empty);
+            return;
+        }
+        for (SafStore.Entry e : list) filesBox.addView(safRow(e));
+    }
+
+    private LinearLayout safRow(final SafStore.Entry e) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 10), Ui.dp(this, 11));
+        row.setBackground(Ui.surface(this, Ui.dp(this, 14)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, Ui.dp(this, 6));
+        row.setLayoutParams(lp);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView name = Ui.text(this, e.name, 12, ui.text);
+        name.setTypeface(name.getTypeface(), Typeface.BOLD);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        SimpleDateFormat fmt = new SimpleDateFormat("dd MMM, HH:mm", Locale.US);
+        long mod = e.modified > 0 ? e.modified : System.currentTimeMillis();
+        TextView meta = Ui.text(this, fmt.format(new Date(mod)) + "  \u00b7  " + fmtBytes(e.size), 11, ui.muted);
+        texts.addView(name);
+        texts.addView(meta);
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView play = small("Play", false, v -> openSafFile(e.uri, e.name));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 36));
+        plp.leftMargin = Ui.dp(this, 6);
+        row.addView(play, plp);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 36));
+        dlp.leftMargin = Ui.dp(this, 6);
+        TextView del = small("Delete", true, v -> Dialogs.confirm(this, "Delete file?", e.name, "Delete", () -> {
+            if (!SafStore.delete(this, e.uri)) Ui.toast(this, "Could not delete this file");
+            renderFiles();
+        }));
+        row.addView(del, dlp);
+        row.setOnClickListener(v -> openSafFile(e.uri, e.name));
+        return row;
+    }
+
+    private void openSafFile(Uri uri, String name) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, SafStore.mimeOf(name));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            Ui.toast(this, "No video player app found for this file");
+        }
     }
 
     private void addFolderSection(File dir) {

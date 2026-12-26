@@ -11,6 +11,22 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.19.1] — 2026-12-26 (phone follow-up)
+
+**Platform versions:** Windows desktop **2.1.19** (unchanged) · Android phone **2.1.19 (code 36)** · Android TV / LG webOS / Samsung Tizen **0.13.18 (code 32)** (unchanged).
+
+Release: `updates-20261226-070336` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261226-070336). Report: [`updates/ASTRAX-2.1.19.1-REPORT.md`](updates/ASTRAX-2.1.19.1-REPORT.md).
+
+### Added
+
+- **Phone custom download/recording folder (file manager picker):** `Downloads & recordings → Change location` now offers **Custom folder… — choose or create a folder in the file manager**. Opens Android's SAF picker (`ACTION_OPEN_DOCUMENT_TREE`) to browse anywhere, create a new folder and select it; persistable read/write permission stored in prefs (`downloadTreeUri`).
+- **SAF writing/listing/deleting:** `DvrRecorder` streams downloads/recordings into the picked folder (`.part` document → final rename, cancel/error cleanup) via new `SafStore`; `DvrActivity` shows the picked path (`Internal storage / AstraX Custom` + `Custom folder (picked in file manager)`) and lists `CUSTOM FOLDER FILES` with Play / Delete; active transfers unchanged.
+
+### Verified
+
+- API 24 emulator (2.1.19 code 36): created `AstraX Custom` in the system file manager picker (New folder → SELECT), prefs `downloadLocation=custom` + `downloadTreeUri` confirmed; injected test VOD downloaded 6,000,000 bytes into the picked folder (`.part` observed, final `.mp4` listed, 5.7 MB row with Play/Delete); Delete removed it from folder + list; **15/15 PASS**, no app FATAL.
+- Windows 2.1.19 / TV 0.13.18 packages unchanged (Windows already has Change folder/New folder; TV apps don't store downloads). Physical TV untouched (0.13.14).
+
 ## [2.1.19] — 2026-12-26
 
 **Platform versions:** Windows desktop **2.1.19** · Android phone **2.1.18 (code 35)** · Android TV / LG webOS / Samsung Tizen **0.13.18 (code 32)**.

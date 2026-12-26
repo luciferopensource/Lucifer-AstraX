@@ -626,6 +626,15 @@ public final class Prefs {
         plain.edit().putString("downloadLocation", v).apply();
     }
 
+    /** SAF tree URI for the user-picked custom folder ("custom" location). */
+    public String downloadTreeUri() {
+        return plain.getString("downloadTreeUri", "");
+    }
+
+    public void setDownloadTreeUri(String uri) {
+        plain.edit().putString("downloadTreeUri", uri == null ? "" : uri).apply();
+    }
+
     public String browseCategory() {
         return plain.getString("browseCategory", "*");
     }

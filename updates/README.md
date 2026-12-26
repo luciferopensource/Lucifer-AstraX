@@ -55,7 +55,14 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — desktop 2.1.19 · TV 0.13.18 · phone 2.1.18
+## Latest update — desktop 2.1.19 · TV 0.13.18 · phone 2.1.19
+
+- **Phone custom download/recording folder:** Android `Downloads & recordings → Change location` now has **Custom folder… — choose or create a folder in the file manager**. It opens the system file picker (SAF) where you can browse anywhere, create a new folder (⋮ → New folder) and select it. The location card shows e.g. `Internal storage / AstraX Custom` · `Custom folder (picked in file manager)` and the permission persists.
+- **Downloads write directly into the picked folder** via SAF DocumentsProvider (scoped-storage safe): `.part` during download → renamed to final `.mp4/.ts`; `CUSTOM FOLDER FILES` lists saved files with Play / Delete; active transfers keep progress/speed/ETA/Cancel. Other options (App storage, SD card volumes, Public Downloads on Android 9 and older) remain.
+- **Verified:** API 24 emulator — picker flow created `AstraX Custom` via file manager + SELECT; prefs `downloadLocation=custom` + `downloadTreeUri`; a real 6 MB test download saved in the folder, listed in the UI, Delete removed it; custom-folder automation **15/15 PASS**, no FATAL.
+- **Other devices:** Windows 2.1.19 already has Change folder / New folder in the Download manager; Android TV / webOS / Tizen 0.13.18 are unchanged (TV apps do not store downloads). Installer/Tizen WGT remain unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked; physical TV untouched (0.13.14).
+
+## Previous update — desktop 2.1.19 · TV 0.13.18 · phone 2.1.18
 
 - **One StreamBox sources flow on every device:** adding/managing sources now has identical wording everywhere — **Settings → StreamBox sources** (PC/TV: under the Library tab; phone: Settings row or the Home `Source: …` chip) → dialog **StreamBox sources** → **+ Add Source** → **Add StreamBox source** (Title + M3U/M3U8/PHP/JSON URL, `streambox://open/…` link or 32-char token) → **Add Source** / Save changes. Edit = **Edit StreamBox source**; Remove/Apply/Reset unchanged.
 - **Phone polish:** old `Playlist sources` / `Add playlist source` / `Add source` names are replaced by the shared wording; the add-source link field now starts empty with the shared hint, so typing or pasting a token no longer needs deleting a pre-filled `https://`.

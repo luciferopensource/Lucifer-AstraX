@@ -1,6 +1,7 @@
 package com.luciferopensource.iptv.data;
 
 import android.content.Context;
+import android.net.Uri;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,6 +10,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -54,6 +56,10 @@ public final class DvrRecorder {
     private Thread thread;
     private File outFile;
     private File partFile;
+    private boolean saf;
+    private Uri safTree;
+    private Uri safPartUri;
+    private String safFinalName = "";
     private String finalPath = "";
 
     public DvrRecorder(Context ctx, StreamRef ref, String title, boolean download, Listener listener) {
@@ -188,6 +194,10 @@ public final class DvrRecorder {
             if (!running) return;
         }
         try {
+            if ("custom".equals(downloadLocation(ctx))) {
+                Uri tu = SafStore.treeUri(ctx);
+                if (tu != null) { saf = true; safTree = tu; }
+            }
             DiagLog.log("dvr", (download ? "Download start " : "Recording start ") + title + " (" + (hls ? "HLS" : "direct") + ")");
             if (hls) runHls(client, url);
             else runDirect(client, url);
@@ -373,15 +383,12 @@ public final class DvrRecorder {
         if (first.encrypted) throw new IOException("Encrypted HLS (" + first.encryption + ") can't be recorded; only clear free HLS channels are supported.");
         String firstSeg = first.segments.isEmpty() ? "" : first.segments.get(0).toLowerCase(Locale.ROOT).split("\\?")[0];
         boolean fmp4 = !first.maps.isEmpty() || firstSeg.endsWith(".m4s") || firstSeg.endsWith(".mp4");
-        File dir = folder(ctx, download);
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         String name = sanitize(title) + "_" + stamp + (fmp4 ? ".mp4" : ".ts");
-        outFile = new File(dir, name);
-        partFile = new File(dir, name + ".part");
         String mapWritten = "";
         long lastUpdate = 0;
         int segCount = 0;
-        try (FileOutputStream fos = new FileOutputStream(partFile, false)) {
+        try (OutputStream fos = openOutput(name)) {
             boolean firstLoop = true;
             long nextSeq = -1;
             long maxBytes = 6L * 1024 * 1024 * 1024; // 6 GB safety cap
@@ -471,11 +478,8 @@ public final class DvrRecorder {
             String e = clean.substring(dot);
             if (e.matches("\\.(mp4|m4v|webm|mkv|mov|ts|flv|avi)$")) ext = e;
         }
-        File dir = folder(ctx, download);
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         String name = sanitize(title) + "_" + stamp + ext;
-        outFile = new File(dir, name);
-        partFile = new File(dir, name + ".part");
         Call call = client.newCall(requestFor(url));
         currentCall = call;
         try (Response res = call.execute()) {
@@ -484,7 +488,7 @@ public final class DvrRecorder {
             if (body == null) throw new IOException("Empty response body");
             long total = body.contentLength();
             totalBytes = total > 0 ? total : -1;
-            try (InputStream in = body.byteStream(); FileOutputStream fos = new FileOutputStream(partFile, false)) {
+            try (InputStream in = body.byteStream(); OutputStream fos = openOutput(name)) {
                 byte[] buf = new byte[64 * 1024];
                 long lastUpdate = 0;
                 while (running) {
@@ -508,8 +512,28 @@ public final class DvrRecorder {
         finish(true, dlShort(url) + " · " + mb(bytesWritten));
     }
 
+    /** Opens the output stream for the given final filename (file storage or SAF tree). */
+    private OutputStream openOutput(String finalName) throws IOException {
+        if (saf) {
+            safFinalName = finalName;
+            safPartUri = SafStore.createFile(ctx, safTree, SafStore.mimeOf(finalName), finalName + ".part");
+            if (safPartUri == null) throw new IOException("Custom folder is not writable. Change the save location.");
+            OutputStream out = SafStore.openWrite(ctx, safPartUri);
+            if (out == null) {
+                SafStore.delete(ctx, safPartUri);
+                safPartUri = null;
+                throw new IOException("Custom folder is not writable. Change the save location.");
+            }
+            return out;
+        }
+        File dir = folder(ctx, download);
+        outFile = new File(dir, finalName);
+        partFile = new File(dir, finalName + ".part");
+        return new FileOutputStream(partFile, false);
+    }
+
     private void finish(boolean ok, String note) {
-        boolean completed = download || (note != null && note.contains("downloaded"));
+        if (saf) { finishSaf(ok); return; }
         File finalFile = outFile;
         if (partFile != null && partFile.exists()) {
             if (bytesWritten <= 0) {
@@ -527,10 +551,35 @@ public final class DvrRecorder {
             finalPath = finalFile.getAbsolutePath();
         }
         DiagLog.log("dvr", (download ? "Download finished " : "Recording finished ") + finalPath + " (" + bytesWritten + " bytes)");
-        postDone(true, finalPath, (download ? "Downloaded " : "Recording saved ") + (finalFile == null ? "" : finalFile.getName()) + " · " + mb(bytesWritten));
+        postDone(true, finalPath, (download ? "Downloaded " : "Recording saved ") + (finalFile == null ? "" : finalFile.getName()) + " \u00b7 " + mb(bytesWritten));
+    }
+
+    /** Finalizes a SAF-tree recording/download: rename the .part document to its final name. */
+    private void finishSaf(boolean ok) {
+        if (!ok || safPartUri == null || bytesWritten <= 0) {
+            cleanupPart();
+            postDone(false, null, "No data was saved");
+            return;
+        }
+        Uri finalUri = SafStore.rename(ctx, safPartUri, safFinalName);
+        if (finalUri == null) {
+            cleanupPart();
+            postDone(false, null, "Could not finalize output file");
+            return;
+        }
+        safPartUri = null;
+        finalPath = finalUri.toString();
+        DiagLog.log("dvr", (download ? "Download finished " : "Recording finished ") + safFinalName + " (" + bytesWritten + " bytes)");
+        postDone(true, finalPath, (download ? "Downloaded " : "Recording saved ") + safFinalName + " \u00b7 " + mb(bytesWritten));
     }
 
     private void cleanupPart() {
+        if (saf) {
+            Uri u = safPartUri;
+            safPartUri = null;
+            if (u != null) SafStore.delete(ctx, u);
+            return;
+        }
         try { if (partFile != null && partFile.exists()) partFile.delete(); } catch (Exception ignored) { }
     }
 
