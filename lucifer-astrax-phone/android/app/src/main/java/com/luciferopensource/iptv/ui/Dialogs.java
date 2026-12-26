@@ -71,7 +71,7 @@ public final class Dialogs {
             checked[i + 1] = all || initial.contains(s.id);
         }
         AlertDialog dlg = new MaterialAlertDialogBuilder(c)
-                .setTitle("Playlist sources")
+                .setTitle("StreamBox sources")
                 .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
                     if (which == 0) {
                         checked[0] = isChecked;
@@ -148,10 +148,10 @@ public final class Dialogs {
         scroll.addView(box);
 
         AlertDialog dlg = new MaterialAlertDialogBuilder(ctx)
-                .setTitle("Playlist sources")
+                .setTitle("StreamBox sources")
                 .setView(scroll)
                 .setNegativeButton("Close", null)
-                .setNeutralButton("Add source", null)
+                .setNeutralButton("Add Source", null)
                 .setPositiveButton("Apply", null)
                 .create();
 
@@ -296,8 +296,8 @@ public final class Dialogs {
         box.addView(nameInput);
 
         box.addView(fieldLabel(ctx, "PLAYLIST URL / STREAMBOX LINK", p));
-        final EditText linkInput = editText(ctx, existing == null ? "https://" : existing.uri,
-                "https://… .m3u | .m3u8 | .php or streambox://open/…", false);
+        final EditText linkInput = editText(ctx, existing == null ? "" : existing.uri,
+                "https://... .m3u | .m3u8 | .php | streambox://open/... or 32-character token", false);
         linkInput.setMinLines(2);
         linkInput.setMaxLines(4);
         box.addView(linkInput);
@@ -311,7 +311,7 @@ public final class Dialogs {
         scroll.addView(box);
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(ctx)
-                .setTitle(existing == null ? "Add playlist source" : "Edit playlist source")
+                .setTitle(existing == null ? "Add StreamBox source" : "Edit StreamBox source")
                 .setView(scroll)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", null);

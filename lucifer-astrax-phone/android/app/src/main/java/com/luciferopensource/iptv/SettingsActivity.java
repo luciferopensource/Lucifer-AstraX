@@ -69,8 +69,8 @@ public class SettingsActivity extends BaseActivity {
                 ? expired + " expired · " + ok + "/" + Sources.ALL.size() + " healthy"
                 : ok + "/" + Sources.ALL.size() + " healthy" + (slow > 0 ? " · " + slow + " slow" : "");
         addSection("Library");
-        addRow(R.drawable.ic_source, "Playlist sources",
-                "Choose active sources · add, edit links or remove",
+        addRow(R.drawable.ic_source, "StreamBox sources",
+                "Add, edit or choose active StreamBox & playlist sources",
                 Ui.sourceLabel(this), v -> gate(() -> Dialogs.sourceManager(this, prefs, repo(), this::rebuild)));
         addRow(R.drawable.ic_source, "Free TV playlist link",
                 "Paste an M3U/M3U8/PHP URL or StreamBox link as the Main source",

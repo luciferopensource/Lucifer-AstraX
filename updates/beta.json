@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-25T23:53:48.448Z",
+  "updatedAt": "2026-12-26T05:50:28.361Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX phone 2.1.17 (code 34) follow-up - bottom navigation now carries Home, Free TV, HD, Guide, Favourites and Settings on every screen.\n\nPHONE NAV PARITY: the Android phone bottom bar now shows all six destinations with icons + compact labels (Home, Free TV, HD, Guide, Favourites, Settings) and fits a 360dp phone. Free TV and HD tabs open the existing shortcut screens (Free TV = direct playlist URL sources, HD = HD/4K channels); the active tab stays highlighted and switching Free TV <-> HD reuses the same screen. Home chips remain as quick shortcuts.\nDesktop 2.1.18 and TV 0.13.17 packages are unchanged in this follow-up - their top navigation already keeps Free TV, HD and Guide together. Includes everything from phone 2.1.16 (recent searches, Watch later, Downloads & recordings manager with background downloads + save-location picker). Package IDs, signing keys and data unchanged; installer/Tizen WGT remain unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked; physical TV untouched.",
+  "releaseNotes": "Lucifer AstraX desktop 2.1.19 / TV 0.13.18 / phone 2.1.18 - unified StreamBox sources flow across every device.\n\nSAME SYSTEM EVERYWHERE: adding and managing StreamBox sources now uses one identical flow and the same wording on Windows, Android TV, LG webOS, Samsung Tizen and Android phones: Settings > StreamBox sources (also reachable from the Source chip on phones) > dialog 'StreamBox sources' with '+ Add Source' > editor 'Add StreamBox source' (Title + Playlist URL / StreamBox link: M3U/M3U8/PHP/JSON URL, streambox://open/... link or 32-character token) > Add Source / Save changes. Edit opens 'Edit StreamBox source'; Remove asks confirmation; Cancel/Apply as before. Row description: 'Add, edit or choose active StreamBox & playlist sources'.\nON PHONE: Settings row renamed from 'Playlist sources' to 'StreamBox sources'; dialog titles, Add Source button and editor titles now match the PC/TV UI exactly (Android 9 and older still support direct M3U link row 'Free TV playlist link').\nIncludes all previous features: bottom nav with Free TV/HD/Guide on phone, Universal Search recent searches, Watch later, Windows + Android download managers with save-location picker. Package IDs, signing keys and data unchanged; Windows installer/Tizen WGT remain unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked; physical TV untouched.",
   "platforms": {
     "android": {
-      "versionName": "2.1.17",
-      "versionCode": 34,
+      "versionName": "2.1.18",
+      "versionCode": 35,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "67a146aa3555a3eb4518478480a455f3ec1a0153f6374c4b0b3564b5f0f33edc",
-      "size": 4493361,
-      "notes": "Lucifer AstraX 2.1.17 for Android phones (com.luciferopensource.iptv, versionCode 34, same signing key):\n- BOTTOM NAVIGATION: every screen now has six tabs in the bottom bar - Home, Free TV, HD, Guide, Favourites, Settings - with icons and compact labels that fit a 360dp phone.\n- Free TV and HD tabs open the shortcut screens (Free TV = direct playlist URL sources, HD = HD / 4K channels); the active tab stays highlighted and switching between Free TV and HD reuses the same screen. Home chips remain as quick shortcuts.\n- Includes all 2.1.16 features: Universal Search recent searches, Watch later row + preview/player toggles, Downloads & recordings manager (in-place live progress, speed, size, elapsed, time left, Cancel, background VOD downloads) and save-location picker (App storage, Public Downloads on Android 9 and older, SD card volumes).\n- Package ID, signing key and data unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked."
+      "sha256": "43d2b1689a3d0ce090b36ad4ed87760c9d2e9f9789d6051ade20702718e6f023",
+      "size": 4493345,
+      "notes": "Lucifer AstraX 2.1.18 for Android phones (com.luciferopensource.iptv, versionCode 35, same signing key):\n- SOURCES UI UNIFIED: Settings > StreamBox sources (previously 'Playlist sources') with the same wording as PC/TV. Dialog title 'StreamBox sources', button 'Add Source', editor 'Add StreamBox source' / 'Edit StreamBox source', Save changes / Remove. Accepts an M3U/M3U8/PHP/JSON playlist URL, a streambox://open/... link or a 32-character token; the Home/Browse Source chip opens the same dialog.\n- Includes all 2.1.17 features: six-tab bottom navigation (Home, Free TV, HD, Guide, Favourites, Settings), recent searches, Watch later and Downloads & recordings manager with save-location picker.\n- Package ID, signing key and data unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked."
     },
     "windows": {
-      "version": "2.1.18",
-      "versionName": "2.1.18",
+      "version": "2.1.19",
+      "versionName": "2.1.19",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "057fee9d9b7c7301962814e77309b1255f96ef8c1ad02cab5309c785170eb071",
-      "size": 122568432,
-      "notes": "Lucifer AstraX 2.1.18 for Windows:\n- SEARCH: Powerful Search saves recent searches (last 8 chips shown when the search box is empty; click to search again or Clear).\n- WATCH LATER: new Home row, + Watch later toggle on VOD search cards and in player controls for VOD, with remove button and Android TV Watch Next sync.\n- DOWNLOAD MANAGER: open from Settings > Downloads or while a download is active. Shows a live progress bar, percent, speed, size, elapsed time and time left; Cancel, completed/cancelled/failed cards, Play file, Show in folder, Remove from list, Clear finished, and Change folder. Multiple downloads run at once and history is kept.\n- The player Download button now starts the download (or opens the manager if that title is already downloading / downloads are active) instead of cancelling; downloads keep running while you browse.\n- FIXES: route changes reset stale page scroll so Quick Guide stays fully visible; Settings row for Downloads. Installer remains unsigned until a certificate is supplied. Data/package ID unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked."
+      "sha256": "fb4ec21d0e0a2d430c3d8d07b469a92377d6c3d761d283ccb1025f37a98c0395",
+      "size": 122568208,
+      "notes": "Lucifer AstraX 2.1.19 for Windows:\n- SOURCES UI UNIFIED: Settings > Library > StreamBox sources opens the dialog titled 'StreamBox sources' with '+ Add Source' and editors 'Add StreamBox source' / 'Edit StreamBox source' (Add Source / Save changes), matching the Android phone wording. Row description: 'Add, edit or choose active StreamBox & playlist sources'. Accepts M3U/M3U8/PHP/JSON URL, streambox://open/... link or 32-char token; Edit/Remove as before.\n- Includes all 2.1.18 features (recent searches, Watch later, Download manager panel, scroll reset). Installer remains unsigned; DRM blocks unchanged; data/package ID unchanged."
     },
     "androidtv": {
-      "version": "0.13.17",
-      "versionName": "0.13.17",
-      "versionCode": 31,
+      "version": "0.13.18",
+      "versionName": "0.13.18",
+      "versionCode": 32,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "f37b85bcbe863c6b36904a818d6fe616503c75fec27f656a3dae4635c39086b7",
+      "sha256": "5d781c168e6af920c053b9f7e54b3c313ed1d5b17be1443237d43d9b290dd663",
       "size": 7090859,
-      "notes": "Lucifer AstraX 0.13.17 for Android TV (com.vistaar.tv, versionCode 31, same key/data):\n- SEARCH: recent searches chips in Powerful Search (last 8; click to re-run, Clear to forget).\n- WATCH LATER: Home Watch later row, + Watch later toggle on VOD search cards and in player controls for VOD; Watch Next sync includes watch-later items.\n- FIXES: navigation resets leftover page scroll; includes 0.13.16 Guide Back chip, Settings focus/loop fixes and auto-refresh status.\n- TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
+      "notes": "Lucifer AstraX 0.13.18 for Android TV (com.vistaar.tv, versionCode 32, same key/data):\n- SOURCES UI UNIFIED: Settings > StreamBox sources dialog titled 'StreamBox sources' with '+ Add Source' and editors 'Add StreamBox source' / 'Edit StreamBox source', same wording as phone and Windows.\n- Includes all 0.13.17 features (recent searches, Watch later row + toggles, top nav Free TV/HD/Guide, Guide Back chip, Settings fixes).\n- TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
     },
     "webos": {
-      "version": "0.13.17",
-      "versionName": "0.13.17",
-      "file": "Lucifer-AstraX-webOS-0.13.17.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.17.ipk",
-      "sha256": "04c8f4778d4c7a3b015921e4ff205a8d9bf78a3e70033f5029036fad530afda8",
-      "size": 680404,
-      "notes": "Lucifer AstraX 0.13.17 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.17):\n- SEARCH: recent searches chips in Powerful Search (last 8; click to re-run, Clear to forget).\n- WATCH LATER: Home Watch later row, + Watch later toggle on VOD search cards and in player controls for VOD.\n- FIXES: navigation resets leftover page scroll; includes 0.13.16 Guide Back chip, Settings focus/loop fixes and auto-refresh status. Same package ID keeps data; TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
+      "version": "0.13.18",
+      "versionName": "0.13.18",
+      "file": "Lucifer-AstraX-webOS-0.13.18.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.18.ipk",
+      "sha256": "04edbd3e80f3f40901d235fb99c608e303c1026987cab6578545a3108847891e",
+      "size": 680406,
+      "notes": "Lucifer AstraX 0.13.18 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service 0.13.18):\n- SOURCES UI UNIFIED: Settings > StreamBox sources dialog titled 'StreamBox sources' with '+ Add Source' and editors 'Add StreamBox source' / 'Edit StreamBox source', same wording as phone and Windows.\n- Includes all 0.13.17 features (recent searches, Watch later row + toggles, top nav Free TV/HD/Guide, Guide Back chip, Settings fixes). Same package ID keeps data; TV apps do not store downloads; DRM blocks unchanged."
     },
     "tizen": {
-      "version": "0.13.17",
-      "versionName": "0.13.17",
-      "file": "Lucifer-AstraX-Tizen-0.13.17.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.17.wgt",
-      "sha256": "c1348b9eb4735a45bcb08c900d675afef20b38bd68edff079cdf6011536928d9",
-      "size": 842038,
-      "notes": "Lucifer AstraX 0.13.17 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- SEARCH: recent searches chips in Powerful Search (last 8; click to re-run, Clear to forget).\n- WATCH LATER: Home Watch later row, + Watch later toggle on VOD search cards and in player controls for VOD.\n- FIXES: navigation resets leftover page scroll; includes 0.13.16 Guide Back chip, Settings focus/loop fixes and auto-refresh status. Direct third-party playlist fetch still depends on provider CORS; TV apps do not store downloads; DRM/ClearKey/DASH download and recording remain blocked."
+      "version": "0.13.18",
+      "versionName": "0.13.18",
+      "file": "Lucifer-AstraX-Tizen-0.13.18.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.18.wgt",
+      "sha256": "b713be9c35b9c4cb0ad305f938904843bda01884dbda3c04e2ffd66dd57e0ab6",
+      "size": 842043,
+      "notes": "Lucifer AstraX 0.13.18 for Samsung Tizen TV (unsigned WGT; sign with your Samsung/Tizen certificate profile):\n- SOURCES UI UNIFIED: Settings > StreamBox sources dialog titled 'StreamBox sources' with '+ Add Source' and editors 'Add StreamBox source' / 'Edit StreamBox source', same wording as phone and Windows.\n- Includes all 0.13.17 features (recent searches, Watch later row + toggles, top nav Free TV/HD/Guide, Guide Back chip, Settings fixes). TV apps do not store downloads; DRM blocks unchanged."
     }
   }
 }

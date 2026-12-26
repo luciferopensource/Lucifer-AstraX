@@ -11,6 +11,23 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.19] — 2026-12-26
+
+**Platform versions:** Windows desktop **2.1.19** · Android phone **2.1.18 (code 35)** · Android TV / LG webOS / Samsung Tizen **0.13.18 (code 32)**.
+
+Release: `updates-20261226-055029` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261226-055029). Report: [`updates/ASTRAX-2.1.19-REPORT.md`](updates/ASTRAX-2.1.19-REPORT.md).
+
+### Changed
+
+- **Unified StreamBox sources flow (PC / Android TV / webOS / Tizen / Android phone):** Settings row, dialog, buttons and editor titles now match on every device — `StreamBox sources` → `StreamBox sources` dialog → `+ Add Source` → `Add StreamBox source` / `Edit StreamBox source` (Add Source / Save changes). Phone's old `Playlist sources` / `Add playlist source` / `Add source` labels are gone.
+- **Phone add-source link field** now starts empty with the shared placeholder (`https://... .m3u | .m3u8 | .php | streambox://open/... or 32-character token`) instead of pre-filled `https://` text, matching the PC/TV editor.
+
+### Verified
+
+- PC CDP: `pc-sources.cjs` **8/8** (row wording, dialog title, Add Source, editor, QA Source saved in list + localStorage, Edit title, Remove restores baseline, Cancel, no JS exceptions) and `pc-regression.cjs` **16/16**.
+- Android 2.1.18 (code 35) API 24 emulator: source flow **14/14** (Settings row renamed, dialog `StreamBox sources`, `Add Source`, editor `Add StreamBox source` with empty link field, title + 32-char token saved & verified in `lucifer_prefs.xml`, Reset built-in sources removes QA Source and keeps 7 built-ins, Home Source chip opens same titled dialog, no FATAL).
+- Builds: desktop 2.1.19 NSIS; phone 2.1.18 code 35; Android TV 0.13.18 code 32 BUILD SUCCESSFUL; webOS 0.13.18 IPK Success; Tizen 0.13.18 WGT unsigned. Physical TV untouched (0.13.14).
+
 ## [2.1.18.1] — 2026-12-26 (phone follow-up)
 
 **Platform versions:** Windows desktop **2.1.18** (unchanged) · Android phone **2.1.17 (code 34)** · Android TV / LG webOS / Samsung Tizen **0.13.17 (code 31)** (unchanged).

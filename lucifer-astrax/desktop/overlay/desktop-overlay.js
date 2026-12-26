@@ -1161,7 +1161,7 @@
       const desc = row.querySelector('.ds')
       const value = ensureRowValue(row, false)
       if (label) label.textContent = 'StreamBox sources'
-      if (desc) desc.textContent = 'Choose one or more active StreamBox sources'
+      if (desc) desc.textContent = 'Add, edit or choose active StreamBox & playlist sources'
       value.textContent = api.label()
       row.addEventListener('click', () => api.open(() => { value.textContent = api.label() }))
       anchor.parentNode.insertBefore(row, anchor.nextSibling)
@@ -2841,13 +2841,13 @@
     dlg.className = 'dlg srcdlg vs-srcedit' + (isTV ? ' tv' : '')
 
     const title = document.createElement('h3')
-    title.textContent = isEdit ? 'Edit Source' : 'Add Source'
+    title.textContent = isEdit ? 'Edit StreamBox source' : 'Add StreamBox source'
     const lead = document.createElement('div')
     lead.className = 'lead'
     lead.textContent = isTV
       ? (isEdit
         ? 'Choose Title or Link, type with the on-screen keyboard, then select Save changes. Changing the link reloads its channels.'
-        : 'Choose Title or Link, type with the on-screen keyboard, then select Add source. Title is optional.')
+        : 'Choose Title or Link, type with the on-screen keyboard, then select Add Source. Title is optional.')
       : (isEdit
         ? 'Rename this source or replace its link. Changing the link reloads its channels after saving. Ctrl+V paste works in both fields.'
         : 'Give the new source a title and paste an M3U/M3U8/PHP playlist URL, a StreamBox link or its 32-character token.')
@@ -2872,7 +2872,7 @@
     const msg = document.createElement('div'); msg.className = 'vs-msg'
     const actions = document.createElement('div'); actions.className = 'vs-actions'
     const cancel = dialogButton('Cancel', 'ghost', 'edit-cancel', () => closeSourceEdit(true))
-    const save = dialogButton(isEdit ? 'Save changes' : 'Add source', '', 'edit-save', () => submit())
+    const save = dialogButton(isEdit ? 'Save changes' : 'Add Source', '', 'edit-save', () => submit())
     actions.appendChild(cancel); actions.appendChild(save)
 
     // TV remote path: native text inputs cannot be driven by a standard D-pad,
@@ -3076,7 +3076,7 @@
     bg.className = 'dlg-bg vs-dlg vs-srcmgr-bg'
     const dlg = document.createElement('div')
     dlg.className = 'dlg srcdlg vs-srcmgr'
-    const h = document.createElement('h3'); h.textContent = 'Playlist Sources'
+    const h = document.createElement('h3'); h.textContent = 'StreamBox sources'
     const lead = document.createElement('div'); lead.className = 'lead'
     lead.textContent = 'Tick the sources to merge, then Apply. Edit renames a source or replaces its link; Remove deletes it; Add Source accepts an M3U/M3U8/PHP playlist URL, a StreamBox link or 32-character token.'
     const listEl = document.createElement('div'); listEl.className = 'vs-src-list'

@@ -55,7 +55,14 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — desktop 2.1.18 · TV 0.13.17 · phone 2.1.17
+## Latest update — desktop 2.1.19 · TV 0.13.18 · phone 2.1.18
+
+- **One StreamBox sources flow on every device:** adding/managing sources now has identical wording everywhere — **Settings → StreamBox sources** (PC/TV: under the Library tab; phone: Settings row or the Home `Source: …` chip) → dialog **StreamBox sources** → **+ Add Source** → **Add StreamBox source** (Title + M3U/M3U8/PHP/JSON URL, `streambox://open/…` link or 32-char token) → **Add Source** / Save changes. Edit = **Edit StreamBox source**; Remove/Apply/Reset unchanged.
+- **Phone polish:** old `Playlist sources` / `Add playlist source` / `Add source` names are replaced by the shared wording; the add-source link field now starts empty with the shared hint, so typing or pasting a token no longer needs deleting a pre-filled `https://`.
+- **Verified:** PC CDP `pc-sources.cjs` 8/8 and `pc-regression.cjs` 16/16; Android 2.1.18 (code 35) API 24 emulator 14/14 (Settings row, dialog, Add Source, `Add StreamBox source`, QA Source saved in prefs, Edit title, Reset built-in sources, Home chip dialog, no FATAL).
+- Includes previous features: Universal Search recent searches, Watch later, Windows + Android download managers with save-location picker, six-tab phone bottom navigation (Home · Free TV · HD · Guide · Favourites · Settings). Installer/Tizen WGT remain unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked; physical TV untouched (0.13.14).
+
+## Previous update — desktop 2.1.18 · TV 0.13.17 · phone 2.1.17
 
 - **Phone bottom navigation parity:** every phone screen now has six tabs — **Home · Free TV · HD · Guide · Favourites · Settings** — with icons and compact labels that fit a 360dp phone. Free TV and HD open the existing shortcut screens (Free TV = direct playlist URL sources, HD = HD/4K channels), the active tab stays highlighted, and switching Free TV ↔ HD reuses the same screen.
 - **PC / TV top navigation:** Windows desktop 2.1.18 and Android TV / LG webOS / Samsung Tizen 0.13.17 already keep **Home · Free TV · HD · Guide · Favourites** in the shared top bar (Guide stays visible even without Jio sign-in). Their packages are unchanged in this follow-up release. Physical LG TV is still on 0.13.14 (untouched) — its installed version predates the 0.13.15+ nav; published 0.13.17 has all three.

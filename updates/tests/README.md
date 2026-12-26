@@ -51,6 +51,12 @@ default `9337` / `ASTRAX_CDP_PORT`):
   remove/clear finished; Escape closes; Settings Downloads row opens manager.
   Only files created by the run are deleted afterwards.
 
+Run the source UI suite too:
+
+```powershell
+node updates/tests/pc-sources.cjs 9337
+```
+
 The tests expect a dev/staged Electron app with remote debugging enabled and a
 disposable `LUCIFER_USER_DATA` profile. Run all five suites after `npm run
 stage`:
@@ -71,7 +77,7 @@ Phone checks are run against an API 24 emulator using `adb` UI automation
 `uiautomator dump` / `input tap`). The audit cycle checks Guide Back and
 Languages controls, Free TV/HD shortcuts, Settings toggles and automatic
 source refresh timestamps in `shared_prefs/lucifer_prefs.xml` (`lastRefresh`).
-Universal Search recent searches (9/9), Watch later on preview sheets + Home
+StreamBox sources flow (Settings ? StreamBox sources ? Add Source ? `Add StreamBox source` ? Save ? Reset built-in sources, 14/14 including prefs check), Universal Search recent searches (9/9), Watch later on preview sheets + Home
 row (11/11) and the Downloads & recordings manager (22/22: live progress %
 with size/speed/elapsed/time-left, Cancel removing the `.part`, background
 VOD download completing after leaving the player, completed file listing and
