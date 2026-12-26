@@ -266,9 +266,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
     }
 
     private void openShortcut(String mode) {
-        Intent i = new Intent(this, BrowseActivity.class);
-        i.putExtra(BrowseActivity.EXTRA_SHORTCUT, mode);
-        startActivity(i);
+        com.luciferopensource.iptv.ui.Ui.openShortcut(this, mode);
     }
 
     private Channel heroChannel() {

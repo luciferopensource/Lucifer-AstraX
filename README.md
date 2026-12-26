@@ -42,7 +42,14 @@ All builds are published with SHA-256 hashes in
 > certificate profile before installing. Tizen web widgets cannot host the
 > inbound LAN phone-remote server (the app explains this).
 
-## Latest update — desktop 2.1.18 · TV 0.13.17 · phone 2.1.16
+## Latest update — desktop 2.1.18 · TV 0.13.17 · phone 2.1.17
+
+- **Phone bottom navigation parity:** every phone screen now has six tabs — **Home · Free TV · HD · Guide · Favourites · Settings** — with icons and compact labels that fit a 360dp phone. Free TV and HD open the existing shortcut screens (Free TV = direct playlist URL sources, HD = HD/4K channels), the active tab stays highlighted, and switching Free TV ↔ HD reuses the same screen.
+- **PC / TV top navigation:** Windows desktop 2.1.18 and Android TV / LG webOS / Samsung Tizen 0.13.17 already keep **Home · Free TV · HD · Guide · Favourites** in the shared top bar (Guide stays visible even without Jio sign-in). Their packages are unchanged in this follow-up release. Physical LG TV is still on 0.13.14 (untouched) — its installed version predates the 0.13.15+ nav; published 0.13.17 has all three.
+- **Phone 2.1.17 (code 34)** includes everything from phone 2.1.16: Universal Search recent searches, Watch later, Downloads & recordings manager (background downloads + save-location picker). Verified on API 24 emulator: bottom-nav suite **24/24 PASS** (six tabs on Home/Free TV/HD/Guide/Favourites/Settings/Search, active switching, no FATAL); screenshots confirm labels fit without clipping.
+- Package IDs, signing keys and data unchanged; Windows installer/Tizen WGT remain unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
+## Previous update — desktop 2.1.18 · TV 0.13.17 · phone 2.1.16
 
 - **Powerful Search 2.0 — recent searches:** PCs/TVs and Android phones now remember the last 8 searches. Chips appear while the search box is empty; tap to search again or Clear to forget. Channels + TV Guide programmes + VOD results, HD/4K + language filters and voice search (phone / Android TV) stay as before.
 - **Watch later (watchlist):** new Home row on PC/TV and Android phones. Toggle from VOD search cards and player controls (PC/TV) or the preview sheet and player bookmark (phone); Android TV Watch Next sync includes watch-later items. Continue watching keeps working as before.

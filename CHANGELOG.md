@@ -11,6 +11,22 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.1.18.1] — 2026-12-26 (phone follow-up)
+
+**Platform versions:** Windows desktop **2.1.18** (unchanged) · Android phone **2.1.17 (code 34)** · Android TV / LG webOS / Samsung Tizen **0.13.17 (code 31)** (unchanged).
+
+Release: `updates-20261225-235349` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261225-235349). Report: [`updates/ASTRAX-2.1.18.1-REPORT.md`](updates/ASTRAX-2.1.18.1-REPORT.md).
+
+### Added
+
+- **Android phone bottom navigation (6 tabs):** `Home · Free TV · HD · Guide · Favourites · Settings` on every screen using the bottom bar, with new `ic_free_tv` / `ic_hd` icons and compact 9sp labels that fit a 360dp phone. Free TV and HD open `BrowseActivity` in free / hd shortcut modes; `onNewIntent` switches modes in place and the active tab stays highlighted. Home chips reuse the same shortcut helper.
+
+### Verified
+
+- API 24 emulator (2.1.17 code 34): bottom-nav automation **24/24 PASS** (tabs present and inside screen on Home, Free TV, HD, Guide, Favourites, Settings, Search; Free TV 1460 channels; HD 158 channels; Guide open/return; no FATAL); screenshots reviewed for fit and active highlight.
+- PC/TV shared top nav `Home · Free TV · HD · Guide · Favourites` already present and covered by pc-regression 16/16; unchanged packages reused in this release.
+- Physical TV untouched (still 0.13.14).
+
 ## [2.1.18] — 2026-12-26
 
 **Platform versions:** Windows desktop **2.1.18** · Android phone **2.1.16 (code 33)** · Android TV / LG webOS / Samsung Tizen **0.13.17 (code 31)**.

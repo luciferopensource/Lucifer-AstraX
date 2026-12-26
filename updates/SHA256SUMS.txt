@@ -1,4 +1,4 @@
-ecbd23ec6466893fe1fbcab1b9bf0f3ffb94396f7ec22c8d0bfb69a40bdbbf8f  Lucifer-AstraX-Phone.apk
+67a146aa3555a3eb4518478480a455f3ec1a0153f6374c4b0b3564b5f0f33edc  Lucifer-AstraX-Phone.apk
 057fee9d9b7c7301962814e77309b1255f96ef8c1ad02cab5309c785170eb071  Lucifer-AstraX-Desktop-x64.exe
 f37b85bcbe863c6b36904a818d6fe616503c75fec27f656a3dae4635c39086b7  Lucifer-AstraX-AndroidTV.apk
 04c8f4778d4c7a3b015921e4ff205a8d9bf78a3e70033f5029036fad530afda8  Lucifer-AstraX-webOS-0.13.17.ipk

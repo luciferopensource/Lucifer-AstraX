@@ -80,6 +80,20 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         refreshToolbarLabel();
     };
 
+    public String shortcutMode() {
+        return shortcutMode == null ? "" : shortcutMode;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null) return;
+        setIntent(intent);
+        String sc = intent.getStringExtra(EXTRA_SHORTCUT);
+        String next = "hd".equals(sc) || "free".equals(sc) ? sc : "";
+        if (!next.equals(shortcutMode())) recreate();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

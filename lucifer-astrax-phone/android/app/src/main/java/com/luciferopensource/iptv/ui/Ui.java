@@ -415,11 +415,20 @@ public final class Ui {
         a.startActivity(i);
     }
 
+    public static void openShortcut(Activity a, String mode) {
+        if (mode == null) mode = "";
+        if (a instanceof BrowseActivity && mode.equals(((BrowseActivity) a).shortcutMode())) return;
+        Intent i = new Intent(a, BrowseActivity.class);
+        i.putExtra(BrowseActivity.EXTRA_SHORTCUT, mode);
+        i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        a.startActivity(i);
+    }
+
     public static LinearLayout bottomBar(Activity a, Class<?> selected) {
         Palette p = palette(a);
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(a, 12), dp(a, 4), dp(a, 12), dp(a, 8));
+        wrap.setPadding(dp(a, 8), dp(a, 4), dp(a, 8), dp(a, 8));
         wrap.setClipChildren(false);
         wrap.setClipToPadding(false);
 
@@ -429,11 +438,14 @@ public final class Ui {
         bar.setBackground(surface(a, dp(a, 22)));
         bar.setElevation(dp(a, 10));
         bar.setClipChildren(false);
-        bar.setPadding(dp(a, 6), dp(a, 4), dp(a, 6), dp(a, 4));
-        addTab(a, bar, "Home", R.drawable.ic_home, MainActivity.class, selected, p);
-        addTab(a, bar, "Guide", R.drawable.ic_guide, EpgActivity.class, selected, p);
-        addTab(a, bar, "Favourites", R.drawable.ic_star, FavouritesActivity.class, selected, p);
-        addTab(a, bar, "Settings", R.drawable.ic_settings, SettingsActivity.class, selected, p);
+        bar.setPadding(dp(a, 4), dp(a, 4), dp(a, 4), dp(a, 4));
+        String browseMode = a instanceof BrowseActivity ? ((BrowseActivity) a).shortcutMode() : "";
+        addTab(a, bar, "Home", R.drawable.ic_home, MainActivity.class, selected, p, null, tabActive(a, selected, MainActivity.class));
+        addTab(a, bar, "Free TV", R.drawable.ic_free_tv, BrowseActivity.class, selected, p, "free", "free".equals(browseMode));
+        addTab(a, bar, "HD", R.drawable.ic_hd, BrowseActivity.class, selected, p, "hd", "hd".equals(browseMode));
+        addTab(a, bar, "Guide", R.drawable.ic_guide, EpgActivity.class, selected, p, null, tabActive(a, selected, EpgActivity.class));
+        addTab(a, bar, "Favourites", R.drawable.ic_star, FavouritesActivity.class, selected, p, null, tabActive(a, selected, FavouritesActivity.class));
+        addTab(a, bar, "Settings", R.drawable.ic_settings, SettingsActivity.class, selected, p, null, tabActive(a, selected, SettingsActivity.class));
         wrap.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 62)));
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -442,32 +454,38 @@ public final class Ui {
         return wrap;
     }
 
+    private static boolean tabActive(Activity a, Class<?> selected, Class<?> tabCls) {
+        return selected != null ? tabCls == selected : a.getClass() == tabCls;
+    }
+
     private static void addTab(Activity a, LinearLayout bar, String label, int iconRes,
-                               Class<?> cls, Class<?> selected, Palette p) {
-        boolean active = selected != null ? cls == selected : a.getClass() == cls;
+                               Class<?> cls, Class<?> selected, Palette p, String shortcut, boolean active) {
         LinearLayout item = new LinearLayout(a);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(a, 4), dp(a, 4), dp(a, 4), dp(a, 4));
+        item.setPadding(dp(a, 1), dp(a, 4), dp(a, 1), dp(a, 4));
         item.setContentDescription(label);
-        item.setOnClickListener(v -> start(a, cls));
-        int radius = dp(a, 16);
+        if (shortcut != null) item.setOnClickListener(v -> openShortcut(a, shortcut));
+        else item.setOnClickListener(v -> start(a, cls));
+        int radius = dp(a, 14);
         if (active) {
             int tint = (p.accent & 0x00FFFFFF) | 0x26000000;
             item.setBackground(tap(a, rounded(tint, radius), radius));
         } else {
             item.setBackground(tap(a, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT), radius));
         }
-        ImageView icon = icon(a, iconRes, active ? p.accent : p.text2, 22);
+        ImageView icon = icon(a, iconRes, active ? p.accent : p.text2, 21);
         icon.setBackground(null);
         item.addView(icon);
-        TextView t = text(a, label, 10, active ? p.accent : p.text2);
+        TextView t = text(a, label, 9, active ? p.accent : p.text2);
         t.setGravity(Gravity.CENTER);
         t.setMaxLines(1);
+        t.setIncludeFontPadding(false);
+        t.setPadding(0, dp(a, 2), 0, 0);
         item.addView(t);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        lp.setMargins(dp(a, 2), 0, dp(a, 2), 0);
+        lp.setMargins(dp(a, 1), 0, dp(a, 1), 0);
         bar.addView(item, lp);
     }
 
