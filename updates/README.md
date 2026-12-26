@@ -55,7 +55,14 @@ mirrors the manifest to the repository `main` branch on every publish.
   `com.vistaar.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
-## Latest update — phone 2.2.0 (code 37) · desktop 2.1.19 · TV 0.13.18
+## Latest update — phone 2.2.1 (code 38) · desktop 2.1.19 · TV 0.13.18
+
+- **Audio language fix (multi-audio channels):** saved audio language (e.g. Hindi on Cartoon Network HD+ Hindi, or any multi-language HLS/DASH channel) now actually plays on first open — pehle saved Hindi override apply hone ke baad bhi audio silent reh sakta tha aur English → Hindi retap karne par chalta tha. Ab saved track preferences first READY par phir se apply hoti hain, track groups badalne par re-apply hoti hain, missing/stale override clear ho kar default audio chalti hai, aur language-code/title fallback se purani saved keys (Media3 `hi|Hindi` vs mpv `hin|` / `hi|`) bhi match hoti hain. Audio track clear + select hota hai taaki Media3 ka silent renderer reset ho.
+- **Verified on signed release:** multi-audio HLS channel (English + Italian) — Italian preference saved karke fresh open karne par pehle hi open me Italian selected/active (Media3: `Audio: mp4a.40.2 · it`, Italian group selected; mpv: `Italian ✓` first open), English ↔ Italian manual switching + per-channel persistence; VOD core regression **41/41**; mpv multi-audio HLS audio+video playback. Physical phone/real mouse-wheel aur ARM hardware pehle ki tarah test nahi ho sake (report dekhein).
+- **Includes all 2.2.0 features:** redesigned premium player overlay UI, shared volume + gestures (including horizontal swipe seek), dual engine Media3 + real libmpv (Android 8.0+), Auto-fallback, diagnostics/troubleshooting, controlled engine restart from last position, PiP, speed/aspect/quality/subtitles, `Settings → Player engine / Player gestures`.
+- **Other devices unchanged:** desktop 2.1.19 and Android TV / LG webOS / Samsung Tizen 0.13.18 packages are byte-identical; same phone package ID, signing key and user data. Physical LG TV untouched (0.13.14). Installer/Tizen WGT remain unsigned; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
+## Previous update — phone 2.2.0 (code 37) · desktop 2.1.19 · TV 0.13.18
 
 - **Premium Astro player redesign (Android phone):** layered full-screen video, subtle top info (channel, category/HD, red LIVE badge, NOW/NEXT guide strip with a programme progress line, favourite, watch later, back), compact glass centre controls (play/pause + ±10s or previous/next channel) and a slim bottom strip (thin seek bar or LIVE pill + speaker + quality / audio / subtitles / aspect / More). The old oversized bottom panel and permanently visible full-width volume slider are gone; sleep timer, PiP, record, download, retry, fullscreen, engine diagnostics and troubleshooting live in the clean More sheet (long-press anywhere or ⋮).
 - **Real dual-engine playback:** new engine abstraction with **Media3 / ExoPlayer** and a real **libmpv (native)** adapter (`dev.jdtech.mpv:libmpv:0.5.1` AAR; arm64-v8a, armeabi-v7a, x86, x86_64). `Settings → Player engine` offers **Auto (default, Media3 preferred, mpv only as an eligible fallback)**, Media3, and mpv on Android 8.0+; plus **Auto-fallback** toggle, last-used engine memory, Engine diagnostics (real versions, codecs, tracks, states, fallback count, last error) and Troubleshooting. Switching engine while playing asks first and restarts the same source from the kept position. mpv cannot play DASH/ClearKey streams; Auto uses Media3 for those, and manual mpv shows a clear gate message when fallback is off.
@@ -350,7 +357,7 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 | Platform | Version | Artifact |
 |---|---|---|
-| Android phone | 2.2.0 (code 37) | `Lucifer-AstraX-Phone.apk` |
+| Android phone | 2.2.1 (code 38) | `Lucifer-AstraX-Phone.apk` |
 | Windows desktop | 2.1.12 | `Lucifer-AstraX-Desktop-x64.exe` |
 | Android TV | 0.13.12 (code 26) | `Lucifer-AstraX-AndroidTV.apk` |
 | LG webOS | 0.13.12 | `Lucifer-AstraX-webOS-0.13.12.ipk` |

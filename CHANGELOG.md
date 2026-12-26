@@ -11,6 +11,25 @@ The suite uses a coordinated release number alongside per-platform versions:
 
 Dates use ISO 8601 (`YYYY-MM-DD`) and reflect release dates recorded in release IDs or reports. Pre-AstraX releases (`0.1`–`0.4`) of the upstream frontend are recorded in [`lucifer-astrax/CHANGELOG.md`](lucifer-astrax/CHANGELOG.md).
 
+## [2.2.1] — 2026-12-26 (phone audio language fix)
+
+**Platform versions:** Windows desktop **2.1.19** (unchanged) · Android phone **2.2.1 (code 38)** · Android TV / LG webOS / Samsung Tizen **0.13.18 (code 32)** (unchanged).
+
+Release: `updates-20261226-131057` — [GitHub release](https://github.com/luciferopensource/Lucifer-AstraX/releases/tag/updates-20261226-131057). Report: [`updates/ASTRAX-2.2.1-REPORT.md`](updates/ASTRAX-2.2.1-REPORT.md).
+
+### Fixed
+
+- **Saved audio language now plays on first open (multi-audio channels):** on channels such as Cartoon Network HD+ Hindi, the saved Hindi audio could be selected yet stay silent until the user tapped English and then Hindi again. Saved track preferences are now re-applied on first READY with the fully resolved track groups, re-applied whenever the available track structure changes (HLS/DASH multi-audio groups arriving or refreshing), and a missing/stale audio override is cleared so default audio always plays until the saved track appears.
+- **Real re-selection on first READY:** matching audio overrides are cleared and set again (Media3: a real `TrackSelectionParameters` change instead of an ignored identical override; mpv: `aid=auto` → `aid=<id>`), resetting a silent audio renderer.
+- **Robust audio key matching:** exact `language|title` key first, then language-code fallback (`hi` ↔ `hin`, `it` ↔ `ita`, etc.) and title fallback, so old/current preferences saved by Media3 or mpv (`it|Italian` vs `it|`) still resolve. Diagnostics log records which audio preference was applied or fell back to auto.
+
+### Verified
+
+- Multi-audio HLS test stream (English default + Italian): saved Italian preference applied on **first fresh open** on Media3 (APK 2.2.1, API 24: Audio dialog `Italian ✓`, `Audio: mp4a.40.2 · it`, Italian group selected, READY) and on mpv (API 28: `Italian ✓` on first open, audio out audiotrack, 2 audio tracks); English ↔ Italian manual switching and per-channel persistence work on both.
+- VOD core regression suite on the 2.2.1 APK: **41/41 PASS**.
+- Signed APK: same certificate, package `com.luciferopensource.iptv`, version 2.2.1 (38), size **48,801,941 bytes**, SHA-256 `cfebabe0459b8a3d5f17fe9f573a8c76221c4a8b94f4d9ee8b26fb2a67133f674`.
+- Includes all 2.2.0 features (redesigned player UI, Media3 + libmpv engine abstraction, shared volume, swipe seek, gesture settings, diagnostics, PiP). Other platform packages byte-identical; physical LG TV untouched (0.13.14); DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.
+
 ## [2.2.0] — 2026-12-26 (phone player upgrade)
 
 **Platform versions:** Windows desktop **2.1.19** (unchanged) · Android phone **2.2.0 (code 37)** · Android TV / LG webOS / Samsung Tizen **0.13.18 (code 32)** (unchanged).

@@ -186,6 +186,7 @@ public class PlayerActivity extends BaseActivity {
     private boolean candidateReadyReported;
     private boolean failoverDialogShown;
     private String tracksSig = "";
+    private boolean readyPrefsApplied;
 
     private final AtomicInteger playGeneration = new AtomicInteger();
     private final OkHttpClient licenseHttp = new OkHttpClient.Builder()
@@ -1452,6 +1453,7 @@ public class PlayerActivity extends BaseActivity {
             return;
         }
         tracksSig = "";
+        readyPrefsApplied = false;
         if (!channel.id.equals(candidateChannelId) || candidates.isEmpty()) {
             candidateChannelId = channel.id;
             candidates.clear();
@@ -1854,7 +1856,14 @@ public class PlayerActivity extends BaseActivity {
             stallSince = 0;
             updateProgress();
             scheduleHide();
-            applyTrackPreferences(false);
+            // First READY re-applies the saved track choices on the fully resolved track list
+            // (fixes a silent saved audio language when tracks first appear in stages).
+            if (!readyPrefsApplied) {
+                readyPrefsApplied = true;
+                applyTrackPreferences(true);
+            } else {
+                applyTrackPreferences(false);
+            }
             if (!candidateReadyReported && currentCandidate != null) {
                 candidateReadyReported = true;
                 repo().reportPlayback(currentCandidate.sourceId, true, "", false);
@@ -2290,12 +2299,52 @@ public class PlayerActivity extends BaseActivity {
         return null;
     }
 
+    /** Changes whenever the available track groups/ids/keys change (selected flags excluded). */
+    private String trackStructureSignature(List<PlaybackEngine.TrackInfo> tracks) {
+        if (tracks == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (PlaybackEngine.TrackInfo t : tracks) {
+            sb.append(t.type).append(':').append(t.id).append(':').append(t.key)
+                    .append(':').append(t.height).append(';');
+        }
+        return sb.toString();
+    }
+
+    /** Exact key match first, then a safe language/title fallback for re-labelled audio renditions. */
+    private PlaybackEngine.TrackInfo findAudioTrack(List<PlaybackEngine.TrackInfo> tracks, String key) {
+        PlaybackEngine.TrackInfo exact = findTrack(tracks, PlaybackEngine.TYPE_AUDIO, key);
+        if (exact != null) return exact;
+        if (tracks == null || key == null) return null;
+        int bar = key.indexOf('|');
+        String lang = (bar >= 0 ? key.substring(0, bar) : key).trim().toLowerCase(Locale.ROOT);
+        if (!lang.isEmpty()) {
+            for (PlaybackEngine.TrackInfo t : tracks) {
+                if (t.type != PlaybackEngine.TYPE_AUDIO) continue;
+                String tl = t.language == null ? "" : t.language.trim().toLowerCase(Locale.ROOT);
+                if (!tl.isEmpty() && (tl.equals(lang) || tl.startsWith(lang) || lang.startsWith(tl))) return t;
+            }
+        }
+        String label = (bar >= 0 && bar + 1 < key.length())
+                ? key.substring(bar + 1).trim().toLowerCase(Locale.ROOT) : "";
+        if (!label.isEmpty()) {
+            for (PlaybackEngine.TrackInfo t : tracks) {
+                if (t.type != PlaybackEngine.TYPE_AUDIO) continue;
+                String tl = t.title == null ? "" : t.title.trim().toLowerCase(Locale.ROOT);
+                if (!tl.isEmpty() && tl.equals(label)) return t;
+            }
+        }
+        return null;
+    }
+
     /** Applies saved quality / audio / subtitle choices once tracks are known. */
     private void applyTrackPreferences(boolean force) {
         if (engine == null || channel == null) return;
         List<PlaybackEngine.TrackInfo> tracks = engine.getTracks();
         if (tracks == null || tracks.isEmpty()) return;
-        String sig = trackPrefSignature();
+        // Re-apply not only when preferences change but also when the track list structure
+        // changes (e.g. HLS/DASH live audio groups arriving or refreshing): an override that
+        // points at a vanished TrackGroup would otherwise leave the audio renderer silent.
+        String sig = trackPrefSignature() + "|" + trackStructureSignature(tracks);
         if (!force && sig.equals(tracksSig)) return;
         tracksSig = sig;
 
@@ -2312,8 +2361,21 @@ public class PlayerActivity extends BaseActivity {
 
         String audioPref = prefs.audioPref(channel.id);
         if (!audioPref.isEmpty()) {
-            PlaybackEngine.TrackInfo pick = findTrack(tracks, PlaybackEngine.TYPE_AUDIO, audioPref);
-            if (pick != null) engine.selectTrack(PlaybackEngine.TYPE_AUDIO, pick.id);
+            PlaybackEngine.TrackInfo pick = findAudioTrack(tracks, audioPref);
+            if (pick != null) {
+                // Clear first so a forced re-apply at READY is a real selection change for Media3
+                // (an identical TrackSelectionOverride is ignored and would leave a silent audio
+                // renderer untouched); for mpv this is simply aid=auto followed by aid=<id>.
+                engine.clearTrackOverride(PlaybackEngine.TYPE_AUDIO);
+                engine.selectTrack(PlaybackEngine.TYPE_AUDIO, pick.id);
+                DiagLog.log("player", "audio pref " + audioPref + " -> " + pick.label + " [" + pick.id + "]");
+            } else {
+                // Saved track not available in the current list: clear any stale override so the
+                // default audio keeps playing; it is re-applied as soon as the track appears.
+                engine.clearTrackOverride(PlaybackEngine.TYPE_AUDIO);
+                engine.setAudioLanguageHint(TrackLabels.languageCode(channel.language));
+                DiagLog.log("player", "audio pref " + audioPref + " not found in " + tracks.size() + " tracks, using auto");
+            }
         } else {
             engine.clearTrackOverride(PlaybackEngine.TYPE_AUDIO);
             engine.setAudioLanguageHint(TrackLabels.languageCode(channel.language));
@@ -2396,7 +2458,7 @@ public class PlayerActivity extends BaseActivity {
                 prefs.setAudioPref(channel.id, "");
                 engine.clearTrackOverride(PlaybackEngine.TYPE_AUDIO);
                 engine.setAudioLanguageHint(TrackLabels.languageCode(channel.language));
-                tracksSig = trackPrefSignature();
+                tracksSig = trackPrefSignature() + "|" + trackStructureSignature(engine.getTracks());
                 Ui.toast(this, "Audio: Auto / default");
             } else {
                 String key = keys.get(Math.max(0, Math.min(keys.size() - 1, i)));
