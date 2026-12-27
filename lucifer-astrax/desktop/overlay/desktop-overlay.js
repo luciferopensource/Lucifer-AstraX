@@ -6166,6 +6166,7 @@ function qgBuildChips() {
   var st = qgState
   var chips = []
   chips.push({ type: 'clear', label: 'Clear All' })
+  chips.push({ type: 'now', label: 'Jump to Now' })
   chips.push({ type: 'popular', label: 'Most Popular', active: !!st.popular })
   chips.push({ type: 'forYou', label: 'For You', active: !!st.forYou })
   var seenFav = {}, added = 0
@@ -6646,6 +6647,15 @@ function qgRenderRows() {
       })
     })(ch)
     lcell.appendChild(logo)
+    var p2m = qgMetaOf(ch)
+    var p2cat = String((p2m && p2m.cat) || '').trim() || 'Other'
+    lcell.style.setProperty('--p2cat', p2CatColor(p2cat))
+    lcell.setAttribute('data-cat', p2cat)
+    if (p2HasReminderForChannel(ch)) {
+      var p2bell = qgMakeEl('span', 'vs-qg-bell')
+      p2bell.innerHTML = P2_BELL_SVG
+      lcell.appendChild(p2bell)
+    }
     row.appendChild(lcell)
     var track = qgMakeEl('div', 'vs-qg-track')
     if (model.ph) {
@@ -6683,9 +6693,25 @@ function qgRenderRows() {
         outer.style.width = b.width + 'px'
         outer.setAttribute('data-row', String(abs))
         outer.setAttribute('data-bi', String(bi))
+        var p2rem = p2HasReminderForProgram(ch, p)
         var inner = qgMakeEl('div', 'vs-qg-bb')
+        if (p2rem) {
+          outer.classList.add('vs-qg-hasbell')
+          var p2blkbell = qgMakeEl('span', 'vs-qg-bellblk')
+          p2blkbell.innerHTML = P2_BELL_SVG
+          inner.appendChild(p2blkbell)
+        }
         inner.appendChild(qgMakeEl('div', 'vs-qg-title', p.title || 'Programme'))
         inner.appendChild(qgMakeEl('div', 'vs-qg-time', qgClockLabel(p.start) + ' \u2013 ' + qgClockLabel(p.end)))
+        if (isLive) {
+          var p2pct = Math.max(1, Math.min(100, Math.round((now - p.start) / Math.max(1, p.end - p.start) * 100)))
+          var p2fill = qgMakeEl('div', 'vs-qg-livefill')
+          p2fill.style.width = p2pct + '%'
+          p2fill.setAttribute('data-st', String(p.start))
+          p2fill.setAttribute('data-en', String(p.end))
+          inner.appendChild(p2fill)
+          inner.appendChild(qgMakeEl('span', 'vs-qg-livebadge', 'LIVE'))
+        }
         outer.appendChild(inner)
         ;(function (rowAbs, prog) {
           outer.addEventListener('click', function (ev) {
@@ -6712,6 +6738,7 @@ function qgRenderRows() {
     st.nowLineEl = line
   }
   st.nowVisible = showNow
+  try { p2QgAfterRows() } catch (e) { /* ignore */ }
 }
 function qgRenderEmptyMessage() { /* rows wrap handles the message */ }
 function qgResolveBlock() {
@@ -6873,6 +6900,7 @@ function qgActivateChip(index) {
   if (!st) return
   var chip = st.chips[index]
   if (!chip) return
+  if (chip.type === 'now') { qgJumpToNow(); return }
   if (chip.type === 'back') { qgClose(); return }
   if (chip.type === 'clear') {
     st.lang = ''
@@ -6994,6 +7022,7 @@ function qgSetDay(day) {
   st.winStart = qgDayStart(day) + qgTodHourMs()
   st.focus.time = qgDefaultTime(day)
   st.nowVisible = undefined
+  st.dayAnim = true
 }
 function qgActivate() {
   var st = qgState
@@ -7166,6 +7195,16 @@ function qgBuildShell() {
     st.selEls.push(sel)
     sels.appendChild(sel)
   }
+  var catLegend = qgMakeEl('div', 'vs-qg-catlegend')
+  catLegend.setAttribute('aria-label', 'Category colours')
+  sels.appendChild(catLegend)
+  st.catLegendEl = catLegend
+  var jumpNowBtn = qgMakeEl('div', 'vs-qg-jumpnow', '\u23ED Jump to Now')
+  jumpNowBtn.setAttribute('role', 'button')
+  jumpNowBtn.setAttribute('title', 'Jump to the current time')
+  jumpNowBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); try { qgJumpToNow() } catch (e) { /* ignore */ } })
+  sels.appendChild(jumpNowBtn)
+  st.jumpNowEl = jumpNowBtn
   panel.appendChild(sels)
   var chipBox = qgMakeEl('div', 'vs-qg-chipbox')
   var chips = qgMakeEl('div', 'vs-qg-chips')
@@ -7312,6 +7351,7 @@ function qgTick() {
   if (!st || !st.open) return
   st.tickN = (st.tickN || 0) + 1
   qgUpdateNow()
+  try { p2QgTickProgress() } catch (e) { /* ignore */ }
   var chs = epgChannels()
   var sig = chs.map(function (c) { return c.id }).join(',')
   if (sig !== st.sig) qgRefreshChannels()
@@ -11878,7 +11918,7 @@ function tpShowShortcuts() {
   slOpenModal(function (dlg) {
     var rows = [
       ['Space', 'Play or pause'], ['← / →', 'Seek 10 seconds'], ['↑ / ↓', 'Volume'], ['M', 'Mute or unmute'],
-      ['F', 'Fullscreen'], ['P', 'Picture-in-Picture'], ['T', 'Always-on-top mini player'], ['R', 'Start / stop recording'],
+      ['F', 'Fullscreen'], ['P', 'Picture-in-Picture'], ['T', 'Always-on-top mini player'], ['R', 'Start / stop recording'], ['I', 'Stream info & programme timeline'],
       ['PageUp / PageDown', 'Previous / next channel'], ['0–9', 'Type a channel number, OK to tune'], ['Backspace', 'Last channel'],
       ['?', 'Shortcut help'], ['Ctrl+Shift+N', 'Open new window'], ['Ctrl+1 … Ctrl+5', 'Home, Browse, Favourites, Search, Settings'], ['Esc', 'Back / restore from mini player'],
     ]
@@ -13671,6 +13711,11 @@ tp2Init()
 
     // Top action row (5 circular actions; separate from the 7 media controls).
     var top = apEl('div', 'vs-ap-top')
+    var topMeta = apEl('div', 'vs-ap-topmeta')
+    var clock = apEl('span', 'vs-ap-clock', '')
+    var srcBadge = apEl('span', 'vs-ap-srcbadge', '')
+    topMeta.appendChild(clock); topMeta.appendChild(srcBadge)
+    top.appendChild(topMeta)
     var actions = apEl('div', 'vs-ap-actions')
     actions.appendChild(apCircle('party', AP_ICON.group, 'Watch Together'))
     actions.appendChild(apCircle('external', AP_ICON.external, 'Open in external player'))
@@ -13708,6 +13753,8 @@ tp2Init()
     play.innerHTML = apSvg(AP_ICON.play, 24)
     play.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); apTogglePlay() })
     left.appendChild(play)
+    var barName = apEl('span', 'vs-ap-barname', '')
+    left.appendChild(barName)
     left.appendChild(apMediaBtn('aspect', AP_ICON.aspect, 'Aspect ratio'))
     left.appendChild(apMediaBtn('speed', AP_ICON.speed, 'Playback speed'))
     left.appendChild(apMediaBtn('subs', AP_ICON.cc, 'Subtitles'))
@@ -13717,6 +13764,11 @@ tp2Init()
     controls.appendChild(left)
 
     var right = apEl('div', 'vs-ap-right')
+    var watchStart = apEl('button', 'vs-ap-watchstart is-hidden', 'Watch from start')
+    watchStart.type = 'button'; watchStart.setAttribute('data-ap-key', 'watchstart'); watchStart.setAttribute('data-f', '')
+    watchStart.setAttribute('aria-label', 'Watch from start'); watchStart.setAttribute('title', 'Watch from start')
+    watchStart.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); p2WatchFromStart() })
+    right.appendChild(watchStart)
     var mute = apEl('button', 'vs-ap-mute')
     mute.type = 'button'; mute.setAttribute('data-ap-key', 'mute'); mute.setAttribute('data-f', '')
     mute.setAttribute('aria-label', 'Mute or unmute'); mute.setAttribute('title', 'Mute / Unmute (M)')
@@ -13764,6 +13816,7 @@ tp2Init()
       title: title, meta: meta, nowNext: nowNext, seek: seek, fill: seek.querySelector('.vs-ap-fill'),
       knob: seek.querySelector('.vs-ap-knob'), track: seek.querySelector('.vs-ap-track'),
       livebar: livebar, liveTxt: livebar.querySelector('.vs-ap-livetxt'), play: play, mute: mute,
+      barName: barName, watchStart: watchStart, clock: clock, srcBadge: srcBadge,
       volbar: volbar, volfill: volbar.querySelector('.vs-ap-volfill'), volknob: volbar.querySelector('.vs-ap-volknob'),
       volpct: volbar.querySelector('.vs-ap-volpct'), time: time,
     }
@@ -14134,6 +14187,7 @@ tp2Init()
       ap.ui.nowNext.innerHTML = nn
       ap.ui.nowNext.style.display = nn ? '' : 'none'
     }
+    try { p2ApCatchupUpdate() } catch (e) { /* ignore */ }
   }
   function apEscape(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] }) }
 
@@ -15156,6 +15210,13 @@ tp2Init()
     var lead = apEl('p', 'vs-ap-infosub')
     lead.textContent = (ch && ch.name ? ch.name : 'Current stream') + (apIsLive() ? ' · LIVE' : ' · VOD') + (v && v.videoWidth ? (' · ' + v.videoWidth + ' × ' + v.videoHeight) : '')
     body.appendChild(lead)
+    var tlSec = apEl('div', 'vs-ap-sec vs-ap-tlsec')
+    tlSec.appendChild(apEl('h4', '', 'PROGRAMME TIMELINE'))
+    var tlHost = apEl('div', 'vs-ap-tl')
+    tlSec.appendChild(tlHost)
+    tlHost.innerHTML = '<div class="vs-ap-empty">Loading guide\u2026</div>'
+    body.appendChild(tlSec)
+    try { p2ApInfoTimeline(tlHost, ch) } catch (e) { /* ignore */ }
     var secs = [
       ['SOURCE', data.source], ['VIDEO', data.video], ['AUDIO', data.audio], ['SUBTITLE', data.subtitle], ['PLAYBACK', data.playback],
     ]
@@ -15549,12 +15610,16 @@ tp2Init()
       var player = document.querySelector('.screen.player')
       if (!player || ev.ctrlKey || ev.metaKey || ev.altKey) return
       if (isTyping(ev.target)) return
+      // A dialog opened over the player (shortcuts, option pickers, prompts) owns
+      // the keyboard first: without this, Escape closed the player panel behind it.
+      if (document.querySelector('.dlg-bg')) return
       var k = ev.key || '', code = ev.keyCode || ev.which || 0
       var dt = document.getElementById('lucifer-tv-update')
       if (dt) return
       // Panel-open handling works on mouse/keyboard/TV.
       if (ap.panel) {
         if (apIsBackKey(ev)) { apSwallow(ev); ap.handledKeyup[code] = Date.now(); apClosePanel(); return }
+        if (!isTV && (k === 'i' || k === 'I') && ap.panel === 'info') { apSwallow(ev); ap.handledKeyup[code] = Date.now(); apClosePanel(); return }
         if (isTV) {
           var handled = false
           if (apIsOkKey(ev)) { handled = true; apSwallow(ev); ap.handledKeyup[code] = Date.now(); if (!ev.repeat) apTvActivate() }
@@ -15619,6 +15684,7 @@ tp2Init()
       }
       if (k === 'm' || k === 'M') { apSwallow(ev); toggleMute(); apSyncVolume(); apShowHud(); return }
       if (k === 'f' || k === 'F') { apSwallow(ev); toggleFullscreen(); apShowHud(); return }
+      if (k === 'i' || k === 'I') { apSwallow(ev); apShowHud(); if (ap.panel === 'info') apClosePanel(); else apOpenPanel('info'); return }
       if (k === 'c' || k === 'C') { apSwallow(ev); apOpenPanel('subs'); return }
     }, true)
     window.addEventListener('keyup', function (ev) {
@@ -15759,6 +15825,7 @@ tp2Init()
   }
 
   apEnsureCss()
+  try { window.__luciferAstraAp = ap; window.__luciferAstraApChannel = apChannel } catch (e) { /* ignore */ }
   setInterval(function () { try { apTick() } catch (e) { /* ignore */ } }, 180)
 })()
 
@@ -16294,6 +16361,8 @@ tp2Init()
     if (!list.length) {
       if (p1OnNowEl && p1OnNowEl.parentNode) p1OnNowEl.parentNode.removeChild(p1OnNowEl)
       p1OnNowEl = null; p1OnNowSig = ''
+      // Channel metadata may still be filling in (fresh profile / scan): retry on the next tick.
+      p1OnNowChecked = 0
       return
     }
     if (!p1OnNowEl) {
@@ -16894,5 +16963,406 @@ tp2Init()
   p1EnsureStyle()
   p1InstallFitRoot()
   /* LUCIFER_PHASE1_END */
+
+  /* LUCIFER_PHASE2_BEGIN */
+  /* ------------------------------------------------------------------ *
+   *  Phase 2 polish (shared TV / Desktop overlay)
+   *  - Astra player: unified glass control bar, big Play + channel name +
+   *    "Watch from start" (catch-up), top-right clock + source badge,
+   *    Info sheet programme timeline (I on desktop)
+   *  - Zap preview pane: Now / Next programme info + live progress while
+   *    focusing channels in Free TV / HD / Jio TV lists
+   *  - Quick Guide: Jump to Now, live programme highlight + progress,
+   *    category colour legend, reminder bells, smooth day switching
+   * ------------------------------------------------------------------ */
+  const P2_BELL_PATH = 'M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6v-5a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2z'
+  const P2_BELL_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="' + P2_BELL_PATH + '"></path></svg>'
+  const P2_CAT_COLOURS = { 'News': '#3b82f6', 'Entertainment': '#a855f7', 'Movies': '#f43f5e', 'Sports': '#22c55e', 'Kids': '#f59e0b', 'Music': '#ec4899', 'Devotional': '#eab308', 'Knowledge': '#06b6d4', 'Documentary': '#14b8a6', 'Lifestyle': '#fb7185', 'Business': '#64748b', 'Shopping': '#f97316', 'Other': '#94a3b8' }
+  const P2_CAT_PALETTE = ['#3b82f6', '#a855f7', '#f43f5e', '#22c55e', '#f59e0b', '#ec4899', '#14b8a6', '#f97316', '#06b6d4', '#8b5cf6']
+  let p2StyleDone = false
+  function p2CatColor(cat) {
+    const c = String(cat || '').trim()
+    if (P2_CAT_COLOURS[c]) return P2_CAT_COLOURS[c]
+    let h = 0
+    for (let i = 0; i < c.length; i++) h = (h * 31 + c.charCodeAt(i)) >>> 0
+    return P2_CAT_PALETTE[h % P2_CAT_PALETTE.length]
+  }
+  function p2EnsureStyle() {
+    if (p2StyleDone || document.getElementById('vs-p2-style')) { p2StyleDone = true; return }
+    p2StyleDone = true
+    try {
+      const st = document.createElement('style')
+      st.id = 'vs-p2-style'
+      st.textContent = [
+        /* ---- Astra player: unified glass bar ---- */
+        '.vs-ap .vs-ap-controls{height:76px;padding:6px 16px 6px 10px;border-radius:38px;background:rgba(12,14,20,.60);border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 52px rgba(0,0,0,.5);backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);gap:14px;pointer-events:auto}',
+        'html:not(.vs-glass-on) .vs-ap .vs-ap-controls{background:rgba(14,16,22,.94);backdrop-filter:none;-webkit-backdrop-filter:none}',
+        '.vs-ap .vs-ap-play{width:52px;height:52px;margin-right:2px}',
+        '.vs-ap .vs-ap-barname{font-size:21px;font-weight:650;letter-spacing:-.01em;max-width:270px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;margin:0 8px 0 4px;text-shadow:0 1px 6px rgba(0,0,0,.5);flex:none}',
+        '.vs-ap .vs-ap-btn{width:46px;height:46px}',
+        '.vs-ap .vs-ap-watchstart{display:inline-flex!important;align-items:center;gap:8px;height:46px;padding:0 18px;border-radius:23px;background:rgba(255,255,255,.14)!important;border:1px solid rgba(255,255,255,.18)!important;color:#fff!important;font:650 17px/1 inherit;white-space:nowrap;flex:none;transition:background .15s ease,transform .15s ease}',
+        '.vs-ap .vs-ap-watchstart:hover{background:rgba(255,255,255,.25)!important}',
+        '.vs-ap .vs-ap-watchstart.vs-ap-focus{box-shadow:0 0 0 3px rgba(255,255,255,.95),0 0 0 6px rgba(229,50,107,.65)!important}',
+        '.vs-ap .vs-ap-watchstart.is-hidden{display:none!important}',
+        '.vs-ap .vs-ap-topmeta{position:absolute;right:330px;top:31px;display:flex;align-items:center;gap:10px;pointer-events:none;font-size:16px;font-weight:650;color:#fff;letter-spacing:.01em}',
+        '.vs-ap .vs-ap-clock,.vs-ap .vs-ap-srcbadge{padding:8px 14px;border-radius:999px;background:rgba(12,14,20,.62);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}',
+        '.vs-ap .vs-ap-clock{font-variant-numeric:tabular-nums}',
+        '.vs-ap .vs-ap-srcbadge{max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#dbe6ff}',
+        '.vs-ap .vs-ap-srcbadge:empty{display:none}',
+        /* ---- Info sheet programme timeline ---- */
+        '.vs-ap-panel-host .vs-ap-tlsec{margin-bottom:20px}',
+        '.vs-ap-panel-host .vs-ap-tl{display:flex;flex-direction:column;gap:8px}',
+        '.vs-ap-panel-host .vs-ap-tlrow{display:flex;align-items:center;gap:14px;padding:11px 14px;border-radius:12px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07)}',
+        '.vs-ap-panel-host .vs-ap-tlrow.cur{border-color:rgba(229,50,107,.55);background:rgba(229,50,107,.10)}',
+        '.vs-ap-panel-host .vs-ap-tltime{flex:none;width:118px;font:600 14px "Roboto Mono",Consolas,monospace;color:#cfd6e3}',
+        '.vs-ap-panel-host .vs-ap-tlmain{flex:1;min-width:0}',
+        '.vs-ap-panel-host .vs-ap-tltitle{font-size:18px;font-weight:650;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+        '.vs-ap-panel-host .vs-ap-tlmeta{font-size:14px;color:#aeb6c4;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+        '.vs-ap-panel-host .vs-ap-tlbar{height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden;margin-top:7px}',
+        '.vs-ap-panel-host .vs-ap-tlbar i{display:block;height:100%;background:linear-gradient(90deg,#ff2d78,#ffb43b)}',
+        '.vs-ap-panel-host .vs-ap-tllive{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.06em;padding:2px 7px;border-radius:5px;background:#ff2d55;color:#fff;margin-left:8px;vertical-align:middle}',
+        /* ---- Zap preview: programme info in the list preview pane ---- */
+        '.col-aside .vs-p2-pinfo{margin:8px 0 2px;padding:10px 13px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09)}',
+        '.col-aside .vs-p2-pinfo .now{font-size:16px;font-weight:650;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+        '.col-aside .vs-p2-pinfo .now b,.col-aside .vs-p2-pinfo .next b{font-size:11px;font-weight:800;letter-spacing:.08em;color:#ff8a3d;margin-right:8px}',
+        '.col-aside .vs-p2-pinfo .next{font-size:14px;color:#cfd6e3;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+        '.col-aside .vs-p2-pinfo .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden;margin-top:7px}',
+        '.col-aside .vs-p2-pinfo .bar i{display:block;height:100%;background:linear-gradient(90deg,#ff2d78,#ffb43b);transition:width .6s linear}',
+        '.col-aside .vs-p2-pinfo .none{font-weight:500;color:#98a1b1}',
+        /* ---- Quick Guide upgrades ---- */
+        '.vs-qg .vs-qg-catlegend{display:flex;align-items:center;gap:13px;margin-left:auto;padding:0 4px;height:48px;overflow:hidden;white-space:nowrap}',
+        '.vs-qg .vs-qg-catlegend .lg{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:650;color:#e9eef8;white-space:nowrap}',
+        '.vs-qg .vs-qg-catlegend .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}',
+        '.vs-qg .vs-qg-jumpnow{height:48px;padding:0 18px;margin-left:14px;border-radius:12px;background:#3d68ee;color:#fff;font-size:18px;font-weight:700;display:inline-flex;align-items:center;gap:7px;flex:none;cursor:pointer;box-shadow:0 6px 18px rgba(61,104,238,.35)}',
+        '.vs-qg .vs-qg-jumpnow:hover{background:#4f79f5}',
+        '.vs-qg .vs-qg-bb{position:relative;overflow:hidden}',
+        '.vs-qg .vs-qg-livefill{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,#3d68ee,#8ab4ff);border-radius:2px;pointer-events:none;transition:width .6s linear}',
+        '.vs-qg .vs-qg-livebadge{position:absolute;right:8px;top:7px;font-size:11px;font-weight:800;letter-spacing:.08em;padding:2px 6px;border-radius:4px;background:#ff2d55;color:#fff;line-height:1.2}',
+        '.vs-qg .vs-qg-blk.vs-qg-live .vs-qg-bb{background:linear-gradient(180deg,rgba(44,58,104,.97),rgba(28,36,60,.97))!important;border-color:rgba(109,147,255,.6)!important;box-shadow:inset 3px 0 0 #6f93ff}',
+        '.vs-qg .vs-qg-blk.vs-qg-live .vs-qg-time{display:block}',
+        '.vs-qg .vs-qg-blk.vs-qg-live .vs-qg-title{padding-right:46px}',
+        '.vs-qg .vs-qg-blk.vs-qg-hasbell .vs-qg-title{padding-left:26px}',
+        '.vs-qg .vs-qg-lcell{position:relative}',
+        '.vs-qg .vs-qg-lcell:after{content:"";position:absolute;left:0;top:16px;bottom:16px;width:4px;border-radius:3px;background:var(--p2cat,transparent)}',
+        '.vs-qg .vs-qg-bell{position:absolute;right:0;bottom:2px;z-index:3;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:rgba(8,10,16,.92);color:#ffd166;box-shadow:0 0 0 1px rgba(255,209,102,.6)}',
+        '.vs-qg .vs-qg-bellblk{position:absolute;left:6px;top:50%;transform:translateY(-50%);z-index:2;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:rgba(8,10,16,.72);color:#ffd166}',
+        '@keyframes vs-qg-dayin{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}',
+        '.vs-qg .vs-qg-dayin{animation:vs-qg-dayin .3s cubic-bezier(.2,.8,.2,1)}',
+      ].join('\n')
+      ;(document.head || document.documentElement).appendChild(st)
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Player HUD: clock / source badge, Watch from start, glass bar
+   * ------------------------------------------------------------------ */
+  let p2Catch = { id: '', at: 0, prog: null, ch: null, loading: false }
+  function p2ApCatchupUpdate() {
+    const apx = window.__luciferAstraAp
+    if (!apx || !apx.ui) return
+    try {
+      const d = new Date()
+      let hh = d.getHours()
+      const mm = d.getMinutes()
+      const apn = hh >= 12 ? 'PM' : 'AM'
+      hh = hh % 12
+      if (hh === 0) hh = 12
+      const ck = hh + ':' + (mm < 10 ? '0' : '') + mm + ' ' + apn
+      if (apx.ui.clock && apx.ui.clock.textContent !== ck) apx.ui.clock.textContent = ck
+    } catch (e) { /* ignore */ }
+    const ch = (typeof window.__luciferAstraApChannel === 'function') ? window.__luciferAstraApChannel() : null
+    if (apx.ui.srcBadge) {
+      let sn = ''
+      try {
+        if (ch) {
+          const sid = ch.__srcCurrent || ''
+          if (sid) {
+            const list = (window.__vistaarSourceApi && typeof window.__vistaarSourceApi.list === 'function') ? (window.__vistaarSourceApi.list() || []) : []
+            for (let i = 0; i < list.length; i++) if (String(list[i].id) === String(sid)) { sn = String(list[i].name || sid); break }
+          }
+          if (!sn && ch.url) sn = 'Free TV'
+          if (!sn && !ch.url && ch.__vod) sn = 'VOD'
+          if (!sn && !ch.url) sn = 'Jio TV'
+        }
+      } catch (e) { sn = '' }
+      if (apx.ui.srcBadge.textContent !== sn) apx.ui.srcBadge.textContent = sn
+    }
+    if (apx.ui.barName && ch) {
+      const nm = String(ch.name || '')
+      if (apx.ui.barName.textContent !== nm) apx.ui.barName.textContent = nm
+    }
+    const ws = apx.ui.watchStart
+    if (!ws) return
+    const id = ch ? String(ch.id || '') : ''
+    if (!id) { ws.classList.add('is-hidden'); p2Catch.id = ''; p2Catch.prog = null; return }
+    const now = Date.now()
+    if (p2Catch.id !== id || now - p2Catch.at > 30000) {
+      p2Catch.id = id; p2Catch.at = now; p2Catch.prog = null; p2Catch.ch = ch; p2Catch.loading = true
+      ws.classList.add('is-hidden')
+      try {
+        epgLoad(ch, 0).then(function (list) {
+          if (p2Catch.id !== id) return
+          p2Catch.loading = false
+          const nn = epgNowNextFrom(list || [], Date.now())
+          p2Catch.prog = nn.cur || null
+          const can = !!(p2Catch.prog && epgCatchupPossible(ch, p2Catch.prog))
+          ws.classList.toggle('is-hidden', !can)
+          ws.title = can ? ('Watch from start: ' + (p2Catch.prog.title || '')) : 'Watch from start'
+        }).catch(function () { if (p2Catch.id === id) { p2Catch.loading = false; p2Catch.prog = null; ws.classList.add('is-hidden') } })
+      } catch (e) { p2Catch.loading = false }
+    } else if (p2Catch.prog && p2Catch.ch) {
+      let can = false
+      try { can = epgCatchupPossible(p2Catch.ch, p2Catch.prog) } catch (e) { can = false }
+      ws.classList.toggle('is-hidden', !can)
+      ws.title = can ? ('Watch from start: ' + (p2Catch.prog.title || '')) : 'Watch from start'
+    } else if (!p2Catch.loading) {
+      ws.classList.add('is-hidden')
+    }
+  }
+  function p2WatchFromStart() {
+    if (!p2Catch.ch || !p2Catch.prog || !p2Catch.ch.id) { toast('No programme to restart right now'); return }
+    try { epgPlayCatchup(p2Catch.ch, p2Catch.prog) } catch (e) { toast('Could not start catch-up') }
+  }
+  function p2ApInfoTimeline(host, ch) {
+    if (!host || !ch) return
+    host.innerHTML = '<div class="vs-ap-empty">Loading guide\u2026</div>'
+    try {
+      epgLoad(ch, 0).then(function (list) {
+        if (!host.isConnected) return
+        const now = Date.now()
+        const nn = epgNowNextFrom(list || [], now)
+        const upcoming = (list || []).filter(function (p) { return p && p.start > now }).sort(function (a, b) { return a.start - b.start }).slice(0, 3)
+        if (!nn.cur && !upcoming.length) { host.innerHTML = '<div class="vs-ap-empty">No programme guide for this channel.</div>'; return }
+        let html = ''
+        if (nn.cur) {
+          const pct = Math.max(2, Math.min(100, Math.round((now - nn.cur.start) / Math.max(1, nn.cur.end - nn.cur.start) * 100)))
+          let can = false
+          try { can = epgCatchupPossible(ch, nn.cur) } catch (e) { can = false }
+          html += '<div class="vs-ap-tlrow cur"><div class="vs-ap-tltime">' + scEsc(p1Clock(nn.cur.start)) + ' \u2013 ' + scEsc(p1Clock(nn.cur.end)) + '</div><div class="vs-ap-tlmain"><div class="vs-ap-tltitle">' + scEsc(nn.cur.title || '') + '<span class="vs-ap-tllive">LIVE</span></div><div class="vs-ap-tlmeta">' + pct + '% complete \u00b7 ' + Math.max(1, Math.round((nn.cur.end - now) / 60000)) + ' min left' + (can ? ' \u00b7 catch-up available' : '') + '</div><div class="vs-ap-tlbar"><i style="width:' + pct + '%"></i></div></div></div>'
+        }
+        const starts = nn.nxt ? [nn.nxt] : []
+        upcoming.forEach(function (p) { if (!starts.some(function (x) { return x.start === p.start && x.title === p.title })) starts.push(p) })
+        starts.slice(0, 3).forEach(function (p) {
+          html += '<div class="vs-ap-tlrow"><div class="vs-ap-tltime">' + scEsc(p1Clock(p.start)) + ' \u2013 ' + scEsc(p1Clock(p.end)) + '</div><div class="vs-ap-tlmain"><div class="vs-ap-tltitle">' + scEsc(p.title || '') + '</div>' + (p.desc ? '<div class="vs-ap-tlmeta">' + scEsc(String(p.desc).slice(0, 140)) + '</div>' : '') + '</div></div>'
+        })
+        host.innerHTML = html
+      }).catch(function () { if (host.isConnected) host.innerHTML = '<div class="vs-ap-empty">Guide is not available for this channel.</div>' })
+    } catch (e) { host.innerHTML = '<div class="vs-ap-empty">Guide is not available for this channel.</div>' }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Zap preview: Now / Next info + progress in the list preview pane
+   * ------------------------------------------------------------------ */
+  const p2PInfo = { el: null, key: '', at: 0, val: null }
+  function p2PInfoPaint() {
+    if (!p2PInfo.el) return
+    const val = p2PInfo.val
+    const now = Date.now()
+    const nowEl = p2PInfo.el.querySelector('.now')
+    const nextEl = p2PInfo.el.querySelector('.next')
+    const bar = p2PInfo.el.querySelector('.bar')
+    if (!val) {
+      nowEl.innerHTML = '<b>GUIDE</b><span class="none">Loading programme info\u2026</span>'
+      nextEl.style.display = 'none'; bar.style.display = 'none'
+      return
+    }
+    if (val.cur) {
+      const pct = Math.max(2, Math.min(100, Math.round((now - val.cur.start) / Math.max(1, val.cur.end - val.cur.start) * 100)))
+      nowEl.innerHTML = '<b>NOW</b>' + scEsc(val.cur.title || '') + ' \u00b7 ' + scEsc(p1Clock(val.cur.start)) + ' \u2013 ' + scEsc(p1Clock(val.cur.end))
+      bar.style.display = ''
+      const f = bar.querySelector('i'); if (f) f.style.width = pct + '%'
+    } else {
+      nowEl.innerHTML = '<b>GUIDE</b><span class="none">No programme info for this channel</span>'
+      bar.style.display = 'none'
+    }
+    if (val.nxt) {
+      nextEl.innerHTML = '<b>NEXT</b>' + scEsc(val.nxt.title || '') + ' \u00b7 ' + scEsc(p1Clock(val.nxt.start))
+      nextEl.style.display = ''
+    } else nextEl.style.display = 'none'
+  }
+  function p2PreviewInfoTick() {
+    const v = window.__v
+    if (!v || !v.App) return
+    const nm = v.App.name
+    const ok = (nm === 'freetv' || nm === 'hd' || nm === 'jiotv')
+    const aside = ok ? document.querySelector('.screen .col-aside') : null
+    const ch = ok && v.Free ? v.Free.preview : null
+    if (!aside || !ch || !ch.id || document.querySelector('.dlg-bg')) {
+      if (p2PInfo.el && p2PInfo.el.parentNode) p2PInfo.el.parentNode.removeChild(p2PInfo.el)
+      p2PInfo.el = null; p2PInfo.key = ''
+      return
+    }
+    if (p2PInfo.el && p2PInfo.el.parentNode !== aside) { try { p2PInfo.el.parentNode.removeChild(p2PInfo.el) } catch (e) { /* ignore */ } p2PInfo.el = null }
+    if (!p2PInfo.el) {
+      p2PInfo.el = document.createElement('div')
+      p2PInfo.el.className = 'vs-p2-pinfo'
+      p2PInfo.el.innerHTML = '<div class="now"></div><div class="bar"><i style="width:0%"></i></div><div class="next"></div>'
+      const meta = aside.querySelector('.meta')
+      if (meta && meta.parentNode === aside) aside.insertBefore(p2PInfo.el, meta.nextSibling)
+      else aside.appendChild(p2PInfo.el)
+    }
+    const id = String(ch.id || '')
+    if (p2PInfo.key !== id) { p2PInfo.key = id; p2PInfo.at = 0; p2PInfo.val = null }
+    const now = Date.now()
+    if (now - p2PInfo.at > 20000 || !p2PInfo.val) {
+      p2PInfo.at = now
+      try {
+        epgLoad(ch, 0).then(function (list) {
+          if (p2PInfo.key !== id) return
+          p2PInfo.val = epgNowNextFrom(list || [], Date.now())
+          p2PInfo.at = Date.now()
+          p2PInfoPaint()
+        }).catch(function () { if (p2PInfo.key === id) { p2PInfo.val = { cur: null, nxt: null }; p2PInfoPaint() } })
+      } catch (e) { p2PInfo.val = { cur: null, nxt: null } }
+    }
+    p2PInfoPaint()
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Quick Guide upgrades
+   * ------------------------------------------------------------------ */
+  function p2HasReminderForChannel(ch) {
+    if (!ch) return false
+    let list = []
+    try { list = (typeof epgReminders !== 'undefined' && epgReminders) ? epgReminders : [] } catch (e) { list = [] }
+    const cid = String(ch.id || '')
+    let tvg = ''
+    try { tvg = epgIdOf(ch) || '' } catch (e) { tvg = '' }
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i]
+      if (!r) continue
+      if ((r.channelId && cid && String(r.channelId) === cid) || (tvg && r.channelTvgId && String(r.channelTvgId) === tvg)) return true
+    }
+    return false
+  }
+  function p2HasReminderForProgram(ch, p) {
+    if (!ch || !p) return false
+    let list = []
+    try { list = (typeof epgReminders !== 'undefined' && epgReminders) ? epgReminders : [] } catch (e) { list = [] }
+    const cid = String(ch.id || '')
+    let tvg = ''
+    try { tvg = epgIdOf(ch) || '' } catch (e) { tvg = '' }
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i]
+      if (!r) continue
+      const sameCh = (r.channelId && cid && String(r.channelId) === cid) || (tvg && r.channelTvgId && String(r.channelTvgId) === tvg)
+      if (sameCh && Math.abs(Number(r.startMs) - Number(p.start)) < 90000) return true
+    }
+    return false
+  }
+  function qgJumpToNow() {
+    const st = qgState
+    if (!st || !st.open) return
+    const now = Date.now()
+    st.day = 0
+    try { window.__luciferGuideDay = 0 } catch (e) { /* ignore */ }
+    const dayStart = qgDayStart(0)
+    let ws = Math.floor((now - QG_WINDOW_MS / 2) / QG_SLOT_MS) * QG_SLOT_MS
+    if (ws < dayStart) ws = dayStart
+    st.winStart = ws
+    st.todHour = ws - dayStart
+    st.focus.time = now
+    st.focus.zone = 'grid'
+    st.dayAnim = true
+    st.nowVisible = undefined
+    qgRenderAll()
+    qgEnsureLoads()
+  }
+  function p2QgUpdateLegend() {
+    const st = qgState
+    if (!st || !st.catLegendEl) return
+    const seen = {}
+    const items = []
+    for (let i = st.rowOffset; i < st.rowOffset + QG_ROWS && i < st.filtered.length; i++) {
+      let cat = ''
+      try { cat = String((qgMetaOf(st.filtered[i]) || {}).cat || '').trim() } catch (e) { cat = '' }
+      if (!cat || seen[cat]) continue
+      seen[cat] = 1
+      items.push(cat)
+    }
+    const html = items.slice(0, 5).map(function (cat) {
+      return '<span class="lg"><i class="dot" style="background:' + p2CatColor(cat) + '"></i>' + scEsc(cat) + '</span>'
+    }).join('')
+    if (st.catLegendEl.__sig !== html) {
+      st.catLegendEl.__sig = html
+      st.catLegendEl.innerHTML = html
+    }
+  }
+  function p2QgAfterRows() {
+    const st = qgState
+    if (!st) return
+    try { p2QgUpdateLegend() } catch (e) { /* ignore */ }
+    if (st.dayAnim) {
+      st.dayAnim = false
+      try {
+        const els = [st.rowsWrap, st.headTrack]
+        els.forEach(function (el) {
+          if (!el) return
+          el.classList.remove('vs-qg-dayin')
+          void el.offsetWidth
+          el.classList.add('vs-qg-dayin')
+          setTimeout(function () { try { el.classList.remove('vs-qg-dayin') } catch (e) { /* ignore */ } }, 430)
+        })
+      } catch (e) { /* ignore */ }
+    }
+  }
+  function p2QgTickProgress() {
+    const st = qgState
+    if (!st || !st.rowsWrap) return
+    let rsig = ''
+    try { rsig = ((typeof epgReminders !== 'undefined' && epgReminders) ? epgReminders : []).map(function (r) { return String(r.id || '') }).join('|') } catch (e) { rsig = '' }
+    if (st.__p2RemSig !== rsig) {
+      st.__p2RemSig = rsig
+      qgRenderRows()
+      qgApplyFocus()
+      return
+    }
+    const now = Date.now()
+    const fills = st.rowsWrap.querySelectorAll('.vs-qg-livefill')
+    for (let i = 0; i < fills.length; i++) {
+      const f = fills[i]
+      const a = Number(f.getAttribute('data-st'))
+      const b = Number(f.getAttribute('data-en'))
+      if (!(b > a)) continue
+      const pct = Math.max(1, Math.min(100, Math.round((now - a) / (b - a) * 100)))
+      const w = pct + '%'
+      if (f.style.width !== w) f.style.width = w
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Tick + init + test hooks
+   * ------------------------------------------------------------------ */
+  let p2Ticks = 0
+  function p2Tick() {
+    p2Ticks++
+    try { p2PreviewInfoTick() } catch (e) { /* ignore */ }
+  }
+  function p2Init() {
+    p2EnsureStyle()
+    setInterval(function () { try { p2Tick() } catch (e) { /* ignore */ } }, 450)
+    setTimeout(function () { try { p2Tick() } catch (e) { /* ignore */ } }, 900)
+  }
+  p2Init()
+  window.__luciferPhase2 = {
+    state: function () {
+      return {
+        catchId: p2Catch.id, catchTitle: p2Catch.prog ? p2Catch.prog.title : '', catchLoading: p2Catch.loading,
+        pinfo: p2PInfo.el ? p2PInfo.el.innerText.replace(/\s+/g, ' ').slice(0, 200) : '',
+        bellSvg: P2_BELL_SVG.length, jumpNow: !!(qgState && qgState.jumpNowEl),
+      }
+    },
+    jumpToNow: qgJumpToNow, catColor: p2CatColor, watchFromStart: p2WatchFromStart,
+    infoTimeline: p2ApInfoTimeline, tick: p2Tick,
+    _test: {
+      forceCatch: function (id, title) {
+        p2Catch.id = String(id); p2Catch.at = Date.now() + 3600000; p2Catch.ch = { id: String(id), name: 'Test' }
+        p2Catch.prog = { title: title || 'Current show', catchupUrl: 'https://example.invalid/catchup.m3u8' }; p2Catch.loading = false
+      },
+      resetCatch: function () { p2Catch.id = ''; p2Catch.at = 0; p2Catch.prog = null; p2Catch.ch = null; p2Catch.loading = false },
+    },
+  }
+  p2EnsureStyle()
+  /* LUCIFER_PHASE2_END */
 
 })()
