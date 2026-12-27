@@ -410,7 +410,7 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         if (c == null || c.streams == null) return false;
         for (String sid : c.streams.keySet()) {
             com.luciferopensource.iptv.data.SourceConfig src = com.luciferopensource.iptv.data.Sources.byId(sid);
-            if (src != null && src.isDirectPlaylist()) return true;
+            if (src != null && (src.isDirectPlaylist() || com.luciferopensource.iptv.data.Sources.isValidToken(src.token()))) return true;
         }
         return false;
     }
