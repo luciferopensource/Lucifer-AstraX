@@ -75,6 +75,7 @@ import com.luciferopensource.iptv.ui.Ui;
 
 import java.io.IOException;
 import java.net.URL;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -98,6 +99,9 @@ public class PlayerActivity extends BaseActivity {
     public static final String EXTRA_INDEX = "channel_index";
     public static final String EXTRA_CATCHUP_URL = "catchup_url";
     public static final String EXTRA_CATCHUP_TITLE = "catchup_title";
+    /** Phase 4: play a downloaded file offline (absolute path on disk). */
+    public static final String EXTRA_LOCAL_FILE = "local_file";
+    public static final String EXTRA_LOCAL_TITLE = "local_title";
     private static final String ACTION_PIP_TOGGLE = "com.luciferopensource.iptv.action.PIP_TOGGLE";
     private static final String ACTION_PIP_CLOSE = "com.luciferopensource.iptv.action.PIP_CLOSE";
     private static final int VOD_MIN_MS = 180000;
@@ -176,6 +180,7 @@ public class PlayerActivity extends BaseActivity {
     private long lastReminderCheck;
     private boolean resumed;
     private boolean catchupSession;
+    private boolean localPlayback;
     private static final class StreamCandidate {
         final String sourceId, sourceName;
         final StreamRef ref;
@@ -283,9 +288,28 @@ public class PlayerActivity extends BaseActivity {
         index = getIntent().getIntExtra(EXTRA_INDEX, 0);
         String id = getIntent().getStringExtra(EXTRA_ID);
         channel = repo().find(id);
-        if (channel == null) { finish(); return; }
+        final String localFile = getIntent().getStringExtra(EXTRA_LOCAL_FILE);
         String catchupUrl = getIntent().getStringExtra(EXTRA_CATCHUP_URL);
-        if (catchupUrl != null && !catchupUrl.isEmpty()) {
+        if (channel == null && (localFile == null || localFile.isEmpty())) { finish(); return; }
+        if (localFile != null && !localFile.isEmpty()) {
+            // Phase 4: offline playback of a downloaded file - needs no network and no catalogue entry.
+            File lf = new File(localFile);
+            String titleLocal = getIntent().getStringExtra(EXTRA_LOCAL_TITLE);
+            if (titleLocal == null || titleLocal.isEmpty()) titleLocal = lf.getName();
+            Map<String, StreamRef> wrappedLocal = new LinkedHashMap<>();
+            String fileUri = Uri.fromFile(lf).toString();
+            String lname = lf.getName().toLowerCase(Locale.ROOT);
+            String lfmt = lname.endsWith(".m3u8") ? "hls" : "local";
+            wrappedLocal.put("local", new StreamRef("local", fileUri, lfmt,
+                    Collections.<String, String>emptyMap(), Collections.<String, String>emptyMap()));
+            channel = new Channel("__local__", titleLocal, "", "Downloads", "Unknown", false,
+                    new LinkedHashSet<>(Collections.singleton("local")), wrappedLocal, "", "", 0, "");
+            localPlayback = true;
+            catchupSession = true;
+            ids = new ArrayList<>();
+            ids.add(channel.id);
+            index = 0;
+        } else if (catchupUrl != null && !catchupUrl.isEmpty()) {
             StreamRef baseRef = channel.primaryStream();
             String titleExtra = getIntent().getStringExtra(EXTRA_CATCHUP_TITLE);
             String wrapName = titleExtra == null || titleExtra.isEmpty()
@@ -1638,6 +1662,7 @@ public class PlayerActivity extends BaseActivity {
         if (f.contains("dash") || u.contains(".mpd")) return MimeTypes.APPLICATION_MPD;
         if (f.contains("hls") || u.contains(".m3u8") || u.contains(".m3u")) return MimeTypes.APPLICATION_M3U8;
         if (f.contains("mp4") || u.contains(".mp4") || u.contains(".m4v")) return MimeTypes.VIDEO_MP4;
+        if (u.contains(".ts")) return MimeTypes.VIDEO_MP2T;
         return null;
     }
 
@@ -2143,6 +2168,7 @@ public class PlayerActivity extends BaseActivity {
         index = next;
         channel = c;
         catchupSession = false;
+        localPlayback = false;
         catchupResumeKey = "";
         vodKey = c.id;
         resumePrompted = false;
@@ -2808,6 +2834,7 @@ public class PlayerActivity extends BaseActivity {
 
     /** Retries the same source a few times before Smart Source Failover moves on. */
     private boolean scheduleReconnect(String reason) {
+        if (localPlayback) return false;
         if (!prefs.autoReconnect()) return false;
         if (reconnectPending) return true;
         if (reconnectAttempts >= 5) {
@@ -4326,7 +4353,7 @@ public class PlayerActivity extends BaseActivity {
         if (dvrRecorder != null) { if (vodDownloading) detachDownload(); else stopActiveTransfer(); }
         saveVodProgress(true);
         channel = c;
-        catchupSession = false; catchupResumeKey = ""; vodKey = c.id;
+        catchupSession = false; localPlayback = false; catchupResumeKey = ""; vodKey = c.id;
         resumePrompted = false; lastVodSaveAt = 0; pendingSeekMs = -1L;
         setChannelUi();
         buildPlayer();

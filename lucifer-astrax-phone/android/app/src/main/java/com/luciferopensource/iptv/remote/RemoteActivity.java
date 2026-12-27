@@ -53,6 +53,7 @@ public class RemoteActivity extends BaseActivity {
     private static final int REQ_EXPORT = 902;
     private static final int REQ_IMPORT = 903;
     private static final int REQ_SCAN_BACKUP = 904;
+    private static final int REQ_VOICE_REMOTE = 905;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -149,7 +150,8 @@ public class RemoteActivity extends BaseActivity {
         t.setClickable(true);
         t.setFocusable(true);
         t.setMinHeight(dp(46));
-        t.setOnClickListener(click);
+        t.setContentDescription(label);
+        t.setOnClickListener(v -> { Ui.haptic(v); if (click != null) click.onClick(v); });
         return t;
     }
 
@@ -195,6 +197,7 @@ public class RemoteActivity extends BaseActivity {
         TextView scan = button("Scan TV QR", true, v -> startActivityForResult(new Intent(this, QrScanActivity.class), REQ_SCAN));
         c.addView(scan, rowLp());
         content.addView(c);
+        addRemoteLegend();
         // Don't auto-open the soft keyboard on entering this screen; keep the
         // primary Scan button focused until the user taps a text field.
         scan.setFocusableInTouchMode(true);
@@ -425,8 +428,20 @@ public class RemoteActivity extends BaseActivity {
         searchInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         searchInput.setOnEditorActionListener((v, actionId, event) -> { sendSearch(); return true; });
         search.addView(searchInput, rowLp());
-        search.addView(button("Search on TV", true, v -> sendSearch()), rowLp());
+        LinearLayout searchBtns = row();
+        addRowButton(searchBtns, button("\uD83C\uDFA4 Speak (phone mic)", false, v -> startVoiceRemote()), 0);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        slp.leftMargin = dp(8);
+        TextView sendBtn = button("Search on TV", true, v -> sendSearch());
+        sendBtn.setContentDescription("Send the search to the TV");
+        searchBtns.addView(sendBtn, slp);
+        search.addView(searchBtns, rowLp());
+        TextView voiceHint = Ui.text(this, "Tap Speak and talk \u2014 the phone mic turns your voice into a search and sends it to the TV search screen.", 11, ui.muted);
+        voiceHint.setPadding(0, dp(8), 0, 0);
+        search.addView(voiceHint);
         content.addView(search);
+
+        addRemoteLegend();
 
         // StreamBox send
         LinearLayout sb = card();
@@ -461,6 +476,39 @@ public class RemoteActivity extends BaseActivity {
         statusLine.setText("Connected");
     }
 
+
+    /** Phase 4: remote key legend (shown with and without a paired TV; also good for TalkBack users). */
+    private void addRemoteLegend() {
+        LinearLayout legend = card();
+        legend.addView(heading("TV remote key legend"));
+        legend.addView(desc("What the physical TV remote buttons do inside Lucifer AstraX:"));
+        String[][] keys = {
+                {"D-pad \u25B2\u25BC\u25C0\u25B6", "Move focus between tabs, cards and guide rows"},
+                {"OK / Enter", "Open the focused channel or programme, or play / pause a video"},
+                {"Back", "Close a dialog or sheet; then leave the player"},
+                {"Home", "Go to the TV home screen"},
+                {"Menu", "Open the Lucifer player menu or source list"},
+                {"CH + / CH \u2212", "Next / previous channel in the current list"},
+                {"Vol + / \u2212, Mute", "TV volume; use the in-app volume bar for app volume"},
+                {"\uD83C\uDFA4 Mic / Voice", "Voice search: speak a channel, movie or show name"},
+                {"0 \u2013 9", "Type a channel number in the player, then OK to tune"}
+        };
+        for (String[] kv : keys) {
+            LinearLayout kr = new LinearLayout(this);
+            kr.setOrientation(LinearLayout.HORIZONTAL);
+            kr.setGravity(Gravity.CENTER_VERTICAL);
+            kr.setPadding(0, dp(8), 0, dp(2));
+            TextView k = Ui.text(this, kv[0], 12, ui.accent2);
+            k.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            kr.addView(k, new LinearLayout.LayoutParams(dp(112), ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView descT = Ui.text(this, kv[1], 12, ui.text2);
+            kr.addView(descT, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            kr.setContentDescription(kv[0] + ": " + kv[1]);
+            legend.addView(kr);
+        }
+        content.addView(legend);
+    }
+
     private void addPad(GridLayout pad, String label, final String key) {
         addPad(pad, label, key, false);
     }
@@ -478,6 +526,8 @@ public class RemoteActivity extends BaseActivity {
         }
         TextView b = button(label, primary, v -> sendKey(key));
         if (primary) b.setTextSize(18);
+        String cd = "up".equals(key) ? "Up" : "down".equals(key) ? "Down" : "left".equals(key) ? "Left" : "right".equals(key) ? "Right" : "ok".equals(key) ? "OK" : label;
+        b.setContentDescription(cd);
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
         lp.width = cell; lp.height = dp(52);
         lp.setMargins(dp(2), dp(2), dp(2), dp(2));
@@ -505,6 +555,18 @@ public class RemoteActivity extends BaseActivity {
             }
             Ui.toast(this, "Pairing expired. Scan the TV QR again.");
         });
+    }
+
+    private void startVoiceRemote() {
+        try {
+            Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak a channel, movie or show name for the TV");
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+            startActivityForResult(i, REQ_VOICE_REMOTE);
+        } catch (Exception e) {
+            Ui.toast(this, "Voice input is not available on this phone \u2014 type the name instead");
+        }
     }
 
     private void sendKey(final String key) {
@@ -713,6 +775,22 @@ public class RemoteActivity extends BaseActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VOICE_REMOTE) {
+            if (resultCode == RESULT_OK && data != null) {
+                java.util.ArrayList<String> results = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+                if (results != null && !results.isEmpty() && searchInput != null) {
+                    String text = results.get(0) == null ? "" : results.get(0).trim();
+                    if (!text.isEmpty()) {
+                        searchInput.setText(text);
+                        searchInput.setSelection(searchInput.getText().length());
+                        setStatus("Voice: " + text);
+                        Ui.toast(this, "Voice: " + text + " \u00b7 searching on TV");
+                        sendSearch();
+                    }
+                }
+            }
+            return;
+        }
         if (requestCode == REQ_SCAN_BACKUP && resultCode == RESULT_OK && data != null) {
             final String text = data.getStringExtra(QrScanActivity.EXTRA_RESULT);
             io.execute(() -> {

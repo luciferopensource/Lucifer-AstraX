@@ -64,6 +64,9 @@ public class DvrActivity extends BaseActivity {
     }
 
     private LinearLayout content, activeSection, activeBox, filesBox;
+    // Phase 4: Downloads | Recordings tabs
+    private boolean downloadsTab = true;
+    private TextView downloadsTabChip, recordingsTabChip;
     private TextView locationPath;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, long[]> rateTrack = new HashMap<>();
@@ -100,18 +103,34 @@ public class DvrActivity extends BaseActivity {
         header.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 8));
         ImageView back = Ui.icon(this, R.drawable.ic_back, ui.text, 24);
         back.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        back.setContentDescription("Back");
         back.setOnClickListener(v -> finish());
         header.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setPadding(Ui.dp(this, 6), 0, 0, 0);
-        TextView title = Ui.text(this, "Downloads & recordings", 21, ui.text);
+        TextView title = Ui.text(this, "Downloads", 21, ui.text);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
-        TextView sub = Ui.text(this, "Active transfers, saved files and save location", 11, ui.muted);
+        TextView sub = Ui.text(this, "Watch offline \u00b7 active transfers \u00b7 recordings & save location", 11, ui.muted);
         titles.addView(title);
         titles.addView(sub);
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(header);
+
+        // Phase 4: Downloads | Recordings tabs
+        LinearLayout tabsRow = new LinearLayout(this);
+        tabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabsRow.setGravity(Gravity.CENTER_VERTICAL);
+        tabsRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 0), Ui.dp(this, 12), Ui.dp(this, 8));
+        downloadsTabChip = Ui.chip(this, "\u2193  Downloads", true, v -> selectTab(true));
+        downloadsTabChip.setContentDescription("Downloads tab");
+        recordingsTabChip = Ui.chip(this, "\u25CF  Recordings", false, v -> selectTab(false));
+        recordingsTabChip.setContentDescription("Recordings tab");
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        tabsRow.addView(downloadsTabChip, tlp);
+        tabsRow.addView(recordingsTabChip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(tabsRow);
 
         ScrollView scroll = new ScrollView(this);
         content = new LinearLayout(this);
@@ -158,6 +177,7 @@ public class DvrActivity extends BaseActivity {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         Ui.applySystemBars(this);
+        selectTab(true);
         rebuildAll();
     }
 
@@ -356,11 +376,12 @@ public class DvrActivity extends BaseActivity {
         name.setMaxLines(1);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         topRow.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView tag = Ui.text(this, job.isDownload() ? "DOWNLOAD" : "RECORDING", 9, ui.accent2);
+        TextView tag = Ui.text(this, job.isDownload() ? "\u2193 DOWNLOAD" : "\u25CF RECORDING", 9, ui.accent2);
         tag.setTypeface(tag.getTypeface(), Typeface.BOLD);
         tag.setLetterSpacing(0.08f);
         tag.setPadding(Ui.dp(this, 7), Ui.dp(this, 3), Ui.dp(this, 7), Ui.dp(this, 3));
         tag.setBackground(Ui.surface(this, Ui.dp(this, 8)));
+        tag.setContentDescription(job.isDownload() ? "Downloading" : "Recording");
         topRow.addView(tag);
         root.addView(topRow);
 
@@ -468,19 +489,38 @@ public class DvrActivity extends BaseActivity {
         }
     }
 
+    private void selectTab(boolean downloads) {
+        downloadsTab = downloads;
+        if (downloadsTabChip != null) {
+            styleTab(downloadsTabChip, downloads);
+            styleTab(recordingsTabChip, !downloads);
+        }
+        renderFiles();
+    }
+
+    private void styleTab(TextView chip, boolean on) {
+        chip.setTextColor(on ? 0xFF15100A : ui.text2);
+        float r = Ui.dp(this, 18);
+        chip.setBackground(Ui.tap(this, on ? Ui.rounded(ui.accent, r) : Ui.surface(this, r), r));
+        chip.setContentDescription((chip == downloadsTabChip ? "Downloads tab" : "Recordings tab") + (on ? ", selected" : ""));
+    }
+
     private void renderFiles() {
         if (filesBox == null) return;
         filesBox.removeAllViews();
         if (customTree != null) {
             filesBox.addView(sectionHeader("Custom folder files"));
             addSafSection(customTree);
-        } else {
-            filesBox.addView(sectionHeader("VOD downloads"));
+        } else if (downloadsTab) {
+            filesBox.addView(sectionHeader("Saved downloads"));
             addFolderSection(DvrRecorder.folder(this, true));
+        } else {
             filesBox.addView(sectionHeader("DVR recordings"));
             addFolderSection(DvrRecorder.folder(this, false));
         }
-        TextView hint = Ui.text(this, "Record live channels with the record button in the player; download VOD titles with the Download button. Active transfers appear above with progress, speed and time left. With a custom folder, files are saved directly into the folder you picked in the file manager. DRM/ClearKey, encrypted HLS and DASH streams stay protected and can't be saved.", 12, ui.muted);
+        TextView hint = Ui.text(this, downloadsTab
+                ? "Downloaded episodes and movies play here offline \u2014 tap Play to watch inside Lucifer AstraX without a network. Download catch-up episodes from the TV Guide, or VOD titles with the Download button in the player."
+                : "Record live channels with the record button in the player. Recordings are saved here, separate from your Downloads tab. DRM/ClearKey, encrypted HLS and DASH streams stay protected and can't be saved.", 12, ui.muted);
         hint.setLineSpacing(0, 1.15f);
         hint.setPadding(Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 10));
         filesBox.addView(hint);
@@ -580,7 +620,8 @@ public class DvrActivity extends BaseActivity {
         texts.addView(name);
         texts.addView(meta);
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView play = small("Play", false, v -> openFile(f));
+        TextView play = small("Play", false, v -> openInApp(f));
+        play.setContentDescription("Play " + f.getName() + " offline");
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 36));
         plp.leftMargin = Ui.dp(this, 6);
         row.addView(play, plp);
@@ -591,19 +632,36 @@ public class DvrActivity extends BaseActivity {
             try { f.delete(); } catch (Exception ignored) { }
             renderFiles();
         }));
+        del.setContentDescription("Delete " + f.getName());
         row.addView(del, dlp);
-        row.setOnClickListener(v -> openFile(f));
+        row.setOnClickListener(v -> openInApp(f));
         return row;
     }
 
     private TextView small(String label, boolean danger, View.OnClickListener click) {
         TextView b = Ui.text(this, label, 12, danger ? 0xFFFF6B81 : ui.text);
+        b.setContentDescription(label);
         b.setTypeface(b.getTypeface(), Typeface.BOLD);
         b.setGravity(Gravity.CENTER);
         b.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
         b.setBackground(Ui.surface(this, Ui.dp(this, 10)));
         b.setOnClickListener(click);
         return b;
+    }
+
+    /** Phase 4: play a saved download/recording inside the Lucifer player, fully offline. */
+    private void openInApp(final File f) {
+        if (f == null || !f.isFile() || f.length() <= 0) { Ui.toast(this, "This file is empty or missing"); return; }
+        try {
+            String name = f.getName().replaceFirst("\\.[A-Za-z0-9]+$", "").replaceFirst("_\\d{8}-\\d{6}$", "").replace('_', ' ').trim();
+            if (name.isEmpty()) name = f.getName();
+            Intent i = new Intent(this, PlayerActivity.class);
+            i.putExtra(PlayerActivity.EXTRA_LOCAL_FILE, f.getAbsolutePath());
+            i.putExtra(PlayerActivity.EXTRA_LOCAL_TITLE, name);
+            startActivity(i);
+        } catch (Exception e) {
+            openFile(f);
+        }
     }
 
     private void openFile(File f) {

@@ -1736,7 +1736,7 @@
         <span class="vs-cur">0:00</span>
         <div class="vs-seek"><div class="vs-track"><i class="vs-fill"></i></div><div class="vs-knob"></div></div>
         <span class="vs-dur">0:00</span>
-        <span class="vs-live hide">LIVE</span>
+        <span class="vs-live hide">\u25CF LIVE</span>
         <span class="vs-live-note hide">Live stream</span>
         <div class="vs-audio" title="Volume (M mute, Up/Down adjust)">
           <div class="vs-mutebtn" role="button" aria-label="Mute"></div>
@@ -1848,6 +1848,8 @@
         '<div class="krow"><span>Close controls, then leave the player</span><span><kbd>Back</kbd></span></div>',
         '<div class="krow"><span>Mute or adjust the in-app volume</span><span><kbd>Mute</kbd><kbd>Left</kbd><kbd>Right</kbd></span></div>',
         '<div class="krow"><span>Drag the seek and volume bars, hover cards</span><span><kbd>Magic Remote</kbd></span></div>',
+        '<div class="krow"><span>Menu, Home, channel numbers</span><span><kbd>Menu</kbd><kbd>Home</kbd><kbd>0\u20139</kbd></span></div>',
+        '<div class="krow"><span>Voice search (speak a channel, movie or show)</span><span><kbd>Mic</kbd></span></div>',
         '<div class="krow"><span>TV volume and power</span><span><kbd>TV remote</kbd></span></div>',
       ].join('') : [
         '<h3>Keyboard shortcuts</h3>',
@@ -2100,7 +2102,7 @@
     star.className = 'star'
     star.innerHTML = svgIcon(ICON.star, 26)
     star.style.display = v && v.Catalog && v.Catalog.isFav(ch.id) ? '' : 'none'
-    card.innerHTML = '<div class="shade"></div><div class="tl"><span class="live">LIVE</span></div><div class="clogo"></div>'
+    card.innerHTML = '<div class="shade"></div><div class="tl"><span class="live">\u25CF LIVE</span></div><div class="clogo"></div>'
     card.appendChild(star)
     const foot = document.createElement('div')
     foot.className = 'foot'
@@ -6710,7 +6712,7 @@ function qgRenderRows() {
           p2fill.setAttribute('data-st', String(p.start))
           p2fill.setAttribute('data-en', String(p.end))
           inner.appendChild(p2fill)
-          inner.appendChild(qgMakeEl('span', 'vs-qg-livebadge', 'LIVE'))
+          inner.appendChild(qgMakeEl('span', 'vs-qg-livebadge', '\u25CF LIVE'))
         }
         outer.appendChild(inner)
         ;(function (rowAbs, prog) {
@@ -9486,6 +9488,18 @@ function scEnsureStyle() {
     '.vs-sc-tabs{display:flex;align-items:center;gap:10px;padding:10px 54px 12px}',
     '.vs-sc-tab.on{background:rgba(245,184,61,.2);border-color:rgba(245,184,61,.55);color:#ffe2a3}',
     '.vs-sc-tab.focus{background:#fff;color:#0a0d12}',
+    '.vs-sc-kinds{display:flex;gap:8px;flex-wrap:wrap;padding:6px 54px 2px;align-items:center}',
+    '.vs-sc-kind{height:42px;line-height:40px;padding:0 18px;border-radius:21px;background:var(--fill);border:1px solid var(--hair);color:var(--text);font-size:17px;font-weight:700;cursor:pointer;white-space:nowrap;box-sizing:border-box}',
+    '.vs-sc-kind.on{background:linear-gradient(135deg,#e84a8a,#7b4dff);border-color:transparent;color:#fff}',
+    '.vs-sc-kind.toggle.on{background:rgba(63,217,196,.22);border-color:rgba(63,217,196,.62);color:#c8fff6}',
+    '.vs-sc-kind.focus,.vs-sc-kind:hover{background:#fff;color:#0a0d12;border-color:#fff}',
+    '.vs-sc-recents{display:flex;gap:8px;flex-wrap:wrap;padding:2px 54px 6px;align-items:center;min-height:0}',
+    '.vs-sc-recents:empty{display:none}',
+    '.vs-sc-recents-lbl{font-size:14px;color:var(--muted);font-weight:600;margin-right:4px}',
+    '.vs-sc-recent{height:38px;line-height:36px;padding:0 14px;border-radius:19px;background:var(--surface2);border:1px solid var(--hair);color:var(--text2);font-size:15px;cursor:pointer;white-space:nowrap;box-sizing:border-box}',
+    '.vs-sc-recent.focus,.vs-sc-recent:hover{background:#fff;color:#0a0d12}',
+    '.vs-sc-voice-live{color:#ffd23f!important}',
+    'html.vs-reduce-motion *,html.vs-reduce-motion *:before,html.vs-reduce-motion *:after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}',
     '.vs-sc-summary{margin-left:auto;font-size:16px;color:var(--muted);white-space:nowrap}',
     '.vs-sc-osk{margin:0 54px 8px;padding:10px 12px;border-radius:16px;background:var(--surface2);border:1px solid var(--hair)}',
     '.vs-sc-osk.hide{display:none}',
@@ -9564,7 +9578,7 @@ function scEnsureStyle() {
 }
 
 /* ---------- search screen ---------- */
-let scState = { q: '', lang: '', cat: '', quality: '', source: '', country: '', favOnly: false, tab: 'all', epg: [], epgDone: true, epgBusy: false, epgScanned: 0, epgTotal: 0, epgHits: 0 }
+let scState = { q: '', lang: '', cat: '', quality: '', source: '', country: '', favOnly: false, tab: 'all', kind: 'all', guideOn: true, recents: [], epg: [], epgDone: true, epgBusy: false, epgScanned: 0, epgTotal: 0, epgHits: 0 }
 let scScreen = null
 let scInput = null
 let scRoot = null
@@ -9606,9 +9620,101 @@ function scFilterChipsHtml() {
   return chips.map((c) => '<div class="vs-sc-fchip' + (c.on ? ' on' : '') + '" data-f role="button" data-fchip="' + c.key + '">' + scEsc(c.label) + '</div>').join('')
 }
 function scEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) }
+const SC_KINDS = [['all', 'All'], ['live', 'Live'], ['movies', 'Movies'], ['shows', 'Shows'], ['channels', 'Channels']]
+function scIsSeriesMeta(m) {
+  const cat = String((m && m.category) || '')
+  const hay = String((m && m.name) || '') + ' ' + cat
+  if (/(\bs\d{1,2}\s*e\d{1,2}\b|\bseason\s*\d+|\bepisode\s*\d+|\bseries\b|\bserial\b|\bweb\s*series\b|\btv\s*show\b|\bshow\b|\bep\s*\d+)/i.test(hay)) return true
+  return /(series|show|drama|kids|entertainment)/i.test(cat)
+}
+function scKindOk(m) {
+  const vod = !!m.vod
+  const k = scState.kind || 'all'
+  if (k === 'live') return !vod
+  if (k === 'channels') return true
+  if (k === 'movies') return vod && !scIsSeriesMeta(m)
+  if (k === 'shows') return vod && scIsSeriesMeta(m)
+  return true
+}
+function scLoadRecents() {
+  try { return (JSON.parse(localStorage.getItem('lucifer.scRecents') || '[]') || []).filter((x) => typeof x === 'string').slice(0, 8) } catch (e) { return [] }
+}
+function scSaveRecent(q) {
+  q = String(q == null ? '' : q).trim()
+  if (q.length < 2) return
+  const list = [q].concat((scState.recents || []).filter((x) => String(x).toLowerCase() !== q.toLowerCase())).slice(0, 8)
+  scState.recents = list
+  try { localStorage.setItem('lucifer.scRecents', JSON.stringify(list)) } catch (e) { /* ignore */ }
+}
+function scKindsHtml() {
+  let h = SC_KINDS.map((k) => '<div class="vs-sc-kind' + (scState.kind === k[0] ? ' on' : '') + '" data-f role="button" tabindex="0" aria-pressed="' + (scState.kind === k[0]) + '" aria-label="Filter results: ' + k[1] + (scState.kind === k[0] ? ' (selected)' : '') + '" data-sckind="' + k[0] + '">' + k[1] + '</div>').join('')
+  h += '<div class="vs-sc-kind toggle' + (scState.guideOn ? ' on' : '') + '" data-f role="button" tabindex="0" aria-pressed="' + (!!scState.guideOn) + '" aria-label="Search this Guide: ' + (scState.guideOn ? 'On' : 'Off') + '. Toggle programme search in the TV Guide." data-scguide="1">' + (scState.guideOn ? '\u2713 ' : '') + 'Search this Guide: ' + (scState.guideOn ? 'On' : 'Off') + '</div>'
+  return h
+}
+function scRecentsHtml() {
+  if (String(scState.q || '').trim()) return ''
+  const list = scState.recents || []
+  if (!list.length) return ''
+  return '<span class="vs-sc-recents-lbl">Recent searches</span>' + list.map((q) => '<div class="vs-sc-recent" data-f role="button" tabindex="0" aria-label="Search again: ' + scEsc(q) + '" data-screcent="' + scEsc(q) + '">' + scEsc(q) + '</div>').join('') + '<div class="vs-sc-recent" data-f role="button" tabindex="0" aria-label="Clear recent searches" data-screcentclear="1">Clear</div>'
+}
+function scBindKinds() {
+  if (!scRoot) return
+  $$('[data-sckind]', scRoot).forEach((el) => el.addEventListener('click', (ev) => {
+    ev.preventDefault(); ev.stopPropagation()
+    const k = el.getAttribute('data-sckind') || 'all'
+    if (scState.kind === k) return
+    scState.kind = k
+    if (k !== 'all' && k !== 'shows') scResetEpg()
+    scRenderFiltersAndTabs(); scRunSearch(true)
+  }))
+  const g = scRoot.querySelector('[data-scguide]')
+  if (g) g.addEventListener('click', (ev) => {
+    ev.preventDefault(); ev.stopPropagation()
+    scState.guideOn = !scState.guideOn
+    if (!scState.guideOn) scResetEpg()
+    scRenderFiltersAndTabs(); scRunSearch(true)
+  })
+}
+function scBindRecents() {
+  if (!scRoot) return
+  $$('[data-screcent]', scRoot).forEach((el) => el.addEventListener('click', (ev) => {
+    ev.preventDefault(); ev.stopPropagation()
+    const q = el.getAttribute('data-screcent') || ''
+    if (scInput) scInput.value = q
+    scState.q = q
+    scSaveRecent(q)
+    clearTimeout(scDebounce); scRunSearch(true)
+  }))
+  const c = scRoot.querySelector('[data-screcentclear]')
+  if (c) c.addEventListener('click', (ev) => {
+    ev.preventDefault(); ev.stopPropagation()
+    scState.recents = []
+    try { localStorage.removeItem('lucifer.scRecents') } catch (e) { /* ignore */ }
+    scRenderFiltersAndTabs()
+  })
+}
+function scWebVoice(voiceBridge) {
+  if (voiceBridge) { try { window.AndroidTV.startVoiceSearch(); return } catch (e) { /* fall through */ } }
+  const btn = scRoot && scRoot.querySelector('#vsScVoice')
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+  if (!SR) { try { toast('Voice search is not available on this device \u2014 use the keyboard'); } catch (e) { /* ignore */ } return }
+  try {
+    const rec = new SR()
+    rec.lang = 'en-IN'; rec.interimResults = false; rec.maxAlternatives = 1
+    if (btn) { btn.textContent = '\uD83C\uDFA4 Listening\u2026'; btn.classList.add('vs-sc-voice-live') }
+    rec.onresult = (ev) => {
+      let t = ''
+      try { t = String(ev.results[0][0].transcript || '').trim() } catch (e) { t = '' }
+      if (t) { scState.q = t.slice(0, 80); if (scInput) scInput.value = scState.q; scSaveRecent(scState.q); clearTimeout(scDebounce); scRunSearch(true) }
+    }
+    rec.onerror = (ev) => { try { toast('Voice search unavailable: ' + ((ev && ev.error) || 'error')) } catch (e) { /* ignore */ } }
+    rec.onend = () => { if (btn) { btn.textContent = '\uD83C\uDFA4 Voice'; btn.classList.remove('vs-sc-voice-live') } }
+    rec.start()
+  } catch (e) { if (btn) { btn.textContent = '\uD83C\uDFA4 Voice'; btn.classList.remove('vs-sc-voice-live') } try { toast('Voice search is not available on this device'); } catch (e2) { /* ignore */ } }
+}
 function scTabHtml() {
   const counts = { all: scCurrent.channels.length + scCurrent.vods.length + scState.epg.length, channels: scCurrent.channels.length, guide: scState.epg.length, vod: scCurrent.vods.length }
-  const tabs = [['all', 'All'], ['channels', 'Channels'], ['guide', 'TV Guide'], ['vod', 'VOD']]
+  const tabs = [['all', 'All'], ['channels', 'Channels']].concat(scState.guideOn ? [['guide', 'TV Guide']] : []).concat([['vod', 'VOD']])
   let h = tabs.map((t) => '<div class="vs-sc-tab' + (scState.tab === t[0] ? ' on' : '') + '" data-f role="button" data-sctab="' + t[0] + '">' + t[1] + ' ' + counts[t[0]] + '</div>').join('')
   let sum = counts.channels + ' channels · ' + counts.guide + ' programmes · ' + counts.vod + ' VOD'
   if (scState.epgBusy) sum += ' · scanning guide ' + scState.epgScanned + '/' + scState.epgTotal
@@ -9628,6 +9734,10 @@ function scOskHtml() {
 function scOskMode() { return isTV || scOskOpen }
 function scRenderFiltersAndTabs() {
   if (!scRoot) return
+  const kd = scRoot.querySelector('#vsScKinds')
+  if (kd) { kd.innerHTML = scKindsHtml(); scBindKinds() }
+  const rc = scRoot.querySelector('#vsScRecents')
+  if (rc) { rc.innerHTML = scRecentsHtml(); scBindRecents() }
   const f = scRoot.querySelector('.vs-sc-filters')
   const t = scRoot.querySelector('.vs-sc-tabs')
   if (f) { f.innerHTML = scFilterChipsHtml(); scBindChips() }
@@ -9636,7 +9746,7 @@ function scRenderFiltersAndTabs() {
   if (res) res.classList.toggle('with-osk', scOskMode())
   const osk = scRoot.querySelector('#vsScOsk')
   if (osk) osk.classList.toggle('hide', !scOskMode())
-  const kb = scRoot.querySelector('.vs-sc-kbbtn')
+  const kb = scRoot.querySelector('#vsScKb')
   if (kb) kb.textContent = scOskMode() ? 'Hide keyboard' : 'Keyboard'
 }
 function scSetQuery(q, fromInput) {
@@ -9709,6 +9819,10 @@ function scEpgBase(filtered) {
   return out
 }
 function scStartEpg(filtered, tokens) {
+  if (!scState.guideOn || !(scState.kind === 'all' || scState.kind === 'shows')) {
+    scState.epg = []; scState.epgDone = true; scState.epgBusy = false; scState.epgScanned = 0; scState.epgTotal = 0
+    return
+  }
   const token = ++scEpgToken
   if (!tokens.length || !window.__luciferEpg || typeof window.__luciferEpg.load !== 'function') {
     scState.epg = []; scState.epgDone = true; scState.epgBusy = false; scState.epgScanned = 0; scState.epgTotal = 0
@@ -9761,17 +9875,20 @@ function scRunSearch(resetEpg) {
   const tokens = scQueryTokens()
   const filtered = data.metas.filter((m) => scMatchesFilters(m))
   const matched = tokens.length ? filtered.filter((m) => scMatchesQuery(m, tokens)) : filtered
+  const kMatched = matched.filter((m) => scKindOk(m))
   scCurrent = {
     metas: data.metas,
     all: data.list,
-    channels: matched.filter((m) => !m.vod),
-    vods: matched.filter((m) => m.vod),
+    channels: kMatched.filter((m) => !m.vod),
+    vods: kMatched.filter((m) => m.vod),
     filtered,
   }
-  if (resetEpg !== false) scStartEpg(filtered, tokens)
+  const allowGuide = scState.guideOn && (scState.kind === 'all' || scState.kind === 'shows')
+  if (resetEpg !== false) { if (allowGuide) scStartEpg(filtered, tokens); else scResetEpg() }
   scRenderFiltersAndTabs()
   scRenderResults()
 }
+
 function scMetaLine(m) { return m.category + '  ·  ' + m.language + '  ·  ' + m.country + '  ·  ' + m.quality }
 function scCardHtml(m) {
   const badges = []
@@ -9779,7 +9896,7 @@ function scCardHtml(m) {
   if (m.quality === '4K') badges.push('<span class="vs-sc-b gold">4K</span>')
   else if (m.quality === 'HD') badges.push('<span class="vs-sc-b">HD</span>')
   if (m.sources.indexOf('free') >= 0) badges.push('<span class="vs-sc-b">Free TV</span>')
-  return '<div class="vs-sc-card" data-f role="button" data-scid="' + scEsc(m.id) + '">' +
+  return '<div class="vs-sc-card" data-f role="button" tabindex="0" aria-label="' + scEsc(m.name + (m.vod ? ', movie or show' : ', live channel') + ' \u2014 press OK to open') + '" data-scid="' + scEsc(m.id) + '">' +
     '<div class="vs-sc-logo">' + '</div>' +
     '<div class="vs-sc-cmain"><div class="vs-sc-cname">' + scEsc(m.name) + '</div>' +
     '<div class="vs-sc-cmeta">' + scEsc(scMetaLine(m)) + '</div>' +
@@ -9795,7 +9912,7 @@ function scEpgRowHtml(h) {
     const b = new Date(p.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     time = a + ' – ' + b
   } catch { time = '' }
-  return '<div class="vs-sc-epgrow" data-f role="button" data-scepg="' + scEsc(h.meta.id) + '" data-scepgstart="' + Number(p.start || 0) + '">' +
+  return '<div class="vs-sc-epgrow" data-f role="button" tabindex="0" aria-label="' + scEsc((p.title || 'Programme') + ' on ' + h.meta.name + ' at ' + time + ' \u2014 press OK for details') + '" data-scepg="' + scEsc(h.meta.id) + '" data-scepgstart="' + Number(p.start || 0) + '">' +
     '<div class="r-main"><div class="r-title">' + scEsc(p.title || 'Programme') + '</div>' +
     '<div class="r-sub">' + scEsc(h.meta.name + (p.desc ? ' · ' + String(p.desc).slice(0, 110) : '')) + '</div></div>' +
     '<div class="r-time">' + scEsc(time) + '</div></div>'
@@ -9811,15 +9928,15 @@ function scRenderResults(light) {
   function section(title, count, body, hint) {
     return '<div class="vs-sc-sechead">' + scEsc(title) + ' <span>' + scEsc(hint || (count + (count === 1 ? ' result' : ' results'))) + '</span></div>' + body
   }
-  if (tab === 'all' || tab === 'channels') {
+  if ((tab === 'all' || tab === 'channels') && (scState.kind === 'all' || scState.kind === 'live' || scState.kind === 'channels')) {
     const list = scCurrent.channels
     if (list.length) {
-      html += section('Channels', list.length, '<div class="vs-sc-grid">' + list.slice(0, 120).map(scCardHtml).join('') + '</div>' + (list.length > 120 ? '<div class="vs-sc-more">Showing first 120 of ' + list.length + ' channels. Add a filter or refine the search.</div>' : ''))
+      html += section((scState.kind === 'live' ? 'Live TV' : 'Channels'), list.length, '<div class="vs-sc-grid">' + list.slice(0, 120).map(scCardHtml).join('') + '</div>' + (list.length > 120 ? '<div class="vs-sc-more">Showing first 120 of ' + list.length + ' channels. Add a filter or refine the search.</div>' : ''))
     } else if (tab === 'channels') {
       html += '<div class="vs-sc-empty">No channels match ' + scEsc(qLabel) + ' with these filters.</div>'
     }
   }
-  if (tab === 'all' || tab === 'guide') {
+  if ((tab === 'all' || tab === 'guide') && scState.guideOn && (scState.kind === 'all' || scState.kind === 'shows')) {
     if (tokens.length) {
       const rows = scState.epg.slice(0, 80)
       let body = rows.map(scEpgRowHtml).join('')
@@ -9835,17 +9952,17 @@ function scRenderResults(light) {
       html += '<div class="vs-sc-empty">Type a programme, show, sport or news keyword above to search the TV Guide.</div>'
     }
   }
-  if (tab === 'all' || tab === 'vod') {
+  if ((tab === 'all' || tab === 'vod') && (scState.kind === 'all' || scState.kind === 'movies' || scState.kind === 'shows' || scState.kind === 'channels')) {
     const list = scCurrent.vods
     if (list.length) {
-      html += section('VOD & Movies', list.length, '<div class="vs-sc-grid">' + list.slice(0, 120).map(scCardHtml).join('') + '</div>' + (list.length > 120 ? '<div class="vs-sc-more">Showing first 120 of ' + list.length + ' videos.</div>' : ''))
+      html += section((scState.kind === 'movies' ? 'Movies' : scState.kind === 'shows' ? 'Shows' : 'VOD & Movies'), list.length, '<div class="vs-sc-grid">' + list.slice(0, 120).map(scCardHtml).join('') + '</div>' + (list.length > 120 ? '<div class="vs-sc-more">Showing first 120 of ' + list.length + ' videos.</div>' : ''))
     } else if (tab === 'vod') {
       html += '<div class="vs-sc-empty">No VOD titles match ' + scEsc(qLabel) + ' with these filters.</div>'
     }
   }
   if (!html) {
-    if (!tokens.length && !scState.favOnly && !scState.lang && !scState.cat && !scState.quality && !scState.source && !scState.country) {
-      html = '<div class="vs-sc-empty">Start typing to search channels, TV Guide programmes and VOD titles, or combine the filters above. Use the Favourites / folders screen to create collections, hide channels or reorder the list.</div>'
+    if (!tokens.length && !scState.favOnly && !scState.lang && !scState.cat && !scState.quality && !scState.source && !scState.country && (scState.kind || 'all') === 'all') {
+      html = '<div class="vs-sc-empty">Start typing to search channels, movies, shows and the TV Guide, or use the type chips above (All / Live / Movies / Shows / Channels). Turn \u201cSearch this Guide\u201d off to search channels and VOD only.</div>'
     } else if (!scCurrent.channels.length && !scCurrent.vods.length && !scState.epg.length && !scState.epgBusy) {
       html = '<div class="vs-sc-empty">No results for ' + scEsc(qLabel) + ' with the current filters. Try clearing a filter or searching a shorter keyword.</div>'
     }
@@ -9909,16 +10026,19 @@ function searchScreen(params) {
   scRoot = document.createElement('div')
   scRoot.className = 'screen vs-search-screen'
   const voiceBridge = !!(window.AndroidTV && typeof window.AndroidTV.startVoiceSearch === 'function')
+  scState.recents = scLoadRecents()
   scRoot.innerHTML =
     '<div class="vs-sc-head">' +
       '<div class="vs-sc-back" data-f role="button" id="vsScBack">' + svgIcon('M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z', 22) + 'Home</div>' +
       '<div class="vs-sc-title">Powerful Search</div>' +
       '<div class="vs-sc-qwrap"><input id="vsScInput" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Search channels, programmes, VOD, sports, news…">' +
         '<div class="vs-sc-clearbtn" data-f role="button" id="vsScClear">Clear</div>' +
-        (voiceBridge ? '<div class="vs-sc-kbbtn" data-f role="button" id="vsScVoice" title="Voice search">Voice</div>' : '') +
+        '<div class="vs-sc-kbbtn" data-f role="button" tabindex="0" id="vsScVoice" title="Voice search" aria-label="Voice search - speak a channel, movie or show">\uD83C\uDFA4 Voice</div>' +
         '<div class="vs-sc-kbbtn" data-f role="button" id="vsScKb">Keyboard</div>' +
         '<div class="vs-sc-go" data-f role="button" id="vsScGo">Search</div></div>' +
     '</div>' +
+    '<div class="vs-sc-kinds" id="vsScKinds" role="group" aria-label="Result type filters"></div>' +
+    '<div class="vs-sc-recents" id="vsScRecents" aria-label="Recent searches"></div>' +
     '<div class="vs-sc-filters"></div>' +
     '<div class="vs-sc-tabs"></div>' +
     scOskHtml() +
@@ -9927,17 +10047,16 @@ function searchScreen(params) {
   scInput.value = scState.q || ''
   scInput.addEventListener('input', () => scSetQuery(scInput.value, true))
   scInput.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(scDebounce); scRunSearch(true) }
+    if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(scDebounce); scSaveRecent(scState.q); scRunSearch(true) }
     if (ev.key === 'Escape') { try { scInput.blur() } catch { /* ignore */ } }
     ev.stopPropagation()
   })
+  scRoot.querySelector('#vsScBack').setAttribute('aria-label', 'Back to Home')
   scRoot.querySelector('#vsScBack').addEventListener('click', () => { try { window.__v.App.go('home') } catch { /* ignore */ } })
   scRoot.querySelector('#vsScClear').addEventListener('click', () => { scState.q = ''; if (scInput) { scInput.value = ''; try { scInput.focus() } catch { /* ignore */ } } scSetQuery('', true) })
-  scRoot.querySelector('#vsScGo').addEventListener('click', () => { clearTimeout(scDebounce); scRunSearch(true) })
+  scRoot.querySelector('#vsScGo').addEventListener('click', () => { clearTimeout(scDebounce); scSaveRecent(scState.q); scRunSearch(true) })
   const voiceBtn = scRoot.querySelector('#vsScVoice')
-  if (voiceBtn) voiceBtn.addEventListener('click', () => {
-    try { window.AndroidTV.startVoiceSearch() } catch { /* ignore */ }
-  })
+  if (voiceBtn) voiceBtn.addEventListener('click', () => scWebVoice(voiceBridge))
   scRoot.querySelector('#vsScKb').addEventListener('click', () => {
     scOskOpen = !scOskOpen
     const osk = scRoot.querySelector('#vsScOsk')
@@ -9951,7 +10070,7 @@ function searchScreen(params) {
     key.addEventListener('click', (ev) => {
       ev.preventDefault(); ev.stopPropagation()
       const k = key.getAttribute('data-sk')
-      if (k === 'go') { clearTimeout(scDebounce); scRunSearch(true); return }
+      if (k === 'go') { clearTimeout(scDebounce); scSaveRecent(scState.q); scRunSearch(true); return }
       if (k === 'clear') { scSetQuery('', false); return }
       if (k === 'del') { scSetQuery((scState.q || '').slice(0, -1), false); return }
       if (k === 'space') { scSetQuery((scState.q || '') + ' ', false); return }
@@ -10762,9 +10881,30 @@ function famBlockedMetaIds() {
   } catch (e) { /* ignore */ }
   return out
 }
+function famKidsExitRequest() {
+  var nonKids = famStore && famStore.profiles ? famStore.profiles.filter(function (x) { return x.kind !== 'kids' }) : []
+  if (!nonKids.length) { toast(famTr('Create a Personal or Family profile first to leave Kids Mode')); return }
+  famRequirePin('Exit Kids Mode', '', function () { famDoSwitch(nonKids[0].id); toast(famTr('Kids Mode off')) })
+}
+function famKidsBarUpdate() {
+  try {
+    var bar = document.getElementById('vsKidsBar')
+    if (!famIsKids()) { if (bar && bar.parentNode) bar.parentNode.removeChild(bar); return }
+    if (!bar) {
+      bar = document.createElement('div')
+      bar.id = 'vsKidsBar'; bar.className = 'vs-kids-bar'; bar.setAttribute('data-f', ''); bar.setAttribute('role', 'button'); bar.setAttribute('tabindex', '0')
+      bar.setAttribute('aria-label', 'Kids Zone is on. Activate to exit Kids Mode (parent PIN required).')
+      bar.innerHTML = '<span>\uD83E\uDDD2 KIDS ZONE</span><span class="vs-kids-exit">\uD83D\uDD12 Exit</span>'
+      bar.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); famKidsExitRequest() })
+      document.body.appendChild(bar)
+    }
+  } catch (e) { /* ignore */ }
+}
 function famApplyDom() {
   try {
     document.documentElement.classList.toggle('vs-kids-mode', famIsKids())
+    famKidsBarUpdate()
+    try { document.documentElement.classList.toggle('vs-reduce-motion', !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) } catch (e) { /* ignore */ }
     if (famIsKids()) {
       var rows = $$('.set-main .srow')
       for (var i = 0; i < rows.length; i++) {
@@ -11065,6 +11205,15 @@ function famEnsureStyle() {
     '.vs-lang-card.focus .vs-lang-en{color:#414957}',
     '.vs-lang-tick{font-size:24px;font-weight:800;color:#38e8ff}',
     'html.vs-kids-mode .vs-fam-card:not(.on):not([data-famact="add"]){opacity:.85}',
+    'html.vs-kids-mode{--bg:#0f1b3d!important;--bg2:#16255a!important;--surface:#1a2a5c!important;--surface2:#24397a!important;--card:#1a2a5c!important;--text:#ffffff!important;--text2:#d3e0ff!important;--muted:#9fb3e6!important;--dim:#8aa0d8!important;--ink:#0f1b3d!important;--ink2:#1a2a5c!important;--accent:#e84a8a!important;--accent-dk:#c02f6d!important;--live:#ff5a67!important;--glass:rgba(26,42,92,.9)!important;--hair:rgba(255,255,255,.22)!important;--sel:rgba(255,255,255,.14)!important;--fill:rgba(255,255,255,.1)!important;--amber:#ffd23f!important}',
+    'html.vs-kids-mode body{background:radial-gradient(circle at 12% 8%,rgba(232,74,138,.34),transparent 42%),radial-gradient(circle at 88% 92%,rgba(63,217,196,.26),transparent 46%),#0f1b3d!important}',
+    'html.vs-kids-mode .screen{background:transparent!important}',
+    'html.vs-kids-mode .homebg{opacity:.32!important}',
+    'html.vs-kids-mode .card2,html.vs-kids-mode .tile,html.vs-kids-mode .panel,html.vs-kids-mode .bcard,html.vs-kids-mode .vcard{border-radius:26px!important;border-color:rgba(255,255,255,.18)!important}',
+    'html.vs-kids-mode .brand,html.vs-kids-mode .lbrand{filter:drop-shadow(0 0 10px rgba(232,74,138,.55))}',
+    '.vs-kids-bar{position:fixed;top:14px;right:18px;z-index:9500;display:flex;align-items:center;gap:10px;padding:8px 10px 8px 16px;border-radius:22px;background:linear-gradient(135deg,#e84a8a,#7b4dff);color:#fff;font-size:17px;font-weight:800;letter-spacing:.04em;box-shadow:0 8px 26px rgba(0,0,0,.35);cursor:pointer;box-sizing:border-box}',
+    '.vs-kids-bar .vs-kids-exit{margin-left:4px;padding:5px 12px;border-radius:15px;background:#fff;color:#3a1450;font-weight:800}',
+    '.vs-kids-bar.focus,.vs-kids-bar:hover{outline:3px solid #fff;outline-offset:2px}',
   ].join('\n')
   document.head.appendChild(st)
 }
@@ -11924,6 +12073,19 @@ function tpShowShortcuts() {
     ]
     var html = '<h3>' + scEsc(tpvT('Keyboard shortcuts')) + '</h3><div class="vs-lib-dlgsub">' + scEsc(tpvT('Windows desktop shortcuts — they do not fire while typing in a text field.')) + '</div><div class="vs-fam-kslist">'
     rows.forEach(function (r) { html += '<div class="vs-fam-ksrow"><span class="vs-fam-kskey">' + scEsc(r[0]) + '</span><span>' + scEsc(tpvT(r[1])) + '</span></div>' })
+    html += '</div>'
+    var remoteLegend = [
+      ['D-pad', 'Move focus between tabs, channels and guide rows'],
+      ['OK / Enter', 'Open the focused channel or programme, or play / pause'],
+      ['Back', 'Close a dialog or sheet, then leave the player'],
+      ['Menu / Home', 'Open the player menu or go to the TV home screen'],
+      ['CH + / CH -', 'Next / previous channel in the current list'],
+      ['Vol + / -', 'App volume up / down in the player; Mute toggles sound'],
+      ['Mic / Voice', 'Voice search: speak a channel, movie or show name'],
+      ['0 - 9', 'Type a channel number, then OK to tune'],
+    ]
+    html += '<h3 style="margin-top:18px">' + scEsc(tpvT('TV remote key legend')) + '</h3><div class="vs-lib-dlgsub" aria-label="' + scEsc(tpvT('Remote key legend')) + '">' + scEsc(tpvT('What the physical TV remote buttons do inside Lucifer AstraX.')) + '</div><div class="vs-fam-ksl">'
+    remoteLegend.forEach(function (r) { html += '<div class="vs-fam-ksrow"><span class="vs-fam-kskey">' + scEsc(r[0]) + '</span><span>' + scEsc(r[1]) + '</span></div>' })
     html += '</div><div class="vs-lib-dlgactions"><div class="vs-lib-btn primary" data-f role="button" id="tpKsClose">' + scEsc(tpvT('Close')) + '</div></div>'
     dlg.innerHTML = html
     dlg.querySelector('#tpKsClose').addEventListener('click', function () { slCloseModal() })
@@ -13741,7 +13903,7 @@ tp2Init()
     seek.setAttribute('aria-label', 'Playback position')
     seek.innerHTML = '<div class="vs-ap-track"><i class="vs-ap-fill"></i></div><div class="vs-ap-knob"></div>'
     var livebar = apEl('div', 'vs-ap-livebar')
-    livebar.innerHTML = '<span class="vs-ap-livepill">LIVE</span><span class="vs-ap-livetxt"></span>'
+    livebar.innerHTML = '<span class="vs-ap-livepill">\u25CF LIVE</span><span class="vs-ap-livetxt"></span>'
     timeline.appendChild(seek); timeline.appendChild(livebar)
     bottom.appendChild(timeline)
 
@@ -14095,7 +14257,7 @@ tp2Init()
       }
       if (ap.ui.liveTxt) ap.ui.liveTxt.textContent = nowTxt
       ap.ui.time.className = 'vs-ap-time live'
-      ap.ui.time.textContent = 'LIVE'
+      ap.ui.time.textContent = '\u25CF LIVE'
       return
     }
     ap.ui.seek.style.display = ''
@@ -14146,7 +14308,7 @@ tp2Init()
     if (hd) bits.push({ t: 'HD', cls: 'hd' })
     var res = v && v.videoWidth ? (v.videoWidth + '×' + v.videoHeight) : ''
     if (res && /^(19|38)\d{2}/.test(String(v.videoHeight))) bits.push({ t: '4K', cls: 'q' })
-    if (apIsLive()) bits.push({ t: 'LIVE', cls: 'live' })
+    if (apIsLive()) bits.push({ t: '\u25CF LIVE', cls: 'live' })
 
     var sig = bits.map(function (b) { return b.t + ':' + b.cls }).join('|')
     if (ap.ui.meta.getAttribute('data-sig') !== sig) {
@@ -16282,7 +16444,7 @@ tp2Init()
     try { if (v.cardBg) card.style.background = v.cardBg(ch.id) } catch (e) { /* ignore */ }
     const shade = document.createElement('div'); shade.className = 'shade'
     const tl = document.createElement('div'); tl.className = 'tl'
-    const live = document.createElement('span'); live.className = 'live'; live.textContent = 'LIVE'
+    const live = document.createElement('span'); live.className = 'live'; live.textContent = '\u25CF LIVE'
     tl.appendChild(live)
     const clogo = document.createElement('div'); clogo.className = 'clogo'
     try { if (v.logoBox) clogo.appendChild(v.logoBox(ch, 132)) } catch (e) { /* ignore */ }
@@ -17366,3 +17528,16 @@ tp2Init()
   /* LUCIFER_PHASE2_END */
 
 })()
+
+/* Phase 4: colour-blind-safe LIVE badges in the base app (shape + text, never colour alone). */
+try {
+  setInterval(function () {
+    try {
+      var els = document.querySelectorAll('.live, .vs-live')
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i]
+        if (el.children.length === 0 && String(el.textContent || '').trim() === 'LIVE') el.textContent = '\u25CF LIVE'
+      }
+    } catch (e) { /* ignore */ }
+  }, 650)
+} catch (e) { /* ignore */ }

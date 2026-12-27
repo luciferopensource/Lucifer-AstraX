@@ -34,7 +34,8 @@ public abstract class BaseActivity extends AppCompatActivity {
         if (this instanceof PlayerActivity) {
             setTheme(R.style.Theme_Lucifer_Player);
         } else {
-            setTheme(prefs.isLight() ? R.style.Theme_Lucifer_Light : R.style.Theme_Lucifer_Dark);
+            // Kids Zone always uses the bright deep-space dark theme for strong contrast.
+            setTheme(prefs.isLight() && !prefs.isKidsProfile() ? R.style.Theme_Lucifer_Light : R.style.Theme_Lucifer_Dark);
         }
         super.onCreate(savedInstanceState);
         ui = Ui.palette(this);
@@ -46,7 +47,7 @@ public abstract class BaseActivity extends AppCompatActivity {
         return prefs.theme() + "|" + prefs.fontFamily() + "|" + prefs.fontStyle() + "|"
                 + prefs.fontSize() + "|" + prefs.glass() + "|" + prefs.glassLiquid() + "|"
                 + prefs.glassBlur() + "|" + prefs.highContrast() + "|" + prefs.bottomNavMode() + "|"
-                + prefs.dynamicColor() + "|" + prefs.edgeToEdge() + "|" + prefs.heroMotion();
+                + prefs.dynamicColor() + "|" + prefs.edgeToEdge() + "|" + prefs.heroMotion() + "|" + prefs.activeProfileId();
     }
 
     @Override

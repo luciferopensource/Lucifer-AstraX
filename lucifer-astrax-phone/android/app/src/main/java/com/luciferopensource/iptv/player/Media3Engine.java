@@ -31,6 +31,7 @@ import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
@@ -271,6 +272,11 @@ public final class Media3Engine implements PlaybackEngine {
                 .setReadTimeoutMs(30000);
 
         DataSource.Factory upstream = http;
+        String lowerUrl = req.url == null ? "" : req.url.toLowerCase(Locale.ROOT);
+        if (lowerUrl.startsWith("file:") || lowerUrl.startsWith("content:") || lowerUrl.startsWith("asset:") || lowerUrl.startsWith("/")) {
+            // Phase 4: offline downloads are local files - let Media3 pick the local data source.
+            upstream = new DefaultDataSource.Factory(appContext, http);
+        }
         if (req.token != null && !req.token.isEmpty()) {
             final String authToken = req.token;
             final String authHost = req.tokenHost == null ? "" : req.tokenHost.toLowerCase(Locale.ROOT);

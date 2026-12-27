@@ -69,6 +69,9 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
 
     private String fLang = "", fCategory = "", fQuality = "", fSource = "", fCountry = "";
     private boolean fFavOnly = false;
+    // Phase 4: unified Search type chips + Guide toggle
+    private String fKind = "all";
+    private boolean guideOn = true;
     private String query = "";
     private boolean epgBusy;
     private int epgScanned, epgTotal, epgToken;
@@ -93,11 +96,13 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 6));
         ImageView back = Ui.icon(this, R.drawable.ic_back, ui.text, 24);
         back.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        back.setContentDescription("Back");
         back.setOnClickListener(v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 44)));
         input = new EditText(this);
         input.setSingleLine(true);
-        input.setHint("Search channels, programmes, VOD…");
+        input.setHint("Search channels, movies, shows, guide…");
+        input.setContentDescription("Search channels, movies, shows and the TV Guide");
         input.setHintTextColor(ui.muted);
         input.setTextColor(ui.text);
         input.setTextSize(15);
@@ -107,10 +112,10 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         ilp.setMargins(Ui.dp(this, 4), 0, 0, 0);
         bar.addView(input, ilp);
         ImageView voice = Ui.icon(this, R.drawable.ic_mic, ui.accent, 24);
-        voice.setContentDescription("Voice search");
-        voice.setBackground(Ui.surface(this, Ui.dp(this, 14)));
+        voice.setContentDescription("Voice search - speak a channel, movie or show");
+        voice.setBackground(Ui.tap(this, Ui.surface(this, Ui.dp(this, 14)), Ui.dp(this, 14)));
         voice.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
-        voice.setOnClickListener(v -> startVoiceSearch());
+        voice.setOnClickListener(v -> { Ui.hapticTap(v); startVoiceSearch(); });
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
         vlp.setMargins(Ui.dp(this, 8), 0, 0, 0);
         bar.addView(voice, vlp);
@@ -266,7 +271,19 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
 
     private void renderChips() {
         chipsRow.removeAllViews();
-        addChip("★ Favourites only", fFavOnly, v -> { fFavOnly = !fFavOnly; renderChips(); applySearch(false); });
+        // Phase 4: unified Search type chips + "Search this Guide" toggle
+        addChip("All", "all".equals(fKind), v -> selectKind("all"));
+        addChip("Live", "live".equals(fKind), v -> selectKind("live"));
+        addChip("Movies", "movies".equals(fKind), v -> selectKind("movies"));
+        addChip("Shows", "shows".equals(fKind), v -> selectKind("shows"));
+        addChip("Channels", "channels".equals(fKind), v -> selectKind("channels"));
+        addChip("Search this Guide: " + (guideOn ? "On" : "Off"), guideOn, v -> {
+            guideOn = !guideOn;
+            renderChips();
+            if (!guideOn) { cancelEpg(); epgHits = new ArrayList<>(); }
+            applySearch(false);
+        });
+        addChip("\u2605 Favourites only", fFavOnly, v -> { fFavOnly = !fFavOnly; renderChips(); applySearch(false); });
         addChip("Language: " + (fLang.isEmpty() ? "All" : fLang), !fLang.isEmpty(), v -> pickFilter("Language", "All languages", ChannelMeta.languages(allChannels), fLang, value -> { fLang = value; renderChips(); applySearch(false); }));
         addChip("Category: " + (fCategory.isEmpty() ? "All" : fCategory), !fCategory.isEmpty(), v -> pickFilter("Category", "All categories", ChannelMeta.categories(allChannels), fCategory, value -> { fCategory = value; renderChips(); applySearch(false); }));
         addChip("Quality: " + (fQuality.isEmpty() ? "Any" : fQuality), !fQuality.isEmpty(), v -> {
@@ -280,9 +297,19 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         addChip("Country: " + (fCountry.isEmpty() ? "All" : fCountry), !fCountry.isEmpty(), v -> pickFilter("Country", "All countries", ChannelMeta.countries(allChannels), fCountry, value -> { fCountry = value; renderChips(); applySearch(false); }));
         addChip("Reset", false, v -> {
             fLang = ""; fCategory = ""; fQuality = ""; fSource = ""; fCountry = ""; fFavOnly = false;
+            fKind = "all"; guideOn = true;
             renderChips(); applySearch(false);
         });
     }
+
+    private void selectKind(String kind) {
+        if (kind.equals(fKind)) return;
+        fKind = kind;
+        if (!"all".equals(fKind) && !"shows".equals(fKind)) { cancelEpg(); epgHits = new ArrayList<>(); }
+        renderChips();
+        applySearch(false);
+    }
+
 
     private String sourceName(String id) {
         com.luciferopensource.iptv.data.SourceConfig cfg = Sources.byId(id);
@@ -364,11 +391,23 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         filteredPool = new ArrayList<>();
         for (Channel c : ordered) if (!ChannelMeta.isVod(c)) filteredPool.add(c);
 
+        boolean kindAll = "all".equals(fKind);
+        boolean kindLive = "live".equals(fKind);
+        boolean kindMovies = "movies".equals(fKind);
+        boolean kindShows = "shows".equals(fKind);
+        boolean kindChannels = "channels".equals(fKind);
+
         List<Channel> matchedCh = new ArrayList<>();
         List<Channel> matchedVod = new ArrayList<>();
         for (Channel c : ordered) {
             if (!matchesQuery(c, toks)) continue;
-            if (ChannelMeta.isVod(c)) matchedVod.add(c); else matchedCh.add(c);
+            boolean vod = ChannelMeta.isVod(c);
+            if (!vod) {
+                if (kindAll || kindLive || kindChannels) matchedCh.add(c);
+            } else {
+                boolean series = ChannelMeta.isSeries(c);
+                if (kindAll || kindChannels || (kindMovies && !series) || (kindShows && series)) matchedVod.add(c);
+            }
         }
         channelResults = matchedCh;
         vodResults = matchedVod;
@@ -376,11 +415,11 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         vodAdapter.setItems(new ArrayList<>(vodResults));
         channelsSection.setVisibility(channelResults.isEmpty() ? View.GONE : View.VISIBLE);
         vodSection.setVisibility(vodResults.isEmpty() ? View.GONE : View.VISIBLE);
-        channelsTitle.setText("Channels  ·  " + channelResults.size());
-        vodTitle.setText("VOD & Movies  ·  " + vodResults.size());
+        channelsTitle.setText((kindLive ? "Live TV" : "Channels") + "  \u00b7  " + channelResults.size());
+        vodTitle.setText((kindMovies ? "Movies" : kindShows ? "Shows" : "VOD & Movies") + "  \u00b7  " + vodResults.size());
 
-        boolean showEpg = !toks.isEmpty();
-        if (!showEpg) {
+        boolean wantEpg = !toks.isEmpty() && guideOn && (kindAll || kindShows);
+        if (!wantEpg) {
             cancelEpg();
             epgHits = new ArrayList<>();
             renderEpg();
@@ -388,17 +427,27 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
             renderEpg();
         }
         updateSummary();
-        boolean empty = channelResults.isEmpty() && vodResults.isEmpty() && (epgHits.isEmpty() && !(showEpg && epgBusy));
+        boolean empty = channelResults.isEmpty() && vodResults.isEmpty() && (epgHits.isEmpty() && !(wantEpg && epgBusy));
         emptyBox.setVisibility(empty ? View.VISIBLE : View.GONE);
         if (empty) {
-            emptyText.setText(toks.isEmpty() && !fFavOnly && fLang.isEmpty() && fCategory.isEmpty() && fQuality.isEmpty() && fSource.isEmpty() && fCountry.isEmpty()
-                    ? "Start typing to search channels, TV Guide programmes and VOD titles, or use the filters above."
-                    : "No results match your search and filters.\nTry a shorter keyword or reset a filter.");
+            boolean noFilters = toks.isEmpty() && !fFavOnly && fLang.isEmpty() && fCategory.isEmpty() && fQuality.isEmpty() && fSource.isEmpty() && fCountry.isEmpty();
+            if (noFilters && kindAll) {
+                emptyText.setText("Start typing to search channels, movies, shows and the TV Guide, or pick a type chip above.");
+            } else if (!toks.isEmpty() && kindMovies) {
+                emptyText.setText("No movies match this search.\nTry a shorter keyword or switch to All / Channels.");
+            } else if (!toks.isEmpty() && kindShows) {
+                emptyText.setText("No shows match this search.\nTurn on \"Search this Guide\" or switch to All.");
+            } else if (!toks.isEmpty() && kindLive) {
+                emptyText.setText("No live channels match this search.\nTry a shorter keyword or switch to All.");
+            } else {
+                emptyText.setText("No results match your search and filters.\nTry a shorter keyword or reset a filter.");
+            }
         }
         if (reloadChips) renderChips();
         refreshRecent();
         Ui.applyTypography(content);
     }
+
 
     private void rememberSearch() {
         String q = query == null ? "" : query.trim();
@@ -442,10 +491,14 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
 
     private void updateSummary() {
         if (summary == null) return;
-        String s = channelResults.size() + " channels · " + epgHits.size() + " programmes · " + vodResults.size() + " VOD";
-        if (epgBusy) s += "  ·  searching TV Guide " + epgScanned + "/" + epgTotal;
+        String kindLabel = "all".equals(fKind) ? "" : ("movies".equals(fKind) ? "Movies  \u00b7  " : "shows".equals(fKind) ? "Shows  \u00b7  "
+                : "live".equals(fKind) ? "Live  \u00b7  " : "Channels  \u00b7  ");
+        String s = kindLabel + channelResults.size() + " channels \u00b7 " + epgHits.size() + " programmes \u00b7 " + vodResults.size() + " VOD";
+        if (epgBusy) s += "  \u00b7  searching TV Guide " + epgScanned + "/" + epgTotal;
+        if (!guideOn) s += "  \u00b7  guide search off";
         summary.setText(s);
     }
+
 
     private void cancelEpg() {
         epgToken++;
@@ -458,7 +511,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
     private void startEpgSearch() {
         cancelEpg();
         final List<String> toks = tokens(query);
-        if (toks.isEmpty()) { renderEpg(); return; }
+        if (toks.isEmpty() || !guideOn || !("all".equals(fKind) || "shows".equals(fKind))) { renderEpg(); return; }
         final int token = ++epgToken;
         final String needle = query.trim().toLowerCase(Locale.ROOT);
         List<Channel> pool = new ArrayList<>(filteredPool);
@@ -466,7 +519,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         for (Channel c : pool) if (!EpgRepository.epgId(c).isEmpty()) { anyEpg = true; break; }
         if (!anyEpg) { epgBusy = false; epgHits = new ArrayList<>(); renderEpg(); updateSummary(); return; }
         epgBusy = true; epgScanned = 0; epgTotal = 0; epgHits = new ArrayList<>();
-        epgTitle.setText("TV Guide programmes");
+        epgTitle.setText("Shows on TV");
         epgSection.setVisibility(View.VISIBLE);
         epgProgress.setText("Searching TV Guide…");
         renderEpgRows();
@@ -485,7 +538,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
                 epgBusy = false;
                 epgHits = results == null ? new ArrayList<>() : results;
                 renderEpgRows();
-                epgTitle.setText("TV Guide programmes  ·  " + epgHits.size());
+                epgTitle.setText("Shows on TV  ·  " + epgHits.size());
                 epgProgress.setText(epgHits.isEmpty() ? "No matching programmes found in today's guide." : "Today's TV Guide · " + epgHits.size() + " match" + (epgHits.size() == 1 ? "" : "es"));
                 updateSummary();
                 checkEmpty();
@@ -495,18 +548,20 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
     }
 
     private void renderEpg() {
-        epgTitle.setText("TV Guide programmes");
-        if (tokens(query).isEmpty()) {
+        epgTitle.setText("Shows on TV");
+        boolean canGuide = guideOn && ("all".equals(fKind) || "shows".equals(fKind));
+        if (tokens(query).isEmpty() || !canGuide) {
             epgSection.setVisibility(View.GONE);
             epgProgress.setText("");
             epgList.removeAllViews();
         } else {
             epgSection.setVisibility(View.VISIBLE);
-            if (!epgBusy && epgHits.isEmpty()) epgProgress.setText("Type a programme name to search the guide.");
+            if (!epgBusy && epgHits.isEmpty()) epgProgress.setText("Type a programme or show name to search the guide.");
             renderEpgRows();
         }
         updateSummary();
     }
+
 
     private void renderEpgRows() {
         if (epgList == null) return;
@@ -544,7 +599,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
             more.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
             epgList.addView(more);
         }
-        if (!epgBusy && hits.isEmpty() && !tokens(query).isEmpty()) {
+        if (!epgBusy && hits.isEmpty() && !tokens(query).isEmpty() && guideOn) {
             epgSection.setVisibility(View.VISIBLE);
         }
     }
@@ -640,7 +695,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         try {
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a channel, programme or movie");
+            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a channel, movie, show or programme");
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
             startActivityForResult(i, REQ_VOICE);
         } catch (ActivityNotFoundException e) {
@@ -662,6 +717,7 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
                     input.setSelection(input.getText().length());
                     query = text.trim();
                     rememberSearch();
+                    Ui.toast(this, "Voice: " + query);
                     handler.removeCallbacks(epgStart);
                     applySearch(true);
                 }

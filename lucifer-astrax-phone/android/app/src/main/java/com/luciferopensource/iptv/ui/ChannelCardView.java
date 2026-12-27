@@ -143,7 +143,9 @@ public final class ChannelCardView extends MaterialCardView {
         programme.setTextColor(light ? p.accent : p.accent2);
         name.setText(c.name);
         meta.setText(c.meta());
-        star.setVisibility(prefs.isFavourite(c.id) ? android.view.View.VISIBLE : android.view.View.GONE);
+        boolean favNow = prefs.isFavourite(c.id);
+        star.setVisibility(favNow ? android.view.View.VISIBLE : android.view.View.GONE);
+        star.setContentDescription(favNow ? "Remove " + c.name + " from favourites" : "Add " + c.name + " to favourites");
         Glide.with(logo).load(c.logo.isEmpty() ? null : c.logo)
                 .placeholder(R.drawable.logo_placeholder)
                 .error(R.drawable.logo_placeholder)
@@ -162,7 +164,7 @@ public final class ChannelCardView extends MaterialCardView {
             if (listener != null) listener.onFavourite(c);
             return true;
         });
-        setContentDescription(c.name + ", " + c.meta());
+        setContentDescription(c.name + ", " + c.meta() + (prefs.isKidsProfile() ? ", kids approved" : ""));
         refreshProgramme(prefs, p);
         EpgRepository.ensureFree(ctx.getApplicationContext(), () -> post(() -> {
             if (channel == c) refreshProgramme(prefs, Ui.palette(ctx));
@@ -180,7 +182,7 @@ public final class ChannelCardView extends MaterialCardView {
             long pos = vp.optLong("p", 0L), dur = Math.max(1L, vp.optLong("d", 1L));
             float frac = Math.max(0f, Math.min(1f, pos / (float) dur));
             ring.setRing(frac, track, p.accent, true);
-            live.setText("CONTINUE");
+            live.setText("\u21BB CONTINUE");
             live.setPadding(Ui.dp(ctx, 7), 0, Ui.dp(ctx, 7), 0);
             live.setBackground(Ui.rounded(p.accent, Ui.dp(ctx, 6)));
             programme.setVisibility(android.view.View.GONE);

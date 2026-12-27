@@ -22,7 +22,9 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.luciferopensource.iptv.data.Channel;
+import com.luciferopensource.iptv.data.DvrRecorder;
 import com.luciferopensource.iptv.data.EpgRepository;
+import com.luciferopensource.iptv.data.StreamRef;
 import com.luciferopensource.iptv.data.RemindersStore;
 import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.EpgGridView;
@@ -424,7 +426,7 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             topRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (live) {
-                TextView badge = Ui.text(this, "LIVE", 9, Color.WHITE);
+                TextView badge = Ui.text(this, "\u25CF LIVE", 9, Color.WHITE);
                 badge.setTypeface(badge.getTypeface(), Typeface.BOLD);
                 badge.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
                 badge.setBackground(Ui.rounded(p.live, Ui.dp(this, 6)));
@@ -579,6 +581,7 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
 
         // ---- timeline grid with pull-to-refresh ----
         grid = new EpgGridView(this);
+        grid.setContentDescription("TV Guide grid. Swipe left and right to move through times, up and down through channels.");
         grid.setListener(this);
         grid.setFavourites(new HashSet<>(prefs.favourites()));
         refreshLayout = new com.luciferopensource.iptv.ui.EpgRefreshLayout(this, grid, ui.accent, ui.accent2, ui.surface);
@@ -982,7 +985,7 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         boolean live = now >= program.start && now < program.end;
         TextView sub = Ui.text(this, channel.name + " · " + EpgRepository.fmtDay(program.start) + " · "
                 + EpgRepository.fmtTime(program.start) + " – " + EpgRepository.fmtTime(program.end)
-                + (live ? " · LIVE NOW" : ""), 12, live ? ui.live : ui.accent2);
+                + (live ? " · ● LIVE NOW" : ""), 12, live ? ui.live : ui.accent2);
         sub.setTypeface(sub.getTypeface(), Typeface.BOLD);
         sub.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8));
         box.addView(sub);
@@ -1032,6 +1035,13 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
                 launchCatchup(channel, program, catchupUrl);
             });
             addAction(box, cu);
+            // Phase 4: save the catch-up episode for offline viewing (Downloads tab).
+            TextView dl = actionButton("Download episode", false);
+            dl.setOnClickListener(v -> {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                startCatchupDownload(channel, program, catchupUrl);
+            });
+            addAction(box, dl);
         } else if (program.catchup) {
             TextView note = Ui.text(this, "Catch-up is offered by this channel (needs Jio sign-in for this programme).",
                     11, ui.muted);
@@ -1062,6 +1072,29 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
             Ui.applyTypography(dlg.getWindow().getDecorView());
         });
         dlg.show();
+    }
+
+    /** Phase 4: saves a catch-up episode into the Downloads folder via DvrRecorder (HLS or direct HTTP). */
+    private void startCatchupDownload(final Channel channel, final EpgRepository.Program program, final String url) {
+        final String title = channel.name + " – " + (program.title == null || program.title.isEmpty() ? "Catch-up" : program.title);
+        final String fmt = url.toLowerCase(Locale.ROOT).contains(".mpd") ? "dash" : "hls";
+        final StreamRef ref = new StreamRef("catchup", url, fmt,
+                java.util.Collections.<String, String>emptyMap(), java.util.Collections.<String, String>emptyMap());
+        final String why = DvrRecorder.restriction(ref);
+        if (why != null) { Ui.toast(this, why); return; }
+        guardNetwork(() -> {
+            DvrRecorder job = new DvrRecorder(getApplicationContext(), ref, title, true, new DvrRecorder.Listener() {
+                @Override public void onUpdate(String message) { }
+                @Override public void onDone(boolean ok, String path, String message) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Ui.toast(EpgActivity.this, ok
+                            ? "Downloaded: " + title + " — open Downloads to play offline"
+                            : "Download failed: " + (message == null ? "unknown error" : message));
+                }
+            });
+            job.start();
+            Ui.toast(this, "Download started · see Downloads");
+        });
     }
 
     private void launchCatchup(final Channel channel, final EpgRepository.Program program, String url) {

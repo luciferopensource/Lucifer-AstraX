@@ -72,6 +72,11 @@ public final class Ui {
 
     public static Palette palette(Context context) {
         Prefs p = app(context).prefs();
+        if (p.isKidsProfile()) {
+            // Phase 4 Kids Zone: bright deep-space theme (indigo + berry + mint) regardless of the adult theme.
+            return new Palette(0xFF0F1B3D, 0xFF1A2A5C, 0xFF24397A, 0xFFFFFFFF,
+                    0xFFD3E0FF, 0xFF9FB3E6, 0xFFE84A8A, 0xFF3FD9C4, 0xFFFF5A67, 0xFFFFD23F, 0x33FFFFFF);
+        }
         if (p.highContrast()) {
             if (p.isLight()) {
                 return new Palette(0xFFFFFFFF, 0xFFFFFFFF, 0xFFEDEDED, 0xFF000000,

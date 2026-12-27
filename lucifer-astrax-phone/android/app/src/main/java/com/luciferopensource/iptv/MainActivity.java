@@ -37,6 +37,7 @@ import com.luciferopensource.iptv.data.EpgRepository;
 import com.luciferopensource.iptv.data.Sources;
 import com.luciferopensource.iptv.ui.ChannelRowAdapter;
 import com.luciferopensource.iptv.ui.Dialogs;
+import com.luciferopensource.iptv.ui.KidsMode;
 import com.luciferopensource.iptv.ui.ProgressRingView;
 import com.luciferopensource.iptv.ui.Ui;
 import com.luciferopensource.iptv.update.AppUpdater;
@@ -147,7 +148,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         TextView title = Ui.text(this, "LUCIFER ASTRAX", 16, ui.text);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
         title.setLetterSpacing(0.12f);
-        TextView sub = Ui.text(this, "OPEN SOURCE IPTV", 8, ui.muted);
+        TextView sub = Ui.text(this, prefs.isKidsProfile() ? "KIDS ZONE \u00b7 SAFE CHANNELS" : "OPEN SOURCE IPTV", 8, ui.muted);
         sub.setLetterSpacing(0.14f);
         brand.addView(title);
         brand.addView(sub);
@@ -231,6 +232,13 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
 
         content.addView(filterRow());
         content.addView(shortcutRow());
+        if (prefs.isKidsProfile()) {
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            klp.setMargins(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 6));
+            content.addView(KidsMode.banner(this, prefs), klp);
+            Ui.applyTypography(content.getChildAt(content.getChildCount() - 1));
+        }
         Channel hero = heroChannel();
         if (hero != null) content.addView(heroCard(hero));
 
@@ -299,7 +307,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         return wrap;
     }
 
-    /** Compact Free TV and HD shortcuts that mirror the PC/TV top navigation. */
+    /** Compact quick shortcuts that mirror the PC/TV top navigation. */
     private View shortcutRow() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -321,9 +329,21 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         row.addView(free, flp);
 
         TextView hd = Ui.chip(this, "HD", false, v -> openShortcut("hd"));
-        row.addView(hd, new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        row.addView(hd, hlp);
+
+        TextView downloads = Ui.chip(this, "Downloads", false, v -> Ui.start(this, DvrActivity.class));
+        downloads.setContentDescription("Downloads and recordings");
+        row.addView(downloads, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return row;
+
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setClipToPadding(false);
+        hs.addView(row);
+        return hs;
     }
 
     private void openShortcut(String mode) {
@@ -394,7 +414,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         names.addView(who);
         names.addView(name);
         top.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView live = Ui.text(this, "LIVE", 9, Color.WHITE);
+        TextView live = Ui.text(this, "\u25CF LIVE", 9, Color.WHITE);
         live.setTypeface(live.getTypeface(), Typeface.BOLD);
         live.setGravity(Gravity.CENTER);
         live.setBackgroundResource(R.drawable.live_bg);
@@ -777,6 +797,12 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         Ui.Palette p = Ui.palette(this);
         boolean light = prefs.isLight();
         twoPaneRight.removeAllViews();
+        if (prefs.isKidsProfile()) {
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            klp.bottomMargin = Ui.dp(this, 12);
+            twoPaneRight.addView(KidsMode.banner(this, prefs), klp);
+        }
         Channel c = twoPaneSelected();
         if (c == null) {
             TextView empty = Ui.text(this, "No channels available for this selection.", 14, p.muted);

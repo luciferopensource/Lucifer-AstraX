@@ -56,6 +56,23 @@ public final class ChannelMeta {
         return cat.contains("vod") || cat.contains("video on demand");
     }
 
+    /** Phase 4: heuristic for a VOD show/series (episode codes, seasons, series/serial/show categories). */
+    private static final java.util.regex.Pattern SERIES_RE = java.util.regex.Pattern.compile(
+            "(?i)(\\bs\\d{1,2}\\s*e\\d{1,2}\\b|\\bseason\\s*\\d+|\\bepisode\\s*\\d+|\\bseries\\b|\\bserial\\b|\\bweb\\s*series\\b|\\btv\\s*show\\b|\\bshow\\b|\\bep\\s*\\d+)");
+
+    public static boolean isSeries(Channel c) {
+        if (!isVod(c)) return false;
+        String cat = c.category == null ? "" : c.category;
+        if (SERIES_RE.matcher(c.name + " " + cat).find()) return true;
+        String lc = cat.toLowerCase(java.util.Locale.ROOT);
+        return lc.contains("series") || lc.contains("show") || lc.contains("drama")
+                || lc.contains("kids") || lc.contains("entertainment");
+    }
+
+    public static boolean isMovie(Channel c) {
+        return isVod(c) && !isSeries(c);
+    }
+
     public static boolean is4k(Channel c) {
         if (c == null) return false;
         if (c.fourK || Channel.looks4k(c.name)) return true;

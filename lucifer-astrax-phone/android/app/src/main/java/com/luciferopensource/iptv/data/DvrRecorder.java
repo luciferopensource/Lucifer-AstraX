@@ -205,6 +205,7 @@ public final class DvrRecorder {
             if (!running && bytesWritten > 0 && !download) {
                 finish(true, "Recording stopped");
             } else {
+                android.util.Log.w("LuciferDvr", "job failed: " + friendly(e), e);
                 cleanupPart();
                 postDone(false, null, friendly(e));
             }
@@ -533,6 +534,7 @@ public final class DvrRecorder {
     }
 
     private void finish(boolean ok, String note) {
+        android.util.Log.i("LuciferDvr", "finish ok=" + ok + " note=" + note + " bytes=" + bytesWritten + " path=" + finalPath);
         if (saf) { finishSaf(ok); return; }
         File finalFile = outFile;
         if (partFile != null && partFile.exists()) {
