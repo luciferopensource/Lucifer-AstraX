@@ -591,6 +591,48 @@ try {
       localStorage.setItem('vistaar.desktop.sources.v5', '1');
     }
   } catch (e) {}
+  try {
+    if (localStorage.getItem('vistaar.desktop.sources.v6') !== '1') {
+      if (__vsCustom) {
+        var __vsOldNames = {
+          'plugx-jiotv-ott': 'PlugX JIO TV (OTT/NS)',
+          'plugx-jiotv-tivimate': 'PlugX JIO TV (TiviMate)',
+          'plugx-stb-ott': 'PlugX JIO STB (OTT/NS)',
+          'plugx-stb-tivimate': 'PlugX JIO TV+ STB (TiviMate)'
+        };
+        var __vsChanged6 = false;
+        for (var __u6 = 0; __u6 < __vsCustom.length; __u6++) {
+          var __c6 = __vsCustom[__u6];
+          for (var __v6 = 0; __v6 < __vsDefaults.length; __v6++) {
+            var __d6 = __vsDefaults[__v6];
+            if (!/^plugx-/.test(__d6.id) || __c6.id !== __d6.id) continue;
+            if (String(__c6.uri).toLowerCase() !== String(__d6.uri).toLowerCase()) break; // user replaced the link: keep it
+            var __old6 = __vsOldNames[__d6.id] || '';
+            if (__c6.name === __old6 || __c6.name === __d6.name) {
+              if (__c6.name !== __d6.name || __c6.uri !== __d6.uri) { __c6.name = __d6.name; __c6.uri = __d6.uri; __vsChanged6 = true; }
+            }
+            break;
+          }
+        }
+        for (var __n6 = 0; __n6 < __vsDefaults.length; __n6++) {
+          var __nd6 = __vsDefaults[__n6];
+          if (!/^plugx-/.test(__nd6.id) || __vsOldNames[__nd6.id]) continue; // only newly introduced built-ins
+          var __have6 = false;
+          for (var __h6 = 0; __h6 < __vsCustom.length; __h6++) {
+            if (__vsCustom[__h6].id === __nd6.id || String(__vsCustom[__h6].uri).toLowerCase() === String(__nd6.uri).toLowerCase()) { __have6 = true; break; }
+          }
+          if (!__have6) {
+            var __at6 = -1;
+            for (var __p6 = 0; __p6 < __vsCustom.length; __p6++) if (/^plugx-/.test(__vsCustom[__p6].id)) __at6 = __p6;
+            __vsCustom.splice(__at6 >= 0 ? __at6 + 1 : __vsCustom.length, 0, { id: __nd6.id, name: __nd6.name, uri: __nd6.uri });
+            __vsChanged6 = true;
+          }
+        }
+        if (__vsChanged6) localStorage.setItem(__vsKey, JSON.stringify(__vsCustom));
+      }
+      localStorage.setItem('vistaar.desktop.sources.v6', '1');
+    }
+  } catch (e) {}
   if (__vsCustom) {
     var __vsMain = null;
     for (var __j = 0; __j < __vsCustom.length; __j++) if (__vsCustom[__j].id === 'main-streambox') __vsMain = __vsCustom[__j];

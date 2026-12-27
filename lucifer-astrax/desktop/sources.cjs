@@ -20,10 +20,11 @@ const FETCH_TIMEOUT = 30_000
 
 const SOURCES = [
   { id: 'main-streambox', name: 'JioTv Plus', uri: 'streambox://open/7580fe07fe7e827a9e5f71ae4c6d59e0' },
-  { id: 'plugx-jiotv-ott', name: 'PlugX JIO TV (OTT/NS)', uri: 'https://premiumplugx.live/jiotv/playlist.php' },
-  { id: 'plugx-jiotv-tivimate', name: 'PlugX JIO TV (TiviMate)', uri: 'https://premiumplugx.net' },
-  { id: 'plugx-stb-ott', name: 'PlugX JIO STB (OTT/NS)', uri: 'https://premiumplugx.live/stb/playlist.php' },
-  { id: 'plugx-stb-tivimate', name: 'PlugX JIO TV+ STB (TiviMate)', uri: 'https://stb.premiumplugx.net/' },
+  { id: 'plugx-jiotv-ott', name: 'JIO TV \u2013 OTT Navigator & NS Player', uri: 'https://premiumplugx.live/jiotv/playlist.php' },
+  { id: 'plugx-jiotv-tivimate', name: 'JIO TV \u2013 TiviMate', uri: 'https://premiumplugx.net' },
+  { id: 'plugx-stb-ott', name: 'JIO STB \u2013 NS Player & OTT Navigator', uri: 'https://premiumplugx.live/stb/playlist.php' },
+  { id: 'plugx-stb-tivimate', name: 'JIO TV+ STB \u2013 TiviMate', uri: 'https://stb.premiumplugx.net/' },
+  { id: 'plugx-sonyliv', name: 'SonyLiv Playlist', uri: 'https://premiumplugx.com/sony2/playlist.php?m3u' },
   { id: 'airtel-digital', name: 'Airtel Digital', uri: 'streambox://open/545a22f02c227ace98af6ea7c5ca8ad9' },
   { id: 'zee-network', name: 'Zee Network', uri: 'streambox://open/ce1698e8ddbe13ce6bb31899df3110a7' },
 ]

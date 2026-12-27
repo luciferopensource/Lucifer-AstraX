@@ -52,6 +52,13 @@ public final class Prefs {
             if (merged.size() != initialSources.size()) saveSources(merged);
             plain.edit().putBoolean("sourcesPlugxV1", true).apply();
         }
+        // 2.3.5 playlist refresh: rename unedited built-in PlugX playlists and add SonyLiv once.
+        if (!plain.getBoolean("sourcesPlugxV2", false)) {
+            List<SourceConfig> before = sources();
+            List<SourceConfig> updated = Sources.withPlugxUpdate(before);
+            if (!sameSources(before, updated)) saveSources(updated);
+            plain.edit().putBoolean("sourcesPlugxV2", true).apply();
+        }
         Sources.setAll(sources());
         ensureProfiles();
     }
@@ -89,6 +96,16 @@ public final class Prefs {
             } catch (Exception ignored) { }
         }
         return new ArrayList<>(Sources.defaults());
+    }
+
+    private static boolean sameSources(List<SourceConfig> a, List<SourceConfig> b) {
+        if (a == null || b == null || a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            SourceConfig x = a.get(i), y = b.get(i);
+            if (x == null || y == null) return false;
+            if (!x.id.equals(y.id) || !x.name.equals(y.name) || !x.uri.equals(y.uri)) return false;
+        }
+        return true;
     }
 
     /** Saves the editable source list and installs it for playback immediately. */
