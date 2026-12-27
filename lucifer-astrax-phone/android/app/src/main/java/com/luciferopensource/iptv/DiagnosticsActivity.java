@@ -163,6 +163,19 @@ public class DiagnosticsActivity extends BaseActivity {
         logsView.setText(DiagLog.dump());
         final Channel ch = channel;
         final StreamRef ref = ch.streamFor(prefs.activeSource()) != null ? ch.streamFor(prefs.activeSource()) : ch.primaryStream();
+        if (ref == null && ch.isJio()) {
+            // Jio channels have no fixed link: the stream URL is issued on demand for the signed-in plan.
+            running = false;
+            com.luciferopensource.iptv.data.JioRepository jr = com.luciferopensource.iptv.data.JioRepository.get(this);
+            List<Check> out = new ArrayList<>();
+            out.add(new Check("INFO", "Jio TV channel", "Jio issues this channel's stream URL on demand for your signed-in plan, so there is no fixed source link to probe here."));
+            out.add(new Check("INFO", "Channel", ch.name + "  (Jio id " + ch.jioId() + ")"));
+            out.add(new Check(jr.loggedIn() ? "PASS" : "WARN", "Jio session", jr.loggedIn()
+                    ? "Signed in \u00b7 " + jr.playableCount() + " of " + jr.allCount() + " channels on your plan"
+                    : "Signed out \u2014 sign in from Settings, Account"));
+            renderChecks(out);
+            return;
+        }
         final String sourceName;
         SourceConfig sc = Sources.byId(ref == null ? "" : ref.sourceId);
         sourceName = sc == null ? (ref == null ? "Unknown" : ref.sourceId) : sc.name;

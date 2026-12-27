@@ -61,7 +61,14 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
     private String renderedHidden = "";
     private int renderedOrder = -1;
     private String renderedProfile = "";
+    private TextView emptyLabel, emptyRetry;
     private boolean landscape;
+
+    private boolean isJioMode() { return "jio".equals(shortcutMode); }
+
+    private com.luciferopensource.iptv.data.JioRepository jio() {
+        return com.luciferopensource.iptv.data.JioRepository.get(this);
+    }
     private final Runnable catalogChanged = () -> {
         if (grid == null || isFinishing() || isDestroyed()) return;
         if (glm != null) {
@@ -90,7 +97,7 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         if (intent == null) return;
         setIntent(intent);
         String sc = intent.getStringExtra(EXTRA_SHORTCUT);
-        String next = "hd".equals(sc) || "free".equals(sc) ? sc : "";
+        String next = "hd".equals(sc) || "free".equals(sc) || "jio".equals(sc) ? sc : "";
         if (!next.equals(shortcutMode())) recreate();
     }
 
@@ -100,7 +107,7 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         if (savedInstanceState != null) restorePosition = savedInstanceState.getInt("pos", -1);
         String shortcut = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_SHORTCUT);
-        shortcutMode = "hd".equals(shortcut) || "free".equals(shortcut) ? shortcut : "";
+        shortcutMode = "hd".equals(shortcut) || "free".equals(shortcut) || "jio".equals(shortcut) ? shortcut : "";
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -206,12 +213,14 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         ImageView search = Ui.icon(this, R.drawable.ic_search, ui.text2, 24);
         search.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         search.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        search.setContentDescription("Search channels");
         search.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
         bar.addView(search);
 
         ImageView settings = Ui.icon(this, R.drawable.ic_settings, ui.text2, 24);
         settings.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         settings.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        settings.setContentDescription("Open settings");
         settings.setOnClickListener(v -> Ui.start(this, SettingsActivity.class));
         bar.addView(settings);
         Ui.applyTypography(bar);
@@ -246,6 +255,46 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         int scrollX = categoryScroll != null ? categoryScroll.getScrollX() : 0;
         sourceRow.removeAllViews();
         categoryBar.removeAllViews();
+
+        if (isJioMode()) {
+            // Jio TV: only the viewer's signed-in Jio channels, grouped by Jio genre; no StreamBox source picker.
+            sourceRow.setOrientation(LinearLayout.HORIZONTAL);
+            final Runnable pickLang = () -> Dialogs.languagePicker(this, prefs, repo(), () -> {
+                buildFilters(); applyFilter(); refreshToolbarLabel();
+            });
+            if (landscape) {
+                TextView languageChip = Ui.chip(this, "Language: " + Ui.languageLabel(this) + "  \u25be", false, v -> pickLang.run());
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
+                llp.setMargins(0, 0, Ui.dp(this, 8), 0);
+                categoryBar.addView(languageChip, llp);
+            } else {
+                sourceRow.addView(filterButton("LANGUAGE", Ui.languageLabel(this), pickLang),
+                        new LinearLayout.LayoutParams(0, Ui.dp(this, 68), 1f));
+            }
+            java.util.LinkedHashMap<String, Integer> counts = new java.util.LinkedHashMap<>();
+            List<Channel> jc = jio().visibleChannels(prefs);
+            for (Channel c : jc) {
+                String cat = c.category == null || c.category.isEmpty() ? "General" : c.category;
+                Integer n = counts.get(cat);
+                counts.put(cat, n == null ? 1 : n + 1);
+            }
+            if (!"*".equals(prefs.browseCategory()) && !counts.containsKey(prefs.browseCategory())) {
+                prefs.setBrowseCategory("*");
+            }
+            TextView selectedChip = addCatChip("*", "All", jc.size());
+            for (java.util.Map.Entry<String, Integer> e : counts.entrySet()) {
+                TextView chip = addCatChip(e.getKey(), e.getKey(), e.getValue());
+                if (e.getKey().equals(prefs.browseCategory())) selectedChip = chip;
+            }
+            Ui.applyTypography(sourceRow);
+            Ui.applyTypography(categoryBar);
+            final TextView target = selectedChip;
+            categoryScroll.post(() -> {
+                if (target != null) categoryScroll.smoothScrollTo(Math.max(0, target.getLeft() - Ui.dp(this, 16)), 0);
+            });
+            return;
+        }
 
         if (landscape) {
             TextView sourceChip = Ui.chip(this, "Source: " + Ui.sourceLabel(this) + "  ▾", false,
@@ -379,6 +428,22 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
     }
 
     private void doRefresh() {
+        if (isJioMode()) {
+            if (!jio().loggedIn()) {
+                refresh.setRefreshing(false);
+                Ui.toast(this, "Sign in to Jio from Settings, Account");
+                return;
+            }
+            refresh.setRefreshing(true);
+            jio().refresh(true);
+            Ui.toast(this, "Re-checking your Jio channels\u2026");
+            refresh.postDelayed(() -> {
+                if (isFinishing() || refresh == null) return;
+                refresh.setRefreshing(false);
+                buildFilters(); applyFilter(); refreshToolbarLabel();
+            }, 800);
+            return;
+        }
         refresh.setRefreshing(true);
         repo().refreshAll((ok, message) -> {
             refresh.setRefreshing(false);
@@ -391,12 +456,19 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
     private String shortcutTitle() {
         if ("hd".equals(shortcutMode)) return "HD Channels";
         if ("free".equals(shortcutMode)) return "Free TV";
+        if ("jio".equals(shortcutMode)) return "Jio TV";
         return "Browse";
     }
 
     private String shortcutSubtitle() {
         if ("hd".equals(shortcutMode)) return "HD / 4K channels  ·  " + current.size() + " channels";
         if ("free".equals(shortcutMode)) return "Direct playlist URL sources  ·  " + current.size() + " channels";
+        if ("jio".equals(shortcutMode)) {
+            if (!jio().loggedIn()) return "Sign in from Settings, Account";
+            if (jio().isScanning()) return "Checking your plan… " + jio().scanned() + "/" + jio().total();
+            if (jio().allCount() == 0 && !jio().error().isEmpty() && current.isEmpty()) return jio().error();
+            return "Channels on your Jio plan  ·  " + current.size();
+        }
         return Ui.sourceLabel(this) + "  ·  " + Ui.languageLabel(this);
     }
 
@@ -427,7 +499,16 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         lastFilterKey = key;
         List<Channel> base = ChannelMeta.visibleOrdered(repo().filtered(prefs.activeSource(), prefs.languages(),
                 prefs.browseCategory(), ""), prefs);
-        if (shortcutMode.isEmpty()) {
+        if (isJioMode()) {
+            List<Channel> jc = jio().visibleChannels(prefs);
+            String cat = prefs.browseCategory();
+            if (cat != null && !cat.isEmpty() && !"*".equals(cat)) {
+                List<Channel> only = new ArrayList<>();
+                for (Channel c : jc) if (cat.equals(c.category == null || c.category.isEmpty() ? "General" : c.category)) only.add(c);
+                jc = only;
+            }
+            current = ChannelMeta.visibleOrdered(jc, prefs);
+        } else if (shortcutMode.isEmpty()) {
             current = base;
         } else {
             List<Channel> filtered = new ArrayList<>();
@@ -437,8 +518,22 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         renderedHidden = prefs.hiddenIds().toString();
         renderedOrder = prefs.channelOrder().hashCode();
         adapter.submitList(current);
-        loading.setVisibility(repo().isLoading() && current.isEmpty() ? View.VISIBLE : View.GONE);
-        emptyBox.setVisibility(current.isEmpty() && !repo().isLoading() ? View.VISIBLE : View.GONE);
+        boolean loadingNow = isJioMode() ? (jio().isLoading() && current.isEmpty()) : repo().isLoading();
+        loading.setVisibility(loadingNow && current.isEmpty() ? View.VISIBLE : View.GONE);
+        emptyBox.setVisibility(current.isEmpty() && !loadingNow ? View.VISIBLE : View.GONE);
+        if (current.isEmpty() && emptyLabel != null) {
+            if (isJioMode()) {
+                if (!jio().loggedIn()) emptyLabel.setText("Sign in to Jio from Settings, Account to see your plan's channels here.");
+                else if (jio().isScanning()) emptyLabel.setText("Checking which channels your Jio plan includes\u2026\n" + jio().scanned() + " / " + jio().total());
+                else if (jio().allCount() == 0 && !jio().error().isEmpty()) emptyLabel.setText(jio().error());
+                else if (jio().allCount() > 0 && jio().playableCount() == 0) emptyLabel.setText("Jio did not allow any channels on this plan.\nPull down to re-check, or sign out and in again from Settings, Account.");
+                else emptyLabel.setText("No Jio channels match these filters.");
+                if (emptyRetry != null) emptyRetry.setText(isJioMode() && jio().loggedIn() ? "Re-check Jio channels" : "Retry");
+            } else {
+                emptyLabel.setText("No channels match these filters.");
+                if (emptyRetry != null) emptyRetry.setText("Retry sources");
+            }
+        }
         if (!current.isEmpty() && isTwoPane() && previewPane != null) {
             Channel selected = current.get(0);
             previewPane.bind(selected, current);
@@ -461,12 +556,14 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         box.setGravity(Gravity.CENTER);
         TextView t = Ui.text(this, "No channels match these filters.", 14, ui.muted);
         t.setGravity(Gravity.CENTER);
+        emptyLabel = t;
         box.addView(t);
         TextView retry = Ui.text(this, "Retry sources", 14, Color.WHITE);
         retry.setGravity(Gravity.CENTER);
         retry.setBackground(Ui.rounded(ui.accent, Ui.dp(this, 14)));
         retry.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12));
         retry.setOnClickListener(v -> doRefresh());
+        emptyRetry = retry;
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 16);
@@ -541,6 +638,10 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         if (grid == null) return;
         repo().addChangeListener(catalogChanged);
         refreshToolbarLabel();
+        if (isJioMode()) {
+            renderedLang = prefs.languages().toString();
+            buildFilters(); applyFilter(); refreshToolbarLabel();
+        }
         if (!prefs.activeSource().equals(renderedSource) || !prefs.languages().toString().equals(renderedLang)
                 || prefs.sourcesVersion() != renderedSourcesVersion) {
             renderedSource = prefs.activeSource(); renderedLang = prefs.languages().toString();

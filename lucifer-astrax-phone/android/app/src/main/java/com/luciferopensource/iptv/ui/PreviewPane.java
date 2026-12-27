@@ -89,7 +89,9 @@ public final class PreviewPane extends LinearLayout {
             member.setPadding(0, Ui.dp(ctx, 4), 0, 0);
             body.addView(member);
         }
-        TextView desc = Ui.text(ctx, "Stream from the configured StreamBox catalogue. The original logo and classification are kept.", 12, p.muted);
+        TextView desc = Ui.text(ctx, com.luciferopensource.iptv.data.JioRepository.isJioId(c.id)
+                ? "Streamed live from your signed-in Jio account. The original logo and classification are kept."
+                : "Stream from the configured StreamBox catalogue. The original logo and classification are kept.", 12, p.muted);
         desc.setPadding(0, Ui.dp(ctx, 12), 0, Ui.dp(ctx, 14));
         body.addView(desc);
 

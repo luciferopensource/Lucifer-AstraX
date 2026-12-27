@@ -467,6 +467,10 @@ public final class Ui {
         bar.setPadding(dp(a, 4), dp(a, 4), dp(a, 4), dp(a, 4));
         String browseMode = a instanceof BrowseActivity ? ((BrowseActivity) a).shortcutMode() : "";
         addTab(a, bar, "Home", R.drawable.ic_home, MainActivity.class, selected, p, null, tabActive(a, selected, MainActivity.class));
+        // Jio TV appears only for a viewer signed in to their own Jio account (same rule as desktop Settings > Startup).
+        if (com.luciferopensource.iptv.data.JioRepository.get(a).loggedIn()) {
+            addTab(a, bar, "Jio TV", R.drawable.ic_play, BrowseActivity.class, selected, p, "jio", "jio".equals(browseMode));
+        }
         addTab(a, bar, "Free TV", R.drawable.ic_free_tv, BrowseActivity.class, selected, p, "free", "free".equals(browseMode));
         addTab(a, bar, "HD", R.drawable.ic_hd, BrowseActivity.class, selected, p, "hd", "hd".equals(browseMode));
         addTab(a, bar, "Guide", R.drawable.ic_guide, EpgActivity.class, selected, p, null, tabActive(a, selected, EpgActivity.class));

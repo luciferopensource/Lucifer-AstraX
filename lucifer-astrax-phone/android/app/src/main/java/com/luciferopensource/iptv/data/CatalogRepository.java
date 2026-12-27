@@ -107,19 +107,39 @@ public final class CatalogRepository {
     private volatile List<Channel> merged = Collections.emptyList();
     private volatile Map<String, Channel> byId = Collections.emptyMap();
     private volatile long lastUpdated;
+    private final JioRepository jio;
 
     public CatalogRepository(Context context, Prefs prefs) {
         this.context = context.getApplicationContext();
         this.prefs = prefs;
         this.langMap = LangMap.load(this.context);
+        this.jio = JioRepository.get(this.context);
+        // Signed-in Jio channels join the catalogue, so Home, Search, Favourites and Guide repaint when they arrive or sign out.
+        this.jio.addListener(this::notifyChanged);
         syncStates();
         loadCache();
     }
 
-    public List<Channel> channels() { return visibleCopy(merged); }
+    /** StreamBox channels plus the playable, language-filtered Jio TV channels while signed in. */
+    public List<Channel> channels() {
+        List<Channel> base = merged;
+        List<Channel> jc = jio.visibleChannels(prefs);
+        if (jc.isEmpty()) return visibleCopy(base);
+        List<Channel> all = new ArrayList<>(base.size() + jc.size());
+        all.addAll(base);
+        all.addAll(jc);
+        return visibleCopy(all);
+    }
 
     /** Full merged catalogue without Kids Mode filtering (used by parent-only dialogs). */
-    public List<Channel> allChannels() { return merged; }
+    public List<Channel> allChannels() {
+        List<Channel> jc = jio.visibleChannels(prefs);
+        if (jc.isEmpty()) return merged;
+        List<Channel> all = new ArrayList<>(merged.size() + jc.size());
+        all.addAll(merged);
+        all.addAll(jc);
+        return all;
+    }
 
     private List<Channel> visibleCopy(List<Channel> src) {
         if (prefs == null || !prefs.restrictionsActive() || src == null) return src;
@@ -129,7 +149,10 @@ public final class CatalogRepository {
     }
 
     public Channel find(String id) {
-        return id == null ? null : byId.get(id);
+        if (id == null) return null;
+        Channel c = byId.get(id);
+        if (c != null) return c;
+        return jio.find(id);
     }
 
     /** Keeps one state record per configured source while preserving counts. */
@@ -267,6 +290,11 @@ public final class CatalogRepository {
             if (prefs != null && prefs.isChannelBlocked(c)) continue;
             for (String id : c.sourceIds) {
                 if (ids.contains(id)) { out.add(c); break; }
+            }
+        }
+        if (ids.contains(JioRepository.SOURCE_ID)) {
+            for (Channel c : jio.visibleChannels(prefs)) {
+                if (prefs == null || !prefs.isChannelBlocked(c)) out.add(c);
             }
         }
         return out;

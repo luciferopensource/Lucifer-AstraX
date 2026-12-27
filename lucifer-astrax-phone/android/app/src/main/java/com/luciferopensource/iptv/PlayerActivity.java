@@ -185,6 +185,7 @@ public class PlayerActivity extends BaseActivity {
     private int candidateIndex = -1;
     private StreamCandidate currentCandidate;
     private String candidateChannelId = "";
+    private String jioResolving = "";
     private boolean candidateReadyReported;
     private boolean failoverDialogShown;
     private String tracksSig = "";
@@ -1430,6 +1431,19 @@ public class PlayerActivity extends BaseActivity {
         return true;
     }
 
+    private void showJioErrorDialog(String msg) {
+        if (failoverDialogShown || isFinishing() || catchupSession) return;
+        failoverDialogShown = true;
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Jio TV unavailable")
+                .setMessage(msg)
+                .setPositiveButton("Open Settings", (d, w) -> {
+                    try { Ui.start(this, SettingsActivity.class); } catch (Exception ignored) { }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
     private void showFailoverDialog(String error) {
         if (failoverDialogShown || isFinishing() || catchupSession) return;
         failoverDialogShown = true;
@@ -1458,6 +1472,65 @@ public class PlayerActivity extends BaseActivity {
         }
         tracksSig = "";
         readyPrefsApplied = false;
+        if (channel.isJio()) {
+            // Signed-in Jio channels have no fixed URL: ask Jio for the stream (and licence, if DASH) on demand.
+            if (!channel.id.equals(candidateChannelId)) {
+                candidateChannelId = channel.id;
+                candidates.clear();
+                currentCandidate = null;
+                candidateIndex = 0;
+                failoverDialogShown = false;
+                resumePrompted = false;
+                jioResolving = "";
+            }
+            if (candidates.isEmpty()) {
+                if (jioResolving.equals(channel.id)) return;
+                jioResolving = channel.id;
+                releasePlayer();
+                final int genJ = playGeneration.get();
+                errorBox.setVisibility(View.GONE);
+                loading.setVisibility(View.VISIBLE);
+                updateTransferControls();
+                final String chanId = channel.id;
+                final Channel jioChannel = channel;
+                new Thread(() -> {
+                    com.luciferopensource.iptv.data.JioApi.Play play = null;
+                    String err = null;
+                    try {
+                        play = com.luciferopensource.iptv.data.JioRepository.get(PlayerActivity.this).resolvePlay(jioChannel);
+                    } catch (Exception e) {
+                        err = e == null || e.getMessage() == null ? "Jio stream lookup failed" : e.getMessage();
+                    }
+                    final com.luciferopensource.iptv.data.JioApi.Play resolved = play;
+                    final String failure = err;
+                    handler.post(() -> {
+                        if (genJ != playGeneration.get() || isFinishing() || isDestroyed()) return;
+                        if (channel == null || !chanId.equals(channel.id)) return;
+                        jioResolving = "";
+                        if (resolved == null || resolved.url.isEmpty()) {
+                            String msg = "Jio TV could not start " + jioChannel.name + ".\n\n"
+                                    + (failure == null ? "Unknown error" : failure)
+                                    + "\n\nIt may not be part of your plan, or your Jio session has expired. "
+                                    + "Sign out and sign in again from Settings, Account.";
+                            showError(msg);
+                            showJioErrorDialog(msg);
+                            return;
+                        }
+                        Map<String, String> hdrs = new LinkedHashMap<>();
+                        hdrs.put("User-Agent", UA);
+                        hdrs.putAll(com.luciferopensource.iptv.data.JioApi.authHeaders(PlayerActivity.this, jioChannel.jioId(), 0));
+                        StreamRef ref = new StreamRef(com.luciferopensource.iptv.data.JioRepository.SOURCE_ID,
+                                resolved.url, resolved.dash ? "dash" : "hls", hdrs,
+                                new LinkedHashMap<String, String>(), resolved.license);
+                        candidates.add(new StreamCandidate(com.luciferopensource.iptv.data.JioRepository.SOURCE_ID, "Jio TV", ref));
+                        candidateIndex = 0;
+                        currentCandidate = candidates.get(0);
+                        buildPlayer();
+                    });
+                }, "lucifer-jio-resolve").start();
+                return;
+            }
+        }
         if (!channel.id.equals(candidateChannelId) || candidates.isEmpty()) {
             candidateChannelId = channel.id;
             candidates.clear();

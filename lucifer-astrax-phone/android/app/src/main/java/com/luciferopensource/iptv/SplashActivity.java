@@ -62,12 +62,25 @@ public class SplashActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            Class<?> next = MainActivity.class;
+            Intent next = new Intent(this, MainActivity.class);
             if (prefs.disclaimerAccepted()) {
-                if ("browse".equals(prefs.startup())) next = BrowseActivity.class;
-                else if ("favourites".equals(prefs.startup())) next = FavouritesActivity.class;
+                String start = prefs.startup();
+                boolean jio = com.luciferopensource.iptv.data.JioRepository.get(this).loggedIn();
+                if ("jiotv".equals(start) && jio) {
+                    next = new Intent(this, BrowseActivity.class).putExtra(BrowseActivity.EXTRA_SHORTCUT, "jio");
+                } else if ("freetv".equals(start)) {
+                    next = new Intent(this, BrowseActivity.class).putExtra(BrowseActivity.EXTRA_SHORTCUT, "free");
+                } else if ("hd".equals(start)) {
+                    next = new Intent(this, BrowseActivity.class).putExtra(BrowseActivity.EXTRA_SHORTCUT, "hd");
+                } else if ("guide".equals(start)) {
+                    next = new Intent(this, EpgActivity.class);
+                } else if ("favourites".equals(start)) {
+                    next = new Intent(this, FavouritesActivity.class);
+                } else if ("browse".equals(start)) {
+                    next = new Intent(this, BrowseActivity.class);
+                }
             }
-            startActivity(new Intent(this, next));
+            startActivity(next);
             finish();
         }, 900);
     }

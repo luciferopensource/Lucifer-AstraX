@@ -1,5 +1,6 @@
 package com.luciferopensource.iptv;
 
+import android.app.Activity;
 import android.graphics.Typeface;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
@@ -14,6 +15,7 @@ import android.widget.TextView;
 
 import androidx.core.widget.NestedScrollView;
 
+import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.GlassPreviewView;
 import com.luciferopensource.iptv.ui.Ui;
@@ -331,6 +333,56 @@ public class AppearanceActivity extends BaseActivity {
     private int familyIndex() {
         for (int i = 0; i < FAMILY_KEYS.length; i++) if (FAMILY_KEYS[i].equals(prefs.fontFamily())) return i;
         return 0;
+    }
+
+    // ---- shared with Settings > Appearance (same pickers and wording as this screen) ----
+
+    public static int familyIndex(Prefs prefs) {
+        for (int i = 0; i < FAMILY_KEYS.length; i++) if (FAMILY_KEYS[i].equals(prefs.fontFamily())) return i;
+        return 0;
+    }
+
+    public static int styleIndex(Prefs prefs) {
+        for (int i = 0; i < STYLE_KEYS.length; i++) if (STYLE_KEYS[i].equals(prefs.fontStyle())) return i;
+        return 0;
+    }
+
+    public static String familyShortLabel(Prefs prefs) { return FAMILY_SHORT[familyIndex(prefs)]; }
+    public static String styleLabel(Prefs prefs) { return STYLE_LABELS[styleIndex(prefs)]; }
+
+    public static void pickFamily(Activity a, Prefs prefs, Runnable after) {
+        Dialogs.options(a, "Font Family", FAMILY_LABELS, familyIndex(prefs), i -> {
+            prefs.setFontFamily(FAMILY_KEYS[i]);
+            if (after != null) after.run();
+        });
+    }
+
+    public static void pickStyle(Activity a, Prefs prefs, Runnable after) {
+        Dialogs.options(a, "Font Style", STYLE_LABELS, styleIndex(prefs), i -> {
+            prefs.setFontStyle(STYLE_KEYS[i]);
+            if (after != null) after.run();
+        });
+    }
+
+    public static void pickSize(Activity a, Prefs prefs, Runnable after) {
+        String[] items = new String[SIZES.length];
+        int selected = 3;
+        for (int i = 0; i < SIZES.length; i++) {
+            items[i] = SIZES[i] + "%" + (SIZES[i] == 100 ? "  (default)" : "");
+            if (SIZES[i] == prefs.fontSize()) selected = i;
+        }
+        final int sel = selected;
+        Dialogs.options(a, "Font Size", items, sel, i -> {
+            prefs.setFontSize(SIZES[i]);
+            if (after != null) after.run();
+        });
+    }
+
+    public static void pickTheme(Activity a, Prefs prefs, Runnable after) {
+        Dialogs.options(a, "Theme", new String[]{"Dark Mode", "Light Mode"}, prefs.isLight() ? 1 : 0, i -> {
+            prefs.setTheme(i == 1 ? "light" : "dark");
+            if (after != null) after.run();
+        });
     }
 
     private String styleLabel() {

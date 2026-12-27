@@ -23,6 +23,9 @@ public abstract class BaseActivity extends AppCompatActivity {
     protected Ui.Palette ui;
     private String appearanceKey;
     private String languageKey;
+    private View bottomBarView;
+    private Class<?> bottomBarSelected;
+    private boolean bottomBarJio;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,6 +52,7 @@ public abstract class BaseActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         if (this instanceof PlayerActivity) return;
+        refreshBottomBarForJio();
         String nowLang = prefs.uiLang();
         if (languageKey != null && !nowLang.equals(languageKey)) {
             languageKey = nowLang;
@@ -96,7 +100,27 @@ public abstract class BaseActivity extends AppCompatActivity {
     }
 
     protected void addBottom(android.widget.LinearLayout parent, Class<?> selected) {
-        parent.addView(Ui.bottomBar(this, selected));
+        bottomBarSelected = selected;
+        bottomBarJio = com.luciferopensource.iptv.data.JioRepository.get(this).loggedIn();
+        bottomBarView = Ui.bottomBar(this, selected);
+        parent.addView(bottomBarView);
+    }
+
+    /** After signing in or out in Settings, the bottom bar (and other open tabs on resume) rebuild so Jio TV appears/disappears. */
+    protected void refreshBottomBarForJio() {
+        if (bottomBarView == null || bottomBarSelected == null) return;
+        boolean jio = com.luciferopensource.iptv.data.JioRepository.get(this).loggedIn();
+        if (jio == bottomBarJio) return;
+        if (!(bottomBarView.getParent() instanceof android.widget.LinearLayout)) return;
+        android.widget.LinearLayout parent = (android.widget.LinearLayout) bottomBarView.getParent();
+        int idx = parent.indexOfChild(bottomBarView);
+        if (idx < 0) return;
+        android.view.ViewGroup.LayoutParams lp = bottomBarView.getLayoutParams();
+        parent.removeViewAt(idx);
+        bottomBarJio = jio;
+        bottomBarView = Ui.bottomBar(this, bottomBarSelected);
+        if (lp != null) parent.addView(bottomBarView, idx, lp);
+        else parent.addView(bottomBarView, idx);
     }
 
     protected void openPlayer(Channel channel, List<Channel> list) {

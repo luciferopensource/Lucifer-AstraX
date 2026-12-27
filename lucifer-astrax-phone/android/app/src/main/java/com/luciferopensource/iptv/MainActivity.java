@@ -125,9 +125,11 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         ImageView search = Ui.icon(this, R.drawable.ic_search, ui.text2, 25);
         search.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         search.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        search.setContentDescription("Search channels");
         search.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
         h.addView(search);
         ImageView settings = Ui.icon(this, R.drawable.ic_settings, ui.text2, 25);
+        settings.setContentDescription("Open settings");
         settings.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         settings.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
         settings.setOnClickListener(v -> Ui.start(this, SettingsActivity.class));
@@ -140,7 +142,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Before you start")
                 .setMessage("Lucifer AstraX is an independent open-source IPTV client. "
-                        + "It only plays streams supplied by the configured StreamBox sources. "
+                        + "It only plays streams supplied by the configured StreamBox sources, plus Jio channels when you sign in with your own Jio subscription (Settings, Account). "
                         + "It does not provide, sell or bypass any subscription, authentication or DRM. "
                         + "Channel logos and stream references belong to their providers.")
                 .setCancelable(false)
@@ -253,6 +255,14 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(this, 16), Ui.dp(this, 0), Ui.dp(this, 16), Ui.dp(this, 6));
 
+        // Jio TV is listed only for a viewer signed in to their own Jio account.
+        if (com.luciferopensource.iptv.data.JioRepository.get(this).loggedIn()) {
+            TextView jioChip = Ui.chip(this, "Jio TV", false, v -> openShortcut("jio"));
+            LinearLayout.LayoutParams jlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            jlp.setMargins(0, 0, Ui.dp(this, 8), 0);
+            row.addView(jioChip, jlp);
+        }
         TextView free = Ui.chip(this, "Free TV", false, v -> openShortcut("free"));
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

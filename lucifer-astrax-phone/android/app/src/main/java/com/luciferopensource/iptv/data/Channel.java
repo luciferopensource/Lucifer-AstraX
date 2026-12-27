@@ -58,6 +58,16 @@ public final class Channel {
         this.fourK = fourK || looks4k(name);
     }
 
+    /** True for a channel that comes from the viewer's own Jio TV sign-in (stream resolved on demand). */
+    public boolean isJio() {
+        return id != null && id.startsWith(JioRepository.PREFIX);
+    }
+
+    /** The numeric Jio channel id for a Jio channel, otherwise "". */
+    public String jioId() {
+        return isJio() ? id.substring(JioRepository.PREFIX.length()) : "";
+    }
+
     public static boolean looks4k(String name) {
         if (name == null) return false;
         String s = name.toLowerCase(java.util.Locale.ROOT);

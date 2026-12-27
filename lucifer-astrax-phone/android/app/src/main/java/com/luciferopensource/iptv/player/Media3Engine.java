@@ -278,9 +278,11 @@ public final class Media3Engine implements PlaybackEngine {
                 @Override public DataSpec resolveDataSpec(DataSpec dataSpec) {
                     Uri uri = dataSpec.uri;
                     String h = uri.getHost();
-                    if (h == null || authHost.isEmpty() || !h.equalsIgnoreCase(authHost)) {
-                        return dataSpec;
-                    }
+                    if (h == null || authHost.isEmpty()) return dataSpec;
+                    // Jio's own CDN may hand variants/segments to a sibling *.jio.com host; the token is valid there too.
+                    boolean sameHost = h.equalsIgnoreCase(authHost);
+                    boolean jioFamily = authHost.endsWith(".jio.com") && h.toLowerCase(Locale.ROOT).endsWith(".jio.com");
+                    if (!sameHost && !jioFamily) return dataSpec;
                     String raw = uri.toString();
                     Map<String, String> hdrs = new LinkedHashMap<>(dataSpec.httpRequestHeaders);
                     boolean changed = false;

@@ -9,6 +9,7 @@ import androidx.annotation.Nullable;
 
 import com.luciferopensource.iptv.data.CatalogRepository;
 import com.luciferopensource.iptv.data.EpgRepository;
+import com.luciferopensource.iptv.data.JioRepository;
 import com.luciferopensource.iptv.data.Prefs;
 
 public final class LuciferApp extends Application {
@@ -26,6 +27,8 @@ public final class LuciferApp extends Application {
         // Always fetch fresh StreamBox/playlist links when the app process starts
         // (install, reinstall, cold open) - no manual Settings -> Refresh click.
         repo.refreshAll(null);
+        // A signed-in Jio account keeps its channel list/plan check for up to six hours on disk.
+        JioRepository.get(this).refreshIfNeeded();
         registerActivityLifecycleCallbacks(new SimpleLifecycle() {
             @Override
             public void onActivityStarted(@NonNull Activity activity) {
@@ -34,9 +37,10 @@ public final class LuciferApp extends Application {
                     if (initialForeground) {
                         // Cold start already kicked off in onCreate() above.
                         initialForeground = false;
-                    } else if (!repo.isLoading()) {
+                    } else {
                         // Returning from the background: refresh again automatically.
-                        repo.refreshAll(null);
+                        if (!repo.isLoading()) repo.refreshAll(null);
+                        JioRepository.get(LuciferApp.this).refreshIfNeeded();
                     }
                 }
             }
