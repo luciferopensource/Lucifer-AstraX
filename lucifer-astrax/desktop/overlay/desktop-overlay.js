@@ -13400,7 +13400,7 @@ tp2Init()
       '.screen.player .hud{pointer-events:none!important}',
       '.screen.player .hud.vs-show .vs-ap,.screen.player .hud.vs-ap-panel-open .vs-ap{display:block!important}',
       '.screen.player .hud:not(.vs-show):not(.vs-ap-panel-open) .vs-ap{display:none!important}',
-      'html.vs-tv .screen.player .hud.hide .vs-ap{display:none!important}',
+      'html.vs-tv .screen.player .hud.hide:not(.vs-show) .vs-ap{display:none!important}',
       'html.vs-tv .screen.player .hud.vs-ap-panel-open .vs-ap{display:block!important}',
       /* Shell */
       '.vs-ap{position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none;font-family:"SF Pro Display","Segoe UI",Roboto,system-ui,sans-serif;color:#fff;z-index:5}',
@@ -13751,6 +13751,10 @@ tp2Init()
     hud.classList.add('vs-show')
     if (isTV) hud.classList.remove('hide')
     if (typeof showPlayerHud === 'function') showPlayerHud()
+  }
+  /** Remote keys on the TV must keep the idle-hide timer alive: the old TV HUD layer owns that timer. */
+  function apKeepHudAlive() {
+    try { if (typeof showPlayerHud === 'function') showPlayerHud() } catch (e) { /* ignore */ }
   }
   function apHideHud() {
     var hud = ap.hud
@@ -14226,13 +14230,13 @@ tp2Init()
     if (ap.panelHost) { ap.panelHost.classList.remove('open'); ap.panelHost.innerHTML = '' }
     if (ap.hud) ap.hud.classList.remove('vs-ap-panel-open')
     apSyncMediaActive()
+    if (isTV) apClearTvFocusClass()
     if (restoreFocus !== false) {
       // Restore focus to the media button that opened the panel (TV + pointer focus).
       var key = was === 'party' ? 'party' : was
       var target = (key === 'party') ? ap.actions && ap.actions.party : ap.mediaBtns && ap.mediaBtns[key]
       if (isTV && target) { apTvFocusEl(target) } else if (target) { try { target.focus({ preventScroll: true }) } catch (e) { /* ignore */ } }
     }
-    if (isTV) apClearTvFocusClass()
     apShowHud()
   }
   function apSyncMediaActive() {
@@ -15358,6 +15362,8 @@ tp2Init()
     var key = keepKey || ap.tvFocusKey
     var idx = -1
     if (key) for (var i = 0; i < list.length; i++) if (list[i].getAttribute('data-ap-key') === key) { idx = i; break }
+    // No remembered control yet: start from the primary Play control (or the first panel option).
+    if (idx < 0) for (var p = 0; p < list.length; p++) if (list[p].getAttribute('data-ap-key') === 'play') { idx = p; break }
     if (idx < 0) idx = 0
     ap.tvFocusIdx = list.length ? idx : -1
   }
@@ -15369,6 +15375,7 @@ tp2Init()
     if (i < 0) { apTvRefreshFocusables(); arr = ap.tvFocus; i = arr.indexOf(el) }
     if (i < 0) return
     ap.tvFocus = arr; ap.tvFocusIdx = i; ap.tvFocusKey = el.getAttribute('data-ap-key') || ''
+    apClearTvFocusClass() // only one control carries the focus ring
     el.classList.add('vs-ap-focus')
     try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } catch (e) { /* ignore */ }
   }
@@ -15385,9 +15392,9 @@ tp2Init()
   }
   function apTvMove(dir) {
     if (!isTV) return false
-    var shown = ap.hud && ap.hud.classList.contains('vs-show') && !(ap.hud.classList.contains('hide') && !ap.panel)
+    var shown = ap.hud && (ap.hud.classList.contains('vs-show') || !!ap.panel)
     if (!ap.panel && !shown) return false
-    if (!ap.tvFocus.length || ap.hud && ap.hud.classList.contains('hide') && !ap.panel) apTvRefreshFocusables()
+    if (!ap.tvFocus.length) apTvRefreshFocusables()
     var list = ap.tvFocus
     if (!list.length) return false
     // Filter to elements still visible (DOM may have been rebuilt).
@@ -15482,13 +15489,13 @@ tp2Init()
           else if (k === 'ArrowDown' || code === 40) { handled = true; apSwallow(ev); apTvMove('down') }
           else if (k === 'ArrowLeft' || code === 37) { handled = true; apSwallow(ev); apTvMove('left') }
           else if (k === 'ArrowRight' || code === 39) { handled = true; apSwallow(ev); apTvMove('right') }
-          if (handled) return
+          if (handled) { apKeepHudAlive(); return }
         }
         return
       }
       // TV remote navigation through the new shell.
       if (isTV) {
-        var shown = ap.hud && ap.hud.classList.contains('vs-show') && !ap.hud.classList.contains('hide')
+        var shown = ap.hud && ap.hud.classList.contains('vs-show')
         var chKey = code
         if (apIsBackKey(ev)) {
           if (shown) { apSwallow(ev); ap.handledKeyup[chKey] = Date.now(); apClosePanel(false); apHideHud(); apClearTvFocusClass(); return }
@@ -15500,15 +15507,21 @@ tp2Init()
             apSwallow(ev); ap.handledKeyup[chKey] = Date.now()
             apShowHud(); apTvFocusFirst(); return
           }
-          // While our HUD is visible, navigate our controls with the D-pad.
-          if (k === 'ArrowLeft' || code === 37) { apSwallow(ev); apTvMove('left'); return }
-          if (k === 'ArrowRight' || code === 39) { apSwallow(ev); apTvMove('right'); return }
-          if (k === 'ArrowUp' || code === 38) { apSwallow(ev); apTvMove('up'); return }
-          if (k === 'ArrowDown' || code === 40) { apSwallow(ev); apTvMove('down'); return }
-          if (apIsOkKey(ev)) { apSwallow(ev); ap.handledKeyup[chKey] = Date.now(); if (!ev.repeat) apTvActivate(); return }
+          // The HUD can already be visible when the player opens (compiled/old HUD layer) without a
+          // shell focus: the first remote key puts the focus ring on Play instead of activating nothing.
+          if (!ap.hud.querySelector('.vs-ap-focus')) {
+            apSwallow(ev); ap.handledKeyup[chKey] = Date.now()
+            apTvFocusFirst(); apKeepHudAlive(); return
+          }
+          // While our HUD is visible, navigate our controls with the D-pad. Every key restarts the idle-hide timer.
+          if (k === 'ArrowLeft' || code === 37) { apSwallow(ev); apTvMove('left'); apKeepHudAlive(); return }
+          if (k === 'ArrowRight' || code === 39) { apSwallow(ev); apTvMove('right'); apKeepHudAlive(); return }
+          if (k === 'ArrowUp' || code === 38) { apSwallow(ev); apTvMove('up'); apKeepHudAlive(); return }
+          if (k === 'ArrowDown' || code === 40) { apSwallow(ev); apTvMove('down'); apKeepHudAlive(); return }
+          if (apIsOkKey(ev)) { apSwallow(ev); ap.handledKeyup[chKey] = Date.now(); if (!ev.repeat) apTvActivate(); apKeepHudAlive(); return }
         }
         // Let channel up/down, digits, colour keys and media keys reach the compiled app/overlay.
-        if (k === 'MediaPlayPause' || code === 85) { apSwallow(ev); apTogglePlay(); return }
+        if (k === 'MediaPlayPause' || code === 85) { apSwallow(ev); apTogglePlay(); apKeepHudAlive(); return }
         if (k === 'MediaStop' || code === 86) { return }
         return
       }
@@ -15548,7 +15561,7 @@ tp2Init()
       var t = ev.target
       if (t && t.closest && t.closest('.vs-ap,.vs-ap-panel-host,.vs-keys,.dlg-bg,.vs-qg,.btn,.panel')) return
       var hud = player.querySelector('.hud')
-      ap.downShown = !!(hud && hud.classList.contains('vs-show') && !hud.classList.contains('hide'))
+      ap.downShown = !!(hud && hud.classList.contains('vs-show'))
     }, true)
     // Single click / tap on the video toggles the HUD (desktop + TV magic pointer).
     document.addEventListener('click', function (ev) {
@@ -15629,9 +15642,11 @@ tp2Init()
     if (!player) { apOnLeave(); return }
     if (!apInitScreen(player)) return
     if (!ap.ui) return
-    // Keep compiled HUD hide flag aligned with our shell on TV.
+    // Keep the compiled HUD hide flag aligned with our shell on TV: the compiled player's own 7 s timer
+    // can add .hide while our shell is showing; .vs-show is the shell's own visibility flag.
     if (isTV && ap.hud) {
       if (ap.panel) { ap.hud.classList.remove('hide'); ap.hud.classList.add('vs-show') }
+      else if (ap.hud.classList.contains('vs-show')) ap.hud.classList.remove('hide')
     }
     var v = apVideo()
     if (v) {
