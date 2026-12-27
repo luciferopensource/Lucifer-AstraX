@@ -5596,7 +5596,8 @@ setTimeout(() => { try { epgCheckReminders() } catch (e) { /* ignore */ } }, 150
 const FREE_EPG_URL = 'https://raw.githubusercontent.com/luciferopensource/Lucifer-AstraX/main/updates/epg/epg-india.json'
 const FREE_EPG_CACHE_KEY = 'lucifer.freeEpg.v1'
 const FREE_EPG_TTL = 6 * 3600 * 1000
-const freeEpgState = { data: null, at: 0, loading: null, byIdx: new Map(), idxSig: '', byId: null, byName: null, styleDone: false }
+const FREE_EPG_RETRY_MS = 30000
+const freeEpgState = { data: null, at: 0, loading: null, gen: 0, failedAt: 0, byIdx: new Map(), idxSig: '', byId: null, byName: null, styleDone: false }
 
 function freeEpgNormName(v) {
   return String(v || '')
@@ -5618,10 +5619,22 @@ function freeEpgApply(data, at) {
   freeEpgState.idxSig = ''
   freeEpgState.byId = null
   freeEpgState.byName = null
+  freeEpgState.gen = (freeEpgState.gen || 0) + 1
+  try { freeEpgGuideRefresh() } catch (e) { /* ignore */ }
   return true
 }
 function freeEpgStore(data) {
-  try { localStorage.setItem(FREE_EPG_CACHE_KEY, JSON.stringify({ at: Date.now(), data: data })) } catch (e) { /* quota or private mode */ }
+  let payload
+  try { payload = JSON.stringify({ at: Date.now(), data: data }) } catch (e) { return }
+  try { localStorage.setItem(FREE_EPG_CACHE_KEY, payload) } catch (e) {
+    // Old value + new value can exceed the origin quota together: drop the old
+    // copy first and retry. If it still does not fit, keep the EPG in memory
+    // only (it stays fully usable until the next launch, which refetches it).
+    try {
+      localStorage.removeItem(FREE_EPG_CACHE_KEY)
+      localStorage.setItem(FREE_EPG_CACHE_KEY, payload)
+    } catch (e2) { /* quota or private mode */ }
+  }
 }
 function freeEpgRestore() {
   try {
@@ -5640,16 +5653,23 @@ function freeEpgFetch() {
   try {
     p = fetch(url, { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((j) => {
       if (j && j.keys && Array.isArray(j.channels)) {
+        freeEpgState.failedAt = 0
         freeEpgApply(j, Date.now())
         freeEpgStore(j)
+        return true
       }
-      return freeEpgState.data
+      freeEpgState.failedAt = Date.now()
+      return false
     })
-  } catch (e) { p = Promise.resolve(freeEpgState.data) }
-  freeEpgState.loading = Promise.resolve(p).catch(() => freeEpgState.data).then((d) => {
+  } catch (e) { freeEpgState.failedAt = Date.now(); p = Promise.resolve(false) }
+  freeEpgState.loading = Promise.resolve(p).catch(() => { freeEpgState.failedAt = Date.now(); return false }).then((fetched) => {
     freeEpgState.loading = null
+    if (!fetched) {
+      // Keep the cached index usable and retry shortly (30 s) without needing a restart.
+      try { setTimeout(function () { try { freeEpgRefreshIfStale() } catch (e) { /* ignore */ } }, FREE_EPG_RETRY_MS) } catch (e) { /* ignore */ }
+    }
     try { freeEpgDecorateCards() } catch (e) { /* ignore */ }
-    return d
+    return freeEpgState.data
   })
   return freeEpgState.loading
 }
@@ -5657,6 +5677,37 @@ function freeEpgEnsure() {
   if (freeEpgState.data) return Promise.resolve(freeEpgState.data)
   if (freeEpgState.loading) return freeEpgState.loading
   return freeEpgFetch()
+}
+function freeEpgStale() {
+  return !freeEpgState.data || (Date.now() - freeEpgState.at > FREE_EPG_TTL)
+}
+function freeEpgRefreshIfStale(force) {
+  if (freeEpgState.loading) return freeEpgState.loading
+  if (!force && !freeEpgStale()) return Promise.resolve(freeEpgState.data)
+  if (freeEpgState.failedAt && Date.now() - freeEpgState.failedAt < FREE_EPG_RETRY_MS - 4000) return Promise.resolve(freeEpgState.data)
+  return freeEpgFetch()
+}
+// The open Quick Guide / full Guide caches the programme lists it loaded per
+// channel. When a fresh EPG index arrives (startup refresh or retry), drop the
+// stale free-EPG rows and reload them so programmes appear without reopening.
+function freeEpgGuideRefresh() {
+  var st = qgState
+  if (!st || !st.open) return
+  st.epgGen = freeEpgState.gen || 0
+  Object.keys(st.programs || {}).forEach(function (k) { if (k.indexOf('fx:') === 0) delete st.programs[k] })
+  Object.keys(st.loading || {}).forEach(function (k) { if (k.indexOf('fx:') === 0) delete st.loading[k] })
+  st.meta = {}
+  st.channels = epgChannels().slice()
+  var sig = st.channels.map(function (c) { return c.id }).join(',')
+  if (sig !== st.sig) {
+    st.sig = sig
+    qgBuildFacets()
+    qgApplyFilters(st.filtered[st.focus.row] ? st.filtered[st.focus.row].id : '')
+  }
+  qgRenderAll()
+  qgEnsureLoads()
+  qgRenderRows()
+  qgApplyFocus()
 }
 function freeEpgKey(ch) {
   const d = freeEpgState.data
@@ -5810,14 +5861,19 @@ window.__luciferFreeEpg = {
   next: freeEpgNext,
   ready: freeEpgEnsure,
   refresh: freeEpgFetch,
+  refreshIfStale: freeEpgRefreshIfStale,
+  stale: freeEpgStale,
   data: function () { return freeEpgState.data },
 }
-if (!freeEpgState.data || Date.now() - freeEpgState.at > FREE_EPG_TTL) {
-  try { setTimeout(freeEpgEnsure, 50) } catch (e) { /* ignore */ }
+if (freeEpgStale()) {
+  try { setTimeout(function () { try { freeEpgRefreshIfStale() } catch (e) { /* ignore */ } }, 50) } catch (e) { /* ignore */ }
 }
 setTimeout(function () { try { freeEpgDecorateCards() } catch (e) { /* ignore */ } }, 900)
 setInterval(function () { try { freeEpgDecorateCards() } catch (e) { /* ignore */ } }, 1500)
-if (!freeEpgState.data) setTimeout(function () { try { freeEpgEnsure() } catch (e) { /* ignore */ } }, 1200)
+// Keep the published EPG fresh: retry after a failed start-up fetch and refresh
+// again every time the cached index passes its TTL while the app stays open.
+setInterval(function () { try { if (freeEpgStale()) freeEpgRefreshIfStale() } catch (e) { /* ignore */ } }, 60000)
+try { window.addEventListener('online', function () { try { freeEpgState.failedAt = 0; freeEpgRefreshIfStale() } catch (e) { /* ignore */ } }) } catch (e) { /* ignore */ }
 
 window.__luciferEpg = {
   channels: epgChannels,
@@ -6258,11 +6314,12 @@ function qgEnsureLoads() {
     if (Object.prototype.hasOwnProperty.call(st.programs, key) || st.loading[key]) continue
     if (!eid) { st.programs[key] = []; continue }
     st.loading[key] = true
-    ;(function (k, chRef) {
+    ;(function (k, chRef, gen0) {
       var pr
       try { pr = epgLoad(chRef, qgState ? qgState.day : 0) } catch (e) { pr = Promise.resolve([]) }
       Promise.resolve(pr).then(function (list) {
         if (!qgState) return
+        if (k.indexOf('fx:') === 0 && (qgState.epgGen || 0) !== gen0) return
         qgState.programs[k] = Array.isArray(list) ? list : []
         delete qgState.loading[k]
         if (qgState.open && qgKeyVisible(k)) {
@@ -6271,6 +6328,7 @@ function qgEnsureLoads() {
         }
       }).catch(function () {
         if (!qgState) return
+        if (k.indexOf('fx:') === 0 && (qgState.epgGen || 0) !== gen0) return
         qgState.programs[k] = []
         delete qgState.loading[k]
         if (qgState.open && qgKeyVisible(k)) {
@@ -6278,7 +6336,7 @@ function qgEnsureLoads() {
           qgApplyFocus()
         }
       })
-    })(key, ch)
+    })(key, ch, st.epgGen || 0)
   }
 }
 
@@ -7268,7 +7326,7 @@ function qgOpen(opts) {
   qgState = {
     open: true, host: host, fromPlayer: fromPlayer, fromGuideScreen: fromGuideScreen,
     channels: [], filtered: [], meta: {}, langs: [], cats: [], chips: [], sig: '',
-    day: 0, todHour: qgTodHourMs(), winStart: 0,
+    day: 0, todHour: qgTodHourMs(), winStart: 0, epgGen: freeEpgState.gen || 0,
     programs: {}, loading: {}, rowOffset: 0, chipShift: 0, chipIndex: 0, selIndex: 0,
     focus: { zone: 'grid', sel: 0, chipIndex: 0, row: 0, time: Date.now() },
     menu: null, menuEls: [], preview: { player: null, key: '', timer: 0, seq: 0 }, tickN: 0,
@@ -7280,6 +7338,7 @@ function qgOpen(opts) {
   qgBuildShell()
   qgReloadChannels(opts)
   qgRenderAll()
+  try { freeEpgRefreshIfStale() } catch (e) { /* ignore */ }
   try {
     qgState.tickTimer = setInterval(qgTick, 1500)
   } catch (e) { /* ignore */ }

@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-27T16:02:13.190Z",
+  "updatedAt": "2026-12-27T16:36:31.929Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Phone 2.3.5 (code 44) + Desktop 2.3.1: refreshed StreamBox playlist names (JIO TV – OTT Navigator & NS Player, JIO TV – TiviMate, JIO STB – NS Player & OTT Navigator, JIO TV+ STB – TiviMate) and the new SonyLiv Playlist, with automatic one-time migration of saved source lists. Desktop 2.3.1 also includes the HUD focus/timer fixes. TV manifest entries stay 0.13.19; TV 0.13.25 webOS/Tizen/AndroidTV artifacts are attached for safekeeping only.",
+  "releaseNotes": "Desktop 2.3.2: TV Guide / EPG fix (stale cached schedule is now refreshed automatically at start-up, failed fetches retry, and an open Guide reloads programme rows when fresh EPG data arrives). Phone 2.3.5 unchanged. TV 0.13.26 artifacts (webOS/Tizen/AndroidTV) carry the same guide fix and are attached for safekeeping only; TV manifest entries stay 0.13.19.",
   "platforms": {
     "android": {
       "versionName": "2.3.5",
@@ -11,16 +11,16 @@
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
       "sha256": "8b8d9b67bec0300cde2302e02c443fbf79e50447e461d6cc45a88a0c83ca6c2d",
       "size": 48850044,
-      "notes": "Lucifer AstraX 2.3.5 for Android phones (com.luciferopensource.iptv, versionCode 44, same signing key & data):\n- STREAMBOX PLAYLISTS REFRESHED: the built-in playlist names now match the current provider list:\n  * JIO TV – OTT Navigator & NS Player (https://premiumplugx.live/jiotv/playlist.php)\n  * JIO TV – TiviMate (https://premiumplugx.net)\n  * JIO STB – NS Player & OTT Navigator (https://premiumplugx.live/stb/playlist.php)\n  * JIO TV+ STB – TiviMate (https://stb.premiumplugx.net/)\n  * NEW: SonyLiv Playlist (https://premiumplugx.com/sony2/playlist.php?m3u) — 22 SonyLiv channels (SonyLIV Entertainment / Kids / Movies / Sports / Infotainment).\n- Existing installs migrate once automatically: unedited built-in PlugX playlists are renamed to the new titles and SonyLiv Playlist is added once right after the PlugX group. Custom names, replaced links, extra custom sources and user-removed built-ins are kept exactly as saved. JioTv Plus (Main StreamBox), Airtel Digital and Zee Network are unchanged.\n- VERIFIED: API 28 emulator debug build 21/21 source checks (fresh defaults in the StreamBox sources dialog, SonyLiv channels found via Search (\"Sony Ten 1 HD\"), migration from an old saved list with a custom name, a replaced link, a custom source and a removed built-in, SonyLiv added once in the right place, no duplicates on relaunch) and signed release APK 7/7 (dialog names + Search finds a SonyLiv channel). Includes everything from 2.3.4 (bottom-tab styles, desktop-style Settings, Jio TV sign-in and Jio channels only while signed in)."
+      "notes": "Lucifer AstraX 2.3.5 for Android phones (com.luciferopensource.iptv, versionCode 44) - unchanged in this release:\\n- STREAMBOX PLAYLISTS REFRESHED: JIO TV \\u2013 OTT Navigator & NS Player, JIO TV \\u2013 TiviMate, JIO STB \\u2013 NS Player & OTT Navigator, JIO TV+ STB \\u2013 TiviMate and the new SonyLiv Playlist (22 channels), with automatic one-time migration of saved source lists.\\n- Includes 2.3.4 (bottom-tab styles, desktop-style Settings, Jio TV sign-in with Jio channels only while signed in).\\n- Note: TV Guide on Android boxes/TVs uses the shared TV/desktop frontend, which receives the guide/EPG fix in the 0.13.26 TV candidate attached to this release (not yet in the manifest while TV entries remain 0.13.19)."
     },
     "windows": {
-      "version": "2.3.1",
-      "versionName": "2.3.1",
+      "version": "2.3.2",
+      "versionName": "2.3.2",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "0d4906ac2716a722c0364137155886b20314fb10209c76b4030f99eac5c000b2",
-      "size": 122592268,
-      "notes": "Lucifer AstraX 2.3.1 for Windows:\n- STREAMBOX PLAYLISTS REFRESHED: built-in PlugX playlists renamed (JIO TV – OTT Navigator & NS Player; JIO TV – TiviMate; JIO STB – NS Player & OTT Navigator; JIO TV+ STB – TiviMate) and the new SonyLiv Playlist (https://premiumplugx.com/sony2/playlist.php?m3u, 22 channels) added. Existing saved source lists migrate automatically once (v6) without touching custom sources, custom names or replaced links.\n- Also includes the TV/desktop HUD focus + idle-timer fixes from the 0.13.24 TV candidate (HUD stays visible while navigating, single focus ring, panel focus restored) on top of the 2.3.0 unified player.\n- VERIFIED on the packaged Windows build (win-unpacked): 9/9 checks (version 2.3.1, saved list migrated, main process fetches 8 sources including SonyLiv with 22 channels, source-manager dialog lists the new names) plus 9/9 unit checks of the v6 bootstrap migration. Installer remains unsigned; data/package identity unchanged."
+      "sha256": "6455f2d08ed6e02a924deaeb1982a91b3bf6b0f6a5df2f582cb8d142367969c6",
+      "size": 122593037,
+      "notes": "Lucifer AstraX 2.3.2 for Windows:\\n- TV GUIDE FIX: the Guide could stay empty (\"No programme in this time slot\" / blank rows) for StreamBox and free channels. The cached EPG index was restored from localStorage even after its 6-hour TTL and the start-up refresh never ran because the cache already existed. Now the stale cache triggers a real fetch at start-up, failed fetches retry after 30 s, the index refreshes by itself while the app stays open, and an open Quick Guide reloads its programme rows as soon as fresh EPG data arrives (no reopening needed). Guide channels, the Home \"Now:\" lines and the player NOW/NEXT strip all pick up the fresh schedule.\\n- Includes the refreshed StreamBox playlist names + new SonyLiv Playlist with the v6 source-list migration from 2.3.1 (custom names, replaced links and custom sources stay untouched), plus the HUD focus/idle-timer fixes.\\n- VERIFIED: 8/8 desktop checks (a copy of the real profile with its old 24 Dec cached EPG auto-refreshed to the 27 Dec index at start-up; stale+empty cache reproduced the empty Guide rows; fresh EPG reloaded the open Guide rows live; blocked first fetch retried automatically after 30 s and filled the open Guide; no JS exceptions) and 8/8 live LG webOS TV checks on the 0.13.26 candidate (same fix on television). Installer remains unsigned; data/package identity unchanged."
     },
     "androidtv": {
       "version": "0.13.19",
