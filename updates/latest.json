@@ -1,16 +1,16 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-27T10:04:42.527Z",
+  "updatedAt": "2026-12-27T10:29:40.608Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Phone 2.3.0 + Desktop 2.3.0 update. TV/Desktop/Web packages for 0.13.21 are uploaded as assets but TV update entries stay on 0.13.19 to avoid disturbing the family TV until enabled.",
+  "releaseNotes": "Phone 2.3.1 adds Auto-rotate player (portrait/landscape sensor rotation, toggle in Settings > Auto-rotate player or player More menu). Desktop 2.3.0 unchanged. TV entries remain 0.13.19 so the family LG TV is not prompted; TV 0.13.21 artifacts remain attached for safekeeping.",
   "platforms": {
     "android": {
-      "versionName": "2.3.0",
-      "versionCode": 39,
+      "versionName": "2.3.1",
+      "versionCode": 40,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "48a9ea4cee9a0f1ed62708728221a480c705b494defd6bf607b2944c586ed55c",
-      "size": 48824200,
+      "sha256": "0894fcbb7b93707d239bcd6025961f2ecb44deb85a5d28308865ba38c8ec1ea7",
+      "size": 48824224,
       "notes": "Lucifer AstraX 2.2.1 for Android phones (com.luciferopensource.iptv, versionCode 38, same signing key & data):\n- AUDIO LANGUAGE FIX: multi-audio channels (e.g. Cartoon Network HD+ Hindi, Jio/other HLS or DASH streams with multiple audio languages) now start with the saved audio language audible on first open. Playback applies saved track preferences again on first READY, re-applies them whenever available track groups change, clears any stale/missing audio override so default audio always plays, and falls back to matching by language code/title when the saved key format differs (e.g. Media3 'hi|Hindi' vs mpv 'hin|' or 'hi|'). Saved Hindi/English/other audio language now selects the right track immediately; switching languages in the Audio dialog still works and persists per channel.\n- Includes all 2.2.0 player features: redesigned overlay UI, shared volume (speaker tap/popup, hardware keys, D-pad, keyboard, mouse wheel, vertical swipe), double-tap/horizontal swipe/arrow-key seek, Media3 + real libmpv dual engine (Auto/Media3/mpv, Android 8.0+), auto-fallback, engine diagnostics/troubleshooting, controlled engine restart from last position, PiP, speed/aspect/quality/subtitles, Settings > Player engine / Player gestures.\n- VERIFIED: multi-audio HLS stream (English/Italian) - saved Italian applied on first open on Media3 (Audio mp4a.40.2 · it, Italian group selected) and on mpv (Italian ✓ on first open); manual English ↔ Italian switching + per-channel persistence; VOD core automation 41/41 on new build; mpv multi-audio HLS playback with audio+video. Package ID/signing key/data unchanged."
     },
     "windows": {

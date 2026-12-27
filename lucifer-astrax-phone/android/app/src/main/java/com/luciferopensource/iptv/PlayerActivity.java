@@ -275,6 +275,7 @@ public class PlayerActivity extends BaseActivity {
         aspectMode = prefs.playerAspect();
         playbackSpeed = prefs.playerSpeed();
         subtitleStyle = prefs.subtitleStyle();
+        applyOrientationPreference();
 
         ids = getIntent().getStringArrayListExtra(EXTRA_IDS);
         if (ids == null) ids = new ArrayList<>();
@@ -2950,12 +2951,37 @@ public class PlayerActivity extends BaseActivity {
             c.hide(WindowInsetsCompat.Type.systemBars());
             c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         } else {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            applyOrientationPreference();
             WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
             c.show(WindowInsetsCompat.Type.systemBars());
         }
+        if (topFullBtn != null) {
+            topFullBtn.setImageResource(fullscreen ? R.drawable.ic_fullscreen_exit : R.drawable.ic_fullscreen);
+            topFullBtn.setContentDescription(fullscreen ? "Exit fullscreen" : "Fullscreen");
+        }
         if (root != null) root.requestApplyInsets();
         showControls();
+    }
+
+    /** Applies the player's auto-rotate preference (sensor rotation ON, portrait lock OFF) unless fullscreen/PiP owns orientation. */
+    private void applyOrientationPreference() {
+        if (inPip || fullscreen) return;
+        setRequestedOrientation(prefs.playerAutoRotate()
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    }
+
+    private void setAutoRotate(boolean on) {
+        prefs.setPlayerAutoRotate(on);
+        if (!on && fullscreen) {
+            setFullscreen(false);
+        } else {
+            applyOrientationPreference();
+            root.requestApplyInsets();
+            showControls();
+        }
+        Ui.toast(this, on ? "Auto-rotate ON \u2014 rotate your phone to switch portrait / landscape"
+                : "Auto-rotate OFF \u2014 player locked to portrait");
     }
 
     private void toggleControls() {
@@ -4256,6 +4282,8 @@ public class PlayerActivity extends BaseActivity {
             labels.add(vodDownloading ? "Cancel download" : "Download video"); actions.add(this::toggleVodDownload);
         }
         labels.add("Retry stream"); actions.add(this::retry);
+        labels.add("Auto-rotate screen  \u00b7  " + (prefs.playerAutoRotate() ? "ON" : "OFF"));
+        actions.add(() -> setAutoRotate(!prefs.playerAutoRotate()));
         labels.add(fullscreen ? "Exit fullscreen" : "Fullscreen"); actions.add(this::toggleFullscreen);
         Dialogs.actions(this, "More", labels.toArray(new String[0]), i -> { if (i >= 0 && i < actions.size()) actions.get(i).run(); });
         scheduleHide();

@@ -932,6 +932,15 @@ public final class Prefs {
         plain.edit().putBoolean("playerGestureSeekHorizontal", enabled).apply();
     }
 
+    /** Auto-rotate the player between portrait and landscape with the phone sensor (default ON). */
+    public boolean playerAutoRotate() {
+        return plain.getBoolean("playerAutoRotate", true);
+    }
+
+    public void setPlayerAutoRotate(boolean enabled) {
+        plain.edit().putBoolean("playerAutoRotate", enabled).apply();
+    }
+
     /** Per-channel saved audio track key "language|label". */
     public String audioPref(String channelId) {
         if (channelId == null || channelId.isEmpty()) return "";

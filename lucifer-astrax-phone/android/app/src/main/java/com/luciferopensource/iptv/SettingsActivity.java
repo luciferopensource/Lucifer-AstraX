@@ -87,6 +87,13 @@ public class SettingsActivity extends BaseActivity {
         addRow(R.drawable.ic_playback, "Player gestures",
                 "Double-tap seek, vertical brightness/volume swipe and horizontal swipe seek",
                 gestureLabel(), v -> Dialogs.playerGestures(this, prefs, this::rebuild));
+        addRow(R.drawable.ic_playback, "Auto-rotate player",
+                "Rotate automatically between portrait and landscape with the phone sensor (also in player More menu)",
+                prefs.playerAutoRotate() ? "ON" : "OFF", v -> {
+                    prefs.setPlayerAutoRotate(!prefs.playerAutoRotate());
+                    Ui.toast(this, prefs.playerAutoRotate() ? "Auto-rotate ON" : "Auto-rotate OFF \u2014 locked to portrait");
+                    rebuild();
+                });
         addRow(R.drawable.ic_search, "TV Guide & Reminders",
                 "EPG timeline grid, programme search, reminders and catch-up",
                 guideLabel(), v -> Ui.start(this, EpgActivity.class));
