@@ -45,7 +45,8 @@ public abstract class BaseActivity extends AppCompatActivity {
     private String appearanceKey() {
         return prefs.theme() + "|" + prefs.fontFamily() + "|" + prefs.fontStyle() + "|"
                 + prefs.fontSize() + "|" + prefs.glass() + "|" + prefs.glassLiquid() + "|"
-                + prefs.glassBlur() + "|" + prefs.highContrast() + "|" + prefs.bottomNavMode();
+                + prefs.glassBlur() + "|" + prefs.highContrast() + "|" + prefs.bottomNavMode() + "|"
+                + prefs.dynamicColor() + "|" + prefs.edgeToEdge() + "|" + prefs.heroMotion();
     }
 
     @Override
@@ -82,6 +83,11 @@ public abstract class BaseActivity extends AppCompatActivity {
         if (!(this instanceof PlayerActivity) && prefs != null && prefs.glass()) {
             view.setBackground(Ui.ambient(this));
             Ui.refreshGlass(this);
+        }
+        if (!(this instanceof PlayerActivity)) {
+            // Material 3 Expressive edge-to-edge: content draws behind the status and
+            // navigation bars; the root view is padded with the system bar insets.
+            try { Ui.applyEdgeToEdge(this, view); } catch (Exception ignored) { }
         }
     }
 

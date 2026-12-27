@@ -160,10 +160,31 @@ public final class EpgRepository {
             if (loaded) freeLoaded = true;
             List<Runnable> listeners = new ArrayList<>(FREE_LISTENERS);
             FREE_LISTENERS.clear();
-            if (loaded && !listeners.isEmpty()) {
+            if (!listeners.isEmpty()) {
                 MAIN.post(() -> { for (Runnable r : listeners) { try { r.run(); } catch (Exception ignored) { } } });
             }
         });
+    }
+
+    /**
+     * Pull-to-refresh: drops the cached EPG index, downloads a fresh copy and
+     * notifies onReady on the main thread (even if the download failed, so the
+     * refresh indicator can stop).
+     */
+    public static void refreshFree(Context context, Runnable onReady) {
+        if (context != null) appCtx = context.getApplicationContext();
+        if (appCtx == null) {
+            if (onReady != null) MAIN.post(onReady);
+            return;
+        }
+        if (onReady != null) FREE_LISTENERS.add(onReady);
+        if (freeLoading) return;
+        try {
+            File cache = new File(appCtx.getFilesDir(), FREE_EPG_CACHE);
+            if (cache.isFile()) cache.delete();
+        } catch (Exception ignored) { }
+        freeLoaded = false;
+        startFreeLoad();
     }
 
     private static String fetchFreeJson() {
@@ -272,6 +293,13 @@ public final class EpgRepository {
         String key = freeKey(c);
         if (key.isEmpty()) return null;
         return now(freeList(key));
+    }
+
+    /** Next programme from the compact free/JioTV index (used by cards and the two-pane layout). */
+    public static Program freeNext(Channel c) {
+        String key = freeKey(c);
+        if (key.isEmpty()) return null;
+        return next(freeList(key));
     }
 
     public static boolean epgIdValid(String eid) {

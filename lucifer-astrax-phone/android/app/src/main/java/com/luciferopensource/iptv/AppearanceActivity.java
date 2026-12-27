@@ -116,6 +116,25 @@ public class AppearanceActivity extends BaseActivity {
                             recreate();
                         }));
 
+        addSection("Touch & motion");
+        addRow("Dynamic colour", "Wallpaper-based accent palette (Android 8.1+)", prefs.dynamicColor() ? "On" : "Off", v -> {
+            prefs.setDynamicColor(!prefs.dynamicColor());
+            Ui.invalidateDynamicColors();
+            recreate();
+        });
+        addRow("Haptic feedback", "Gentle vibration on cards, chips, tabs and player gestures", prefs.haptics() ? "On" : "Off", v -> {
+            prefs.setHaptics(!prefs.haptics());
+            recreate();
+        });
+        addRow("Edge-to-edge", "Content draws behind the status and navigation bars", prefs.edgeToEdge() ? "On" : "Off", v -> {
+            prefs.setEdgeToEdge(!prefs.edgeToEdge());
+            recreate();
+        });
+        addRow("Hero motion", "Ken Burns zoom and parallax on the Home hero artwork", prefs.heroMotion() ? "On" : "Off", v -> {
+            prefs.setHeroMotion(!prefs.heroMotion());
+            recreate();
+        });
+
         addSection("Liquid Glass");
         addGlassPanel();
 
@@ -414,7 +433,10 @@ public class AppearanceActivity extends BaseActivity {
         registerSurface(row, 14);
         row.setClickable(true);
         row.setFocusable(true);
-        row.setOnClickListener(click);
+        row.setOnClickListener(v -> {
+            Ui.haptic(v);
+            click.onClick(v);
+        });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, Ui.dp(this, 6));

@@ -688,6 +688,44 @@ public final class Prefs {
         plain.edit().putString("theme", "light".equals(theme) ? "light" : "dark").apply();
     }
 
+    // ---- Phase 3: Material 3 Expressive touch & feel ----
+
+    /** Wallpaper-based accent colours on Android 8.1+ (default ON, falls back to the brand accent). */
+    public boolean dynamicColor() {
+        return plain.getBoolean("dynamicColor", true);
+    }
+
+    public void setDynamicColor(boolean enabled) {
+        plain.edit().putBoolean("dynamicColor", enabled).apply();
+    }
+
+    /** Subtle vibration feedback on cards, chips, tabs and player gestures (default ON). */
+    public boolean haptics() {
+        return plain.getBoolean("haptics", true);
+    }
+
+    public void setHaptics(boolean enabled) {
+        plain.edit().putBoolean("haptics", enabled).apply();
+    }
+
+    /** Draw behind the status and navigation bars and pad content with window insets (default ON). */
+    public boolean edgeToEdge() {
+        return plain.getBoolean("edgeToEdge", true);
+    }
+
+    public void setEdgeToEdge(boolean enabled) {
+        plain.edit().putBoolean("edgeToEdge", enabled).apply();
+    }
+
+    /** Ken Burns / parallax motion on the Home hero (default ON). */
+    public boolean heroMotion() {
+        return plain.getBoolean("heroMotion", true);
+    }
+
+    public void setHeroMotion(boolean enabled) {
+        plain.edit().putBoolean("heroMotion", enabled).apply();
+    }
+
     public String fontFamily() {
         return plain.getString("fontFamily", "sf-pro");
     }
@@ -778,7 +816,9 @@ public final class Prefs {
         plain.edit().putString("theme", "dark").putString("fontFamily", "sf-pro")
                 .putString("fontStyle", "normal").putInt("fontSize", 100)
                 .putBoolean("liquidGlass", false).putInt("glassBlur", 50)
-                .putInt("glassIntensity", 60).putInt("glassLiquid", 60).apply();
+                .putInt("glassIntensity", 60).putInt("glassLiquid", 60)
+                .putBoolean("dynamicColor", true).putBoolean("haptics", true)
+                .putBoolean("edgeToEdge", true).putBoolean("heroMotion", true).apply();
     }
 
     // ---- Player audio (mute / volume bar / keyboard shortcuts) ----

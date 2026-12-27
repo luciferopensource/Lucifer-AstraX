@@ -2,6 +2,8 @@ package com.luciferopensource.iptv.ui;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.WallpaperColors;
+import android.app.WallpaperManager;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
@@ -25,7 +27,10 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.luciferopensource.iptv.AppearanceActivity;
@@ -58,6 +63,11 @@ public final class Ui {
             this.accent = accent; this.accent2 = accent2; this.live = live;
             this.star = star; this.hair = hair;
         }
+
+        /** True for the light theme (dark text on light surfaces). */
+        public boolean isLight() {
+            return (text & 0x00FFFFFF) < 0x808080;
+        }
     }
 
     public static Palette palette(Context context) {
@@ -72,18 +82,62 @@ public final class Ui {
                     0xFFF2F2F2, 0xFFCFCFCF, 0xFFFFE600, 0xFF00E5FF, 0xFFFF453A,
                     0xFFFFD60A, 0x66FFFFFF);
         }
+        int dynA = dynamicAccent(context, p.isLight(), false);
+        int dynB = dynamicAccent(context, p.isLight(), true);
         if (p.isLight()) {
             return new Palette(0xFFF3F6FB, 0xFFFFFFFF, 0xFFE7ECF5, 0xFF11151D,
-                    0xFF4C5666, 0xFF6B7280, 0xFF5B3DF5, 0xFF007E9A, 0xFFC81E3A,
+                    0xFF4C5666, 0xFF6B7280, dynA != 0 ? dynA : 0xFF5B3DF5, dynB != 0 ? dynB : 0xFF007E9A, 0xFFC81E3A,
                     0xFFA66A00, 0x22111A28);
         }
         return new Palette(0xFF07080A, 0xFF12141A, 0xFF1A1D24, 0xFFF4F4F5,
-                0xFFA1A1AA, 0xFF71717A, 0xFF7C5CFF, 0xFF38E8FF, 0xFFE11D48,
+                0xFFA1A1AA, 0xFF71717A, dynA != 0 ? dynA : 0xFF7C5CFF, dynB != 0 ? dynB : 0xFF38E8FF, 0xFFE11D48,
                 0xFFF5B83D, 0x22FFFFFF);
+    }
+
+    // ---- Material You / dynamic colour (wallpaper accent) ----
+    private static volatile int dynDarkA, dynDarkB, dynLightA, dynLightB;
+    private static volatile boolean dynLoaded;
+
+    public static void invalidateDynamicColors() {
+        dynLoaded = false;
+        dynDarkA = dynDarkB = dynLightA = dynLightB = 0;
+    }
+
+    private static int dynamicAccent(Context c, boolean light, boolean second) {
+        try {
+            if (!app(c).prefs().dynamicColor()) return 0;
+            if (!dynLoaded) loadDynamicColors(c);
+        } catch (Throwable ignored) { return 0; }
+        return light ? (second ? dynLightB : dynLightA) : (second ? dynDarkB : dynDarkA);
+    }
+
+    private static void loadDynamicColors(Context c) {
+        dynLoaded = true;
+        try {
+            if (Build.VERSION.SDK_INT < 27) return;
+            WallpaperManager wm = WallpaperManager.getInstance(app(c));
+            WallpaperColors wc = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+            if (wc == null || wc.getPrimaryColor() == null) return;
+            int pa = wc.getPrimaryColor().toArgb();
+            int sa = wc.getTertiaryColor() != null ? wc.getTertiaryColor().toArgb()
+                    : (wc.getSecondaryColor() != null ? wc.getSecondaryColor().toArgb() : pa);
+            float[] hsv = new float[3];
+            Color.colorToHSV(pa, hsv);
+            dynDarkA = Color.HSVToColor(new float[]{hsv[0], Math.min(1f, Math.max(0.58f, 0.60f + hsv[1] * 0.25f)), 0.95f});
+            dynLightA = Color.HSVToColor(new float[]{hsv[0], Math.min(1f, Math.max(0.62f, 0.66f + hsv[1] * 0.20f)), 0.55f});
+            Color.colorToHSV(sa, hsv);
+            dynDarkB = Color.HSVToColor(new float[]{hsv[0], Math.min(1f, Math.max(0.52f, hsv[1])), 0.96f});
+            dynLightB = Color.HSVToColor(new float[]{hsv[0], Math.min(1f, Math.max(0.58f, hsv[1])), 0.44f});
+        } catch (Throwable ignored) { }
     }
 
     public static LuciferApp app(Context context) {
         return (LuciferApp) context.getApplicationContext();
+    }
+
+    /** Solid themed surface colour (for rows/panels drawn without glass). */
+    public static int surfaceColor(Context c) {
+        return palette(c).surface;
     }
 
     public static int dp(Context c, int value) {
@@ -92,12 +146,91 @@ public final class Ui {
 
     public static void applySystemBars(Activity activity) {
         Palette p = palette(activity);
-        activity.getWindow().setStatusBarColor(p.bg);
-        activity.getWindow().setNavigationBarColor(p.bg);
+        boolean edge = edgeToEdgeOn(activity);
+        activity.getWindow().setStatusBarColor(edge ? Color.TRANSPARENT : p.bg);
+        activity.getWindow().setNavigationBarColor(edge ? Color.TRANSPARENT : p.bg);
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(
                 activity.getWindow(), activity.getWindow().getDecorView());
         c.setAppearanceLightStatusBars(p.text == 0xFF11151D);
         c.setAppearanceLightNavigationBars(p.text == 0xFF11151D);
+    }
+
+    // ---- Edge-to-edge (draw behind system bars, pad content with insets) ----
+
+    public static boolean edgeToEdgeOn(Context c) {
+        try { return app(c).prefs().edgeToEdge(); } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean isTwoPane(Context c) {
+        return c != null && c.getResources().getConfiguration().smallestScreenWidthDp >= 600;
+    }
+
+    public static void applyEdgeToEdge(Activity activity, View root) {
+        if (activity == null || root == null) return;
+        boolean on = edgeToEdgeOn(activity);
+        Window w = activity.getWindow();
+        WindowCompat.setDecorFitsSystemWindows(w, !on);
+        if (!on) return;
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            w.setStatusBarContrastEnforced(false);
+            w.setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                WindowManager.LayoutParams lp = w.getAttributes();
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                w.setAttributes(lp);
+            } catch (Throwable ignored) { }
+        }
+        final int l = root.getPaddingLeft(), t = root.getPaddingTop(), r = root.getPaddingRight(), b = root.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(l + bars.left, t + bars.top, r + bars.right, b + bars.bottom);
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(root);
+    }
+
+    // ---- Haptics (respects the Appearance toggle) ----
+
+    public static void haptic(View v) {
+        if (v == null) return;
+        try {
+            if (app(v.getContext()).prefs().haptics()) {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    public static void hapticTap(View v) {
+        if (v == null) return;
+        try {
+            if (app(v.getContext()).prefs().haptics()) {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    public static void hapticTick(View v) {
+        if (v == null) return;
+        try {
+            if (app(v.getContext()).prefs().haptics()) {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** Mixes two opaque colours; used for tonal surfaces (accent over background). */
+    public static int blend(int base, int over, float amount) {
+        float t = Math.max(0f, Math.min(1f, amount));
+        int br = Color.red(base), bg = Color.green(base), bb = Color.blue(base);
+        int or = Color.red(over), og = Color.green(over), ob = Color.blue(over);
+        return Color.rgb(
+                Math.round(br + (or - br) * t),
+                Math.round(bg + (og - bg) * t),
+                Math.round(bb + (ob - bb) * t));
     }
 
     public static Typeface typeface(Context context) {
@@ -367,7 +500,10 @@ public final class Ui {
         Drawable bg = selected ? rounded(p.accent, radius) : surface(c, radius);
         t.setBackground(tap(c, bg, radius));
         bindGlass(t);
-        t.setOnClickListener(click);
+        t.setOnClickListener(v -> {
+            hapticTap(v);
+            if (click != null) click.onClick(v);
+        });
         t.setClickable(true);
         t.setFocusable(true);
         return t;

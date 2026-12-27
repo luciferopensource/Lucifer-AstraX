@@ -313,6 +313,9 @@ public class EpgGridView extends View {
 
     public void refreshNow() { invalidate(); }
 
+    /** True while the channel rows are scrolled down, so pull-to-refresh waits for the top. */
+    public boolean canScrollUp() { return scrollYf > 2f; }
+
     public void centerOn(long timeMs) {
         float px = (timeMs - dayStart) / 60000f * pxPerMinute;
         float viewW = Math.max(0, getWidth() - channelCol);

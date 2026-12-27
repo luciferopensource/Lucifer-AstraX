@@ -43,12 +43,14 @@ public final class PreviewSheet {
 
     public void show() {
         Ui.Palette p = Ui.palette(context);
-        BottomSheetDialog dialog = new BottomSheetDialog(context);
+        BottomSheetDialog dialog = Sheets.create(context);
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(Ui.dp(context, 20), Ui.dp(context, 16), Ui.dp(context, 20), Ui.dp(context, 22));
-        root.setBackground(Ui.panelSurface(context, Ui.dp(context, 22)));
+        root.setPadding(Ui.dp(context, 20), Ui.dp(context, 10), Ui.dp(context, 20), Ui.dp(context, 22));
+        root.setBackground(Ui.panelSurface(context, Ui.dp(context, 28)));
         root.setClickable(true);
+        root.addView(Sheets.handle(context, p));
+        Sheets.applyBottomInset(root);
 
         LinearLayout top = new LinearLayout(context);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -122,11 +124,6 @@ public final class PreviewSheet {
         root.addView(later, wlp);
 
         dialog.setContentView(root);
-        dialog.setOnShowListener(d -> {
-            Ui.styleWindow(dialog.getWindow(), context);
-            View sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
-            if (sheet != null) sheet.setBackgroundColor(Color.TRANSPARENT);
-        });
         Ui.applyTypography(root);
         dialog.show();
     }

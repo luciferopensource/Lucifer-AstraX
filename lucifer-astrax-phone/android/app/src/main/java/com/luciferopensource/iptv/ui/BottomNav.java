@@ -178,7 +178,7 @@ public final class BottomNav {
             label.setTypeface(label.getTypeface(), Typeface.BOLD);
             label.setPadding(Ui.dp(a, 8), 0, 0, 0);
             pill.addView(label);
-            pill.setOnClickListener(v -> showTabSheet(a, tabs, activeTab));
+            pill.setOnClickListener(v -> { Ui.haptic(v); showTabSheet(a, tabs, activeTab); });
             FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(a, 44), Gravity.BOTTOM | Gravity.END);
             plp.rightMargin = Ui.dp(a, 16);
@@ -201,6 +201,7 @@ public final class BottomNav {
         root.addOnAttachStateChangeListener(ctl);
         if (handle != null) {
             handle.setOnClickListener(v -> {
+                Ui.hapticTap(v);
                 ctl.showBar(true);
                 ctl.scheduleAutoHide();
             });
@@ -215,7 +216,10 @@ public final class BottomNav {
         item.setGravity(Gravity.CENTER);
         item.setPadding(Ui.dp(a, 1), Ui.dp(a, 4), Ui.dp(a, 1), Ui.dp(a, 4));
         item.setContentDescription(tab.label);
-        item.setOnClickListener(v -> tab.go(a));
+        item.setOnClickListener(v -> {
+            Ui.haptic(v);
+            tab.go(a);
+        });
         int radius = Ui.dp(a, 14);
         if (tab.active) {
             int tint = (p.accent & 0x00FFFFFF) | 0x26000000;
@@ -265,7 +269,7 @@ public final class BottomNav {
 
     private static void showTabSheet(final Activity a, List<Tab> tabs, Tab active) {
         final Ui.Palette p = Ui.palette(a);
-        final BottomSheetDialog dialog = new BottomSheetDialog(a);
+        final BottomSheetDialog dialog = Sheets.create(a);
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(Ui.dp(a, 16), Ui.dp(a, 14), Ui.dp(a, 16), Ui.dp(a, 18));
@@ -301,6 +305,7 @@ public final class BottomNav {
                 row.addView(check);
             }
             row.setOnClickListener(v -> {
+                Ui.haptic(v);
                 dialog.dismiss();
                 t.go(a);
             });

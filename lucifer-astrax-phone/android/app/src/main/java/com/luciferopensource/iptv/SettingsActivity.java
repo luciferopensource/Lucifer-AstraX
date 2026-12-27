@@ -300,6 +300,27 @@ public class SettingsActivity extends BaseActivity {
                 "Auto-hide + handle, hide on scroll, floating pill menu, or always visible",
                 com.luciferopensource.iptv.ui.BottomNav.modeLabel(prefs.bottomNavMode()),
                 v -> com.luciferopensource.iptv.ui.BottomNav.pick(this, prefs, this::recreate));
+        addRow(R.drawable.ic_appearance, "Dynamic colour", "Wallpaper-based accent palette (Android 8.1+)",
+                prefs.dynamicColor() ? "On" : "Off", v -> {
+                    prefs.setDynamicColor(!prefs.dynamicColor());
+                    Ui.invalidateDynamicColors();
+                    recreate();
+                });
+        addRow(R.drawable.ic_appearance, "Haptic feedback", "Gentle vibration on cards, chips, tabs and player gestures",
+                prefs.haptics() ? "On" : "Off", v -> {
+                    prefs.setHaptics(!prefs.haptics());
+                    recreate();
+                });
+        addRow(R.drawable.ic_appearance, "Edge-to-edge", "Content draws behind the status and navigation bars",
+                prefs.edgeToEdge() ? "On" : "Off", v -> {
+                    prefs.setEdgeToEdge(!prefs.edgeToEdge());
+                    recreate();
+                });
+        addRow(R.drawable.ic_appearance, "Hero motion", "Ken Burns zoom and parallax on the Home hero artwork",
+                prefs.heroMotion() ? "On" : "Off", v -> {
+                    prefs.setHeroMotion(!prefs.heroMotion());
+                    recreate();
+                });
     }
 
     private String glassSummary() {

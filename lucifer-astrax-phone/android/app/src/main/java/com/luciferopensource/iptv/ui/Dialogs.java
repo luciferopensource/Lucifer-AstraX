@@ -29,6 +29,7 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.luciferopensource.iptv.R;
 import com.luciferopensource.iptv.data.CatalogRepository;
@@ -59,60 +60,75 @@ public final class Dialogs {
         final List<SourceConfig> list = new ArrayList<>(Sources.ALL);
         List<String> initial = prefs.activeSources();
         boolean all = initial.isEmpty();
-        final String[] labels = new String[list.size() + 1];
         final boolean[] checked = new boolean[list.size() + 1];
-        labels[0] = "All Sources  (merged · " + Ui.fmtCount(repo.channels().size()) + ")";
         checked[0] = all;
-        for (int i = 0; i < list.size(); i++) {
-            SourceConfig s = list.get(i);
-            CatalogRepository.SourceState state = null;
-            for (CatalogRepository.SourceState st : repo.sources()) if (st.id.equals(s.id)) state = st;
-            String status = state == null ? "" : (state.error.isEmpty()
-                    ? " (" + Ui.fmtCount(state.count) + ")" : " - " + state.error);
-            labels[i + 1] = s.name + status;
-            checked[i + 1] = all || initial.contains(s.id);
-        }
-        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
-                .setTitle("StreamBox sources")
-                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
-                    if (which == 0) {
-                        checked[0] = isChecked;
-                        for (int i = 1; i < checked.length; i++) {
-                            checked[i] = isChecked;
-                            ((AlertDialog) dialog).getListView().setItemChecked(i, isChecked);
-                        }
+        for (int i = 0; i < list.size(); i++) checked[i + 1] = all || initial.contains(list.get(i).id);
+
+        BottomSheetDialog sheet = Sheets.create(c);
+        LinearLayout root = Sheets.container(c, p, "StreamBox sources",
+                "Tick the sources to merge. Manage opens the editable source list.");
+        LinearLayout rowsHost = new LinearLayout(c);
+        rowsHost.setOrientation(LinearLayout.VERTICAL);
+        rowsHost.setPadding(0, Ui.dp(c, 6), 0, 0);
+        Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            rowsHost.removeAllViews();
+            for (int i = 0; i <= list.size(); i++) {
+                final int idx = i;
+                String label, hint;
+                if (i == 0) {
+                    label = "All Sources";
+                    hint = "Merged \u00b7 " + Ui.fmtCount(repo.channels().size()) + " channels";
+                } else {
+                    SourceConfig src = list.get(i - 1);
+                    CatalogRepository.SourceState state = null;
+                    for (CatalogRepository.SourceState st : repo.sources()) if (st.id.equals(src.id)) state = st;
+                    label = src.name;
+                    hint = state == null ? "" : (state.error.isEmpty() ? Ui.fmtCount(state.count) + " channels" : state.error);
+                }
+                rowsHost.addView(Sheets.row(c, p, label, hint, checked[i], true, v -> {
+                    if (idx == 0) {
+                        for (int k = 0; k < checked.length; k++) checked[k] = !checked[0];
                     } else {
-                        checked[which] = isChecked;
-                        if (checked[0]) {
-                            checked[0] = false;
-                            ((AlertDialog) dialog).getListView().setItemChecked(0, false);
-                        }
+                        checked[idx] = !checked[idx];
+                        if (checked[0]) checked[0] = false;
+                        boolean every = true;
+                        for (int k = 1; k < checked.length; k++) if (!checked[k]) every = false;
+                        if (every) checked[0] = true;
                     }
-                })
-                .setNegativeButton("Cancel", null)
-                .setNeutralButton("Manage", null)
-                .setPositiveButton("Apply", (dialog, which) -> {
-                    List<String> ids = new ArrayList<>();
-                    for (int i = 1; i < checked.length; i++) {
-                        if (checked[i]) ids.add(list.get(i - 1).id);
-                    }
-                    if (checked[0] || ids.size() == list.size()) ids.clear();
-                    prefs.setActiveSources(ids);
-                    if (after != null) after.done();
-                })
-                .create();
-        dlg.setOnShowListener(x -> {
-            Ui.styleDialog(dlg);
-            Ui.applyTypography(dlg.getWindow().getDecorView());
-            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
-            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(p.accent);
-            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                dlg.dismiss();
-                sourceManager(c, prefs, repo, after);
-            });
-        });
-        dlg.show();
+                    rebuild[0].run();
+                }), Sheets.rowLp(c));
+            }
+        };
+        rebuild[0].run();
+        ScrollView scroll = new ScrollView(c);
+        scroll.addView(rowsHost);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.min(Ui.dp(c, 380), c.getResources().getDisplayMetrics().heightPixels * 42 / 100)));
+
+        LinearLayout buttons = new LinearLayout(c);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setPadding(0, Ui.dp(c, 10), 0, 0);
+        buttons.addView(Sheets.action(c, p, "Manage", false, v -> {
+            sheet.dismiss();
+            sourceManager(c, prefs, repo, after);
+        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f);
+        blp.setMargins(Ui.dp(c, 8), 0, 0, 0);
+        buttons.addView(Sheets.action(c, p, "Cancel", false, v -> sheet.dismiss()), blp);
+        LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        blp2.setMargins(Ui.dp(c, 8), 0, 0, 0);
+        buttons.addView(Sheets.action(c, p, "Apply", true, v -> {
+            List<String> ids = new ArrayList<>();
+            for (int i = 1; i < checked.length; i++) if (checked[i]) ids.add(list.get(i - 1).id);
+            if (checked[0] || ids.size() == list.size()) ids.clear();
+            prefs.setActiveSources(ids);
+            sheet.dismiss();
+            if (after != null) after.done();
+        }), blp2);
+        root.addView(buttons);
+        sheet.setContentView(root);
+        sheet.show();
     }
 
     /**
@@ -647,19 +663,18 @@ public final class Dialogs {
         Set<String> selected = new LinkedHashSet<>(initial);
         boolean all = initial.isEmpty();
 
-        LinearLayout root = new LinearLayout(c);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(Ui.dp(c, 20), Ui.dp(c, 8), Ui.dp(c, 20), Ui.dp(c, 8));
-        TextView lead = Ui.text(c, "Select one or more languages. Empty selection means All Languages.", 12, p.text2);
-        lead.setPadding(0, 0, 0, Ui.dp(c, 8));
-        root.addView(lead);
+        BottomSheetDialog sheet = Sheets.create(c);
+        LinearLayout root = Sheets.container(c, p, "Languages",
+                "Select one or more languages. No selection means All Languages.");
 
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, Ui.dp(c, 6), 0, 0);
         CheckBox master = new CheckBox(c);
         master.setText("All Languages");
         master.setTextColor(p.text);
         master.setChecked(all);
-        root.addView(master);
-
+        box.addView(master);
         List<CheckBox> boxes = new ArrayList<>();
         for (String lang : languages) {
             CheckBox cb = new CheckBox(c);
@@ -668,13 +683,15 @@ public final class Dialogs {
             cb.setChecked(all || selected.contains(lang));
             cb.setTag(lang);
             boxes.add(cb);
-            root.addView(cb);
+            box.addView(cb);
         }
         master.setOnCheckedChangeListener((buttonView, checked) -> {
+            Ui.haptic(buttonView);
             for (CheckBox cb : boxes) cb.setChecked(checked);
         });
         for (CheckBox cb : boxes) {
             cb.setOnCheckedChangeListener((buttonView, checked) -> {
+                Ui.haptic(buttonView);
                 boolean allChecked = true;
                 for (CheckBox x : boxes) if (!x.isChecked()) allChecked = false;
                 master.setOnCheckedChangeListener(null);
@@ -684,70 +701,76 @@ public final class Dialogs {
                 });
             });
         }
-
         ScrollView scroll = new ScrollView(c);
-        scroll.addView(root);
-        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
-                .setTitle("Languages")
-                .setView(scroll)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("OK", null)
-                .create();
-        dlg.setOnShowListener(x -> {
-            Ui.styleDialog(dlg);
-            Ui.applyTypography(dlg.getWindow().getDecorView());
-            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.accent);
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                List<String> out = new ArrayList<>();
-                if (!master.isChecked()) {
-                    for (CheckBox cb : boxes) if (cb.isChecked()) out.add(String.valueOf(cb.getTag()));
-                }
-                prefs.setLanguages(out);
-                dlg.dismiss();
-                if (after != null) after.done();
-            });
-        });
-        dlg.show();
+        scroll.addView(box);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.min(Ui.dp(c, 360), c.getResources().getDisplayMetrics().heightPixels * 45 / 100));
+        root.addView(scroll, slp);
+
+        LinearLayout buttons = new LinearLayout(c);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setPadding(0, Ui.dp(c, 10), 0, 0);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        buttons.addView(Sheets.action(c, p, "Cancel", false, v -> sheet.dismiss()), blp);
+        LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        blp2.setMargins(Ui.dp(c, 10), 0, 0, 0);
+        buttons.addView(Sheets.action(c, p, "OK", true, v -> {
+            List<String> out = new ArrayList<>();
+            if (!master.isChecked()) {
+                for (CheckBox cb : boxes) if (cb.isChecked()) out.add(String.valueOf(cb.getTag()));
+            }
+            prefs.setLanguages(out);
+            sheet.dismiss();
+            if (after != null) after.done();
+        }), blp2);
+        root.addView(buttons);
+        sheet.setContentView(root);
+        sheet.show();
     }
 
     public static void options(Context c, String title, String[] items, int selected, Pick pick) {
         Ui.Palette p = Ui.palette(c);
-        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
-                .setTitle(title)
-                .setSingleChoiceItems(items, selected, null)
-                .setNegativeButton("Cancel", null)
-                .create();
-        dlg.setOnShowListener(x -> {
-            Ui.styleDialog(dlg);
-            Ui.applyTypography(dlg.getWindow().getDecorView());
-            dlg.getListView().setOnItemClickListener((parent, view, position, id) -> {
-                dlg.dismiss();
-                if (pick != null) pick.pick(position);
-            });
-            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
-        });
-        dlg.show();
+        BottomSheetDialog sheet = Sheets.create(c);
+        LinearLayout root = Sheets.container(c, p, title, null);
+        ScrollView scroll = new ScrollView(c);
+        LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, Ui.dp(c, 8), 0, 0);
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            list.addView(Sheets.row(c, p, items[i], null, i == selected, true, v -> {
+                sheet.dismiss();
+                if (pick != null) pick.pick(idx);
+            }), Sheets.rowLp(c));
+        }
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.setContentView(root);
+        sheet.show();
     }
 
     /** Clean action list without radio buttons (player More menu, secondary popups). */
     public static void actions(Context c, String title, String[] items, Pick pick) {
         Ui.Palette p = Ui.palette(c);
-        AlertDialog dlg = new MaterialAlertDialogBuilder(c)
-                .setTitle(title)
-                .setItems(items, null)
-                .setNegativeButton("Cancel", null)
-                .create();
-        dlg.setOnShowListener(x -> {
-            Ui.styleDialog(dlg);
-            Ui.applyTypography(dlg.getWindow().getDecorView());
-            dlg.getListView().setOnItemClickListener((parent, view, position, id) -> {
-                dlg.dismiss();
-                if (pick != null) pick.pick(position);
-            });
-            dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(p.text2);
-        });
-        dlg.show();
+        BottomSheetDialog sheet = Sheets.create(c);
+        LinearLayout root = Sheets.container(c, p, title, null);
+        ScrollView scroll = new ScrollView(c);
+        LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, Ui.dp(c, 8), 0, 0);
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            list.addView(Sheets.row(c, p, items[i], null, false, false, v -> {
+                sheet.dismiss();
+                if (pick != null) pick.pick(idx);
+            }), Sheets.rowLp(c));
+        }
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.setContentView(root);
+        sheet.show();
     }
 
     public static void playbackSettings(Context c, Prefs prefs, Runnable after) {

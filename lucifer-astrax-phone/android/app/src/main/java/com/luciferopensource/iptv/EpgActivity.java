@@ -14,6 +14,7 @@ import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -84,6 +85,383 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
     private EpgRepository.SearchHandle searchHandle;
     private AlertDialog searchDialog;
 
+    // ---- Phase 3: pull-to-refresh + tablet two-pane Guide state ----
+    private com.luciferopensource.iptv.ui.EpgRefreshLayout refreshLayout;
+    private LinearLayout tabletListHost;
+    private LinearLayout tabletScheduleHost;
+    private TextView tabletRightTitle, tabletCount, tabletLangChip, tabletCatChip;
+    private final List<TextView> tabletDayChips = new ArrayList<>();
+    private final List<Channel> tabletFiltered = new ArrayList<>();
+    private String tabletSelectedId = "";
+    private String tabletLang = "";
+    private String tabletCat = "";
+    private int tabletDay = 0;
+    private int tabletScheduleSeq = 0;
+
+    private void refreshGuideNow() {
+        EpgRepository.refreshFree(this, () -> {
+            if (refreshLayout != null) refreshLayout.setRefreshing(false);
+            rebuildRows(true);
+            if (grid != null) grid.refreshNow();
+            guideCount.setText(EpgRepository.dayLabel(dayOffset) + " \u00b7 refreshed");
+            Ui.toast(this, "Guide refreshed");
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Tablet / foldable two-pane Guide: channels on the left, day schedule on the right
+    // ------------------------------------------------------------------
+    private View buildTabletGuide() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(ui.bg);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 4));
+        ImageView back = Ui.icon(this, R.drawable.ic_back, ui.text, 22);
+        back.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        back.setBackground(Ui.selectable(this));
+        back.setContentDescription("Back");
+        back.setOnClickListener(v -> finish());
+        header.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+        TextView title = Ui.text(this, "TV Guide", 22, ui.text);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        tabletCount = Ui.text(this, "", 11, ui.muted);
+        tabletCount.setMaxLines(1);
+        tabletCount.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titles.addView(title);
+        titles.addView(tabletCount);
+        header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView reminders = Ui.text(this, "Reminders", 12, ui.text);
+        reminders.setTypeface(reminders.getTypeface(), Typeface.BOLD);
+        reminders.setGravity(Gravity.CENTER);
+        reminders.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        reminders.setBackground(Ui.tap(this, Ui.surface(this, Ui.dp(this, 14)), Ui.dp(this, 14)));
+        reminders.setOnClickListener(v -> openRemindersDialog());
+        header.addView(reminders);
+        ImageView search = Ui.icon(this, R.drawable.ic_search, ui.text, 22);
+        search.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        search.setBackground(Ui.selectable(this));
+        search.setContentDescription("Search programmes");
+        search.setOnClickListener(v -> openSearchDialog());
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42));
+        slp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+        header.addView(search, slp);
+        ImageView refresh = Ui.icon(this, R.drawable.ic_refresh, ui.text2, 22);
+        refresh.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        refresh.setBackground(Ui.selectable(this));
+        refresh.setContentDescription("Refresh guide");
+        refresh.setOnClickListener(v -> {
+            Ui.hapticTap(v);
+            refreshTabletGuide();
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42));
+        rlp.setMargins(Ui.dp(this, 6), 0, 0, 0);
+        header.addView(refresh, rlp);
+        root.addView(header);
+
+        // Filters
+        LinearLayout filters = new LinearLayout(this);
+        filters.setOrientation(LinearLayout.HORIZONTAL);
+        filters.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 6));
+        tabletLangChip = Ui.chip(this, "Language: All", false, v -> pickTabletFilter(true));
+        tabletCatChip = Ui.chip(this, "Category: All", false, v -> pickTabletFilter(false));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
+        flp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        filters.addView(tabletLangChip, flp);
+        filters.addView(tabletCatChip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40)));
+        root.addView(filters);
+
+        // Split body
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.setPadding(0, 0, 0, 0);
+
+        android.widget.ScrollView ls = new android.widget.ScrollView(this);
+        ls.setFillViewport(true);
+        tabletListHost = new LinearLayout(this);
+        tabletListHost.setOrientation(LinearLayout.VERTICAL);
+        tabletListHost.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 4), Ui.dp(this, 84));
+        ls.addView(tabletListHost, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        body.addView(ls, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f));
+
+        View div = new View(this);
+        div.setBackgroundColor(ui.hair);
+        body.addView(div, new LinearLayout.LayoutParams(Math.max(1, Ui.dp(this, 1)), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        HorizontalScrollView dayScroll = new HorizontalScrollView(this);
+        dayScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout dayRow = new LinearLayout(this);
+        dayRow.setOrientation(LinearLayout.HORIZONTAL);
+        dayRow.setPadding(0, 0, 0, Ui.dp(this, 6));
+        for (int off : DAY_OFFSETS) {
+            final int d = off;
+            TextView chip = Ui.chip(this, EpgRepository.dayLabel(off), off == tabletDay, v -> {
+                tabletDay = d;
+                for (int i = 0; i < tabletDayChips.size(); i++) {
+                    TextView c = tabletDayChips.get(i);
+                    boolean sel = i < DAY_OFFSETS.length && DAY_OFFSETS[i] == tabletDay;
+                    c.setTextColor(sel ? Color.WHITE : ui.text2);
+                    c.setBackground(Ui.tap(EpgActivity.this, sel ? Ui.rounded(ui.accent, Ui.dp(EpgActivity.this, 18)) : Ui.surface(EpgActivity.this, Ui.dp(EpgActivity.this, 18)), Ui.dp(EpgActivity.this, 18)));
+                }
+                loadTabletSchedule();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 36));
+            lp.setMargins(0, 0, Ui.dp(this, 8), 0);
+            chip.setMinHeight(Ui.dp(this, 36));
+            dayRow.addView(chip, lp);
+            tabletDayChips.add(chip);
+        }
+        dayScroll.addView(dayRow);
+        right.addView(dayScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        tabletRightTitle = Ui.text(this, "", 18, ui.text);
+        tabletRightTitle.setTypeface(tabletRightTitle.getTypeface(), Typeface.BOLD);
+        tabletRightTitle.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
+        tabletRightTitle.setMaxLines(1);
+        tabletRightTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        right.addView(tabletRightTitle);
+
+        android.widget.ScrollView rs = new android.widget.ScrollView(this);
+        rs.setFillViewport(true);
+        tabletScheduleHost = new LinearLayout(this);
+        tabletScheduleHost.setOrientation(LinearLayout.VERTICAL);
+        tabletScheduleHost.setPadding(0, 0, Ui.dp(this, 4), Ui.dp(this, 84));
+        rs.addView(tabletScheduleHost, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        right.addView(rs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        body.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.64f));
+        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        addBottom(root, EpgActivity.class);
+        tabletRefreshList();
+        return root;
+    }
+
+    private void pickTabletFilter(boolean language) {
+        Ui.Palette p = Ui.palette(this);
+        List<String> values = language ? langValues : catValues;
+        List<String> labels = new ArrayList<>();
+        labels.add("All");
+        labels.addAll(values);
+        String current = language ? tabletLang : tabletCat;
+        int sel = 0;
+        for (int i = 0; i < values.size(); i++) if (values.get(i).equalsIgnoreCase(current)) sel = i + 1;
+        String[] items = labels.toArray(new String[0]);
+        int selected = sel;
+        Dialogs.options(this, language ? "Language" : "Category", items, selected, i -> {
+            String picked = i == 0 ? "" : values.get(i - 1);
+            if (language) { tabletLang = picked; tabletLangChip.setText("Language: " + (picked.isEmpty() ? "All" : picked)); }
+            else { tabletCat = picked; tabletCatChip.setText("Category: " + (picked.isEmpty() ? "All" : picked)); }
+            tabletRefreshList();
+        });
+    }
+
+    private void refreshTabletGuide() {
+        EpgRepository.refreshFree(this, () -> {
+            rebuildRows(true);
+            tabletRefreshList();
+            if (tabletCount != null) tabletCount.setText("Guide refreshed \u00b7 " + EpgRepository.dayLabel(tabletDay));
+            Ui.toast(this, "Guide refreshed");
+        });
+    }
+
+    private void tabletRefreshList() {
+        if (tabletListHost == null) return;
+        Ui.Palette p = Ui.palette(this);
+        tabletFiltered.clear();
+        for (Channel c : epgChannels) {
+            if (!tabletLang.isEmpty() && !tabletLang.equalsIgnoreCase(safe(c.language))) continue;
+            if (!tabletCat.isEmpty() && !safe(c.category).equalsIgnoreCase(tabletCat)) continue;
+            tabletFiltered.add(c);
+        }
+        if (tabletSelectedId.isEmpty() || tabletIndexOf(tabletSelectedId) < 0) {
+            tabletSelectedId = tabletFiltered.isEmpty() ? "" : tabletFiltered.get(0).id;
+        }
+        if (tabletCount != null) {
+            tabletCount.setText(EpgRepository.dayLabel(tabletDay) + " \u00b7 " + tabletFiltered.size() + " channels");
+        }
+        tabletListHost.removeAllViews();
+        if (tabletFiltered.isEmpty()) {
+            TextView em = Ui.text(this, epgChannels.isEmpty() ? "Loading channels\u2026" : "No channels match these filters.", 13, p.muted);
+            em.setPadding(Ui.dp(this, 10), Ui.dp(this, 24), Ui.dp(this, 10), 0);
+            tabletListHost.addView(em);
+        }
+        for (Channel c : tabletFiltered) {
+            boolean sel = c.id.equals(tabletSelectedId);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+            row.setBackground(Ui.tap(this, Ui.rounded(sel ? Ui.blend(p.surface2, p.accent, p.isLight() ? 0.18f : 0.26f) : Color.TRANSPARENT, Ui.dp(this, 14)), Ui.dp(this, 14)));
+            ImageView logo = new ImageView(this);
+            logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            logo.setBackground(Ui.rounded(p.isLight() ? 0xFFEDF1F8 : 0xFF0A0C11, Ui.dp(this, 10)));
+            logo.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+            com.bumptech.glide.Glide.with(logo).load(c.logo.isEmpty() ? null : c.logo)
+                    .placeholder(R.drawable.logo_placeholder).error(R.drawable.logo_placeholder)
+                    .fitCenter().into(logo);
+            row.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(Ui.dp(this, 10), 0, 0, 0);
+            TextView nm = Ui.text(this, c.name, 14, p.text);
+            if (sel) nm.setTypeface(nm.getTypeface(), Typeface.BOLD);
+            nm.setMaxLines(1);
+            nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(nm);
+            TextView mt = Ui.text(this, safe(c.category) + (!safe(c.language).isEmpty()
+                    && !"Unknown".equalsIgnoreCase(c.language)
+                    && !safe(c.language).equalsIgnoreCase(safe(c.category)) ? "  \u00b7  " + safe(c.language) : ""), 11, p.text2);
+            mt.setMaxLines(1);
+            mt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(mt);
+            EpgRepository.Program nw = EpgRepository.freeNow(c);
+            if (nw != null && nw.title != null && !nw.title.isEmpty()) {
+                TextView nowT = Ui.text(this, "Now: " + nw.title, 11, p.isLight() ? p.accent : p.accent2);
+                nowT.setTypeface(nowT.getTypeface(), Typeface.BOLD);
+                nowT.setMaxLines(1);
+                nowT.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                texts.addView(nowT);
+            }
+            row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setContentDescription(c.name + (sel ? ", selected" : ""));
+            row.setOnClickListener(v -> {
+                Ui.haptic(v);
+                tabletSelectedId = c.id;
+                tabletRefreshList();
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.setMargins(0, 0, 0, Ui.dp(this, 2));
+            tabletListHost.addView(row, rlp);
+        }
+        Ui.applyTypography(tabletListHost);
+        loadTabletSchedule();
+    }
+
+    private int tabletIndexOf(String id) {
+        for (int i = 0; i < tabletFiltered.size(); i++) if (tabletFiltered.get(i).id.equals(id)) return i;
+        return -1;
+    }
+
+    private void loadTabletSchedule() {
+        if (tabletScheduleHost == null) return;
+        Ui.Palette p = Ui.palette(this);
+        tabletScheduleHost.removeAllViews();
+        Channel ch = null;
+        for (Channel c : tabletFiltered) if (c.id.equals(tabletSelectedId)) { ch = c; break; }
+        final int seq = ++tabletScheduleSeq;
+        if (ch == null) {
+            tabletRightTitle.setText("");
+            TextView em = Ui.text(this, "Select a channel to see its schedule.", 13, p.muted);
+            em.setPadding(0, Ui.dp(this, 18), 0, 0);
+            tabletScheduleHost.addView(em);
+            return;
+        }
+        final Channel selected = ch;
+        tabletRightTitle.setText(ch.name + "  \u00b7  " + EpgRepository.dayLabel(tabletDay));
+        String eid = EpgRepository.epgId(ch);
+        if (eid != null && !eid.isEmpty()) {
+            List<EpgRepository.Program> cachedList = EpgRepository.cached(eid, tabletDay);
+            if (cachedList != null && !cachedList.isEmpty()) {
+                renderTabletSchedule(selected, cachedList);
+                return;
+            }
+        }
+        TextView loading = Ui.text(this, "Loading schedule\u2026", 13, p.muted);
+        loading.setPadding(0, Ui.dp(this, 18), 0, 0);
+        tabletScheduleHost.addView(loading);
+        if (eid == null || eid.isEmpty()) {
+            tabletScheduleHost.removeAllViews();
+            renderTabletSchedule(selected, new ArrayList<>());
+            return;
+        }
+        EpgRepository.fetchAsync(eid, tabletDay, list -> {
+            if (seq != tabletScheduleSeq || isFinishing()) return;
+            tabletScheduleHost.removeAllViews();
+            renderTabletSchedule(selected, list == null ? new ArrayList<>() : list);
+        });
+    }
+
+    private void renderTabletSchedule(final Channel channel, final List<EpgRepository.Program> list) {
+        Ui.Palette p = Ui.palette(this);
+        if (list.isEmpty()) {
+            TextView em = Ui.text(this, "No schedule available for this channel on " + EpgRepository.dayLabel(tabletDay) + ".", 13, p.muted);
+            em.setPadding(0, Ui.dp(this, 18), 0, 0);
+            tabletScheduleHost.addView(em);
+            Ui.applyTypography(tabletScheduleHost);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        for (EpgRepository.Program prog : list) {
+            boolean live = now >= prog.start && now < prog.end;
+            boolean past = now >= prog.end;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
+            int bgColor = live ? Ui.blend(p.surface2, p.accent, p.isLight() ? 0.18f : 0.28f) : p.surface;
+            row.setBackground(Ui.tap(this, Ui.rounded(bgColor, Ui.dp(this, 14)), Ui.dp(this, 14)));
+            if (past) row.setAlpha(0.62f);
+            LinearLayout topRow = new LinearLayout(this);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView time = Ui.text(this, EpgRepository.fmtTime(prog.start) + " \u2013 " + EpgRepository.fmtTime(prog.end), 12, live ? (p.isLight() ? p.accent : p.accent2) : p.text2);
+            time.setTypeface(time.getTypeface(), Typeface.BOLD);
+            topRow.addView(time, new LinearLayout.LayoutParams(Ui.dp(this, 142), ViewGroup.LayoutParams.WRAP_CONTENT));
+            time.setPadding(0, 0, Ui.dp(this, 8), 0);
+            TextView title = Ui.text(this, prog.title == null || prog.title.isEmpty() ? "Programme" : prog.title, 15, p.text);
+            if (live) title.setTypeface(title.getTypeface(), Typeface.BOLD);
+            title.setMaxLines(1);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            topRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (live) {
+                TextView badge = Ui.text(this, "LIVE", 9, Color.WHITE);
+                badge.setTypeface(badge.getTypeface(), Typeface.BOLD);
+                badge.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
+                badge.setBackground(Ui.rounded(p.live, Ui.dp(this, 6)));
+                topRow.addView(badge);
+            }
+            row.addView(topRow);
+            if (prog.desc != null && !prog.desc.isEmpty()) {
+                TextView d = Ui.text(this, prog.desc, 12, p.text2);
+                d.setMaxLines(2);
+                d.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                d.setPadding(0, Ui.dp(this, 4), 0, 0);
+                row.addView(d);
+            }
+            if (live && prog.end > prog.start) {
+                float frac = Math.max(0f, Math.min(1f, (now - prog.start) / (float) (prog.end - prog.start)));
+                ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                pb.setMax(1000);
+                pb.setProgress(Math.round(frac * 1000));
+                pb.setProgressTintList(Ui.tint(p.isLight() ? p.accent : p.accent2));
+                pb.setProgressBackgroundTintList(Ui.tint(p.isLight() ? 0x2211151D : 0x40FFFFFF));
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 4));
+                plp.topMargin = Ui.dp(this, 8);
+                row.addView(pb, plp);
+            }
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> {
+                Ui.haptic(v);
+                showProgramDialog(channel, prog);
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.setMargins(0, 0, 0, Ui.dp(this, 6));
+            tabletScheduleHost.addView(row, rlp);
+        }
+        Ui.applyTypography(tabletScheduleHost);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -94,6 +472,14 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         loadEpgChannelList();
         buildFacets();
         favSig = prefs.favourites().toString();
+        if (Ui.isTwoPane(this)) {
+            // Phase 3: tablet / foldable two-pane Guide (channels left, schedule right).
+            View tablet = buildTabletGuide();
+            setContentView(tablet);
+            Ui.applyTypography(tablet);
+            Ui.applySystemBars(this);
+            return;
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -191,11 +577,15 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         root.addView(dayScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // ---- timeline grid ----
+        // ---- timeline grid with pull-to-refresh ----
         grid = new EpgGridView(this);
         grid.setListener(this);
         grid.setFavourites(new HashSet<>(prefs.favourites()));
-        root.addView(grid, new LinearLayout.LayoutParams(
+        refreshLayout = new com.luciferopensource.iptv.ui.EpgRefreshLayout(this, grid, ui.accent, ui.accent2, ui.surface);
+        refreshLayout.addView(grid, new androidx.swiperefreshlayout.widget.SwipeRefreshLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        refreshLayout.setOnRefreshListener(this::refreshGuideNow);
+        root.addView(refreshLayout, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // Let the grid run down to the floating bottom bar (like the other
@@ -461,6 +851,14 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
     }
 
     private void rebuildRows(boolean resetGrid) {
+        if (Ui.isTwoPane(this)) {
+            if (epgChannels.isEmpty() && !repo().channels().isEmpty()) {
+                loadEpgChannelList();
+                buildFacets();
+            }
+            if (tabletListHost != null) tabletRefreshList();
+            return;
+        }
         if (epgChannels.isEmpty() && !repo().channels().isEmpty()) {
             loadEpgChannelList();
             buildFacets();

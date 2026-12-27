@@ -110,7 +110,8 @@ public final class Channel {
     public String meta() {
         StringBuilder b = new StringBuilder(category);
         if (hd) b.append("  ·  HD");
-        if (language != null && !language.isEmpty() && !"Unknown".equals(language)) {
+        if (language != null && !language.isEmpty() && !"Unknown".equals(language)
+                && !language.equalsIgnoreCase(category == null ? "" : category)) {
             b.append("  ·  ").append(language);
         }
         return b.toString();

@@ -322,6 +322,7 @@ public class PlayerActivity extends BaseActivity {
             }
             @Override public boolean onDoubleTap(@NonNull MotionEvent e) {
                 if (!prefs.gestureDoubleTap()) return true;
+                Ui.haptic(root);
                 float w = Math.max(1f, root == null ? 1f : root.getWidth());
                 float x = e.getX();
                 if (x < w * 0.4f) seekRelative(-10000L, Gravity.START);
@@ -365,10 +366,12 @@ public class PlayerActivity extends BaseActivity {
                                 float w = Math.max(1f, v.getWidth());
                                 gestureMode = gestureStartX < w * 0.5f ? 1 : 2;
                                 gestureMoved = true;
+                                Ui.hapticTick(v);
                             } else if (adx > touchSlop * 1.4f && adx > ady * 1.15f) {
                                 if (!prefs.gestureSeekHorizontal()) { gestureMoved = true; break; }
                                 gestureMode = 3;
                                 gestureMoved = true;
+                                Ui.hapticTick(v);
                                 if (engine != null) gestureStartPos = engine.getPosition();
                             }
                         }
@@ -409,6 +412,7 @@ public class PlayerActivity extends BaseActivity {
                             long target = gestureSeekTarget;
                             if (event.getActionMasked() == MotionEvent.ACTION_UP && target >= 0 && engine != null && engine.supportsSeek()) {
                                 engine.seekTo(target);
+                                Ui.haptic(v);
                                 showSeekIndicator("Seek  \u00b7  " + fmt(target), -1);
                                 scheduleHideSeekIndicator(1300);
                             } else if (target < 0) {
