@@ -1,25 +1,25 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-26T16:33:45.618Z",
+  "updatedAt": "2026-12-27T10:04:42.527Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX TV 0.13.19 (Android TV code 33; LG webOS and Samsung Tizen 0.13.19) - live-tested on a real LG webOS TV with the player HUD Back-to-channels hover contrast fix.\n\nFIX: in the player HUD, hovering the Back to channels button with the Magic Remote (or focusing it) turned the pill white while its label stayed light, making it hard to read. The close button now uses an explicit white pill with dark text and no hover lift/shadow, so it stays readable whenever hovered or focused. Other HUD buttons and layouts are unchanged.\n\nVERIFIED on the physical LG webOS TV (192.168.0.108) with the installed 0.13.19 IPK: 16/16 live checks across Home, top tabs, Search, Free TV, HD, Quick Guide with preview video, live HLS playback, HUD show, Back-to-channels hover contrast, Red-key Guide from player, Settings and Check for updates (reports up to date 0.13.19), with no JS exceptions. The pre-fix 0.13.18 build was also swept live on the same TV: Guide filters (languages, categories, day/Tomorrow, Clear All, Most Popular, For You), favourite toggle, future-programme dialog and reminder set/remove, EPG search modal, unified Search typing/results/recents, Settings screens and dialogs (Appearance, StreamBox sources add/cancel, Source health, Playback & buffer, Diagnostics, TV & Desktop Controls, Profiles, Phone Remote, UI Language, About), Favourites folder dialog, Search See all, channel cards, Ch+/Ch- zapping, direct channel number tuning, HUD option dialogs (Quality, Subtitles, Aspect, Buffer, Sleep, Audio, Mini player, Diagnose, mute/unmute) and player mini-player restore.\n\nPhone 2.2.1 (code 38) and Windows desktop 2.1.19 packages are unchanged. Android TV 0.13.19 (code 33), LG webOS 0.13.19 and Samsung Tizen 0.13.19 (unsigned WGT) were rebuilt with the same fix. Package IDs, signing keys and user data unchanged; DRM/ClearKey/DASH/encrypted-HLS download and recording remain blocked.",
+  "releaseNotes": "Phone 2.3.0 + Desktop 2.3.0 update. TV/Desktop/Web packages for 0.13.21 are uploaded as assets but TV update entries stay on 0.13.19 to avoid disturbing the family TV until enabled.",
   "platforms": {
     "android": {
-      "versionName": "2.2.1",
-      "versionCode": 38,
+      "versionName": "2.3.0",
+      "versionCode": 39,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "cfeabe0459b8a3d5f17fe9f573a8c76221c4a8b94f4d9ee8b26fb2a67133f674",
-      "size": 48801941,
+      "sha256": "48a9ea4cee9a0f1ed62708728221a480c705b494defd6bf607b2944c586ed55c",
+      "size": 48824200,
       "notes": "Lucifer AstraX 2.2.1 for Android phones (com.luciferopensource.iptv, versionCode 38, same signing key & data):\n- AUDIO LANGUAGE FIX: multi-audio channels (e.g. Cartoon Network HD+ Hindi, Jio/other HLS or DASH streams with multiple audio languages) now start with the saved audio language audible on first open. Playback applies saved track preferences again on first READY, re-applies them whenever available track groups change, clears any stale/missing audio override so default audio always plays, and falls back to matching by language code/title when the saved key format differs (e.g. Media3 'hi|Hindi' vs mpv 'hin|' or 'hi|'). Saved Hindi/English/other audio language now selects the right track immediately; switching languages in the Audio dialog still works and persists per channel.\n- Includes all 2.2.0 player features: redesigned overlay UI, shared volume (speaker tap/popup, hardware keys, D-pad, keyboard, mouse wheel, vertical swipe), double-tap/horizontal swipe/arrow-key seek, Media3 + real libmpv dual engine (Auto/Media3/mpv, Android 8.0+), auto-fallback, engine diagnostics/troubleshooting, controlled engine restart from last position, PiP, speed/aspect/quality/subtitles, Settings > Player engine / Player gestures.\n- VERIFIED: multi-audio HLS stream (English/Italian) - saved Italian applied on first open on Media3 (Audio mp4a.40.2 · it, Italian group selected) and on mpv (Italian ✓ on first open); manual English ↔ Italian switching + per-channel persistence; VOD core automation 41/41 on new build; mpv multi-audio HLS playback with audio+video. Package ID/signing key/data unchanged."
     },
     "windows": {
-      "version": "2.1.19",
-      "versionName": "2.1.19",
+      "version": "2.3.0",
+      "versionName": "2.3.0",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "fb4ec21d0e0a2d430c3d8d07b469a92377d6c3d761d283ccb1025f37a98c0395",
-      "size": 122568208,
+      "sha256": "266893a78c331d0849c6b465772ea2801128a9682153efd8cbb2f59bde4d8c39",
+      "size": 122591760,
       "notes": "Lucifer AstraX 2.1.19 for Windows:\n- SOURCES UI UNIFIED: Settings > Library > StreamBox sources opens the dialog titled 'StreamBox sources' with '+ Add Source' and editors 'Add StreamBox source' / 'Edit StreamBox source' (Add Source / Save changes), matching the Android phone wording. Row description: 'Add, edit or choose active StreamBox & playlist sources'. Accepts M3U/M3U8/PHP/JSON URL, streambox://open/... link or 32-char token; Edit/Remove as before.\n- Includes all 2.1.18 features (recent searches, Watch later, Download manager panel, scroll reset). Installer remains unsigned; DRM blocks unchanged; data/package ID unchanged."
     },
     "androidtv": {
