@@ -2,12 +2,18 @@ package com.luciferopensource.iptv.player;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.media3.common.AudioAttributes;
@@ -20,6 +26,8 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSpec;
@@ -66,6 +74,11 @@ public final class Media3Engine implements PlaybackEngine {
     private Player.Listener playerListener;
     private String lastError = "";
     private int maxWidth, maxHeight, maxBitrate;
+    private TextView subOverlay;
+    private final Handler cueHandler = new Handler(Looper.getMainLooper());
+    private SubtitleStyle subtitleStyle = new SubtitleStyle();
+    private Runnable pendingCueApply;
+    private String pendingCueText = "";
 
     public Media3Engine(Context context) {
         appContext = context.getApplicationContext();
@@ -81,6 +94,7 @@ public final class Media3Engine implements PlaybackEngine {
         try {
             SubtitleView sv = pv.getSubtitleView();
             if (sv == null) return;
+            sv.setVisibility(View.GONE);
             sv.setStyle(new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
                     CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null));
             sv.setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, 18f);
@@ -100,7 +114,128 @@ public final class Media3Engine implements PlaybackEngine {
         }
         host.addView(playerView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        ensureSubtitleOverlay(host);
         return playerView;
+    }
+
+    private int dp(int v) { return Math.round(v * appContext.getResources().getDisplayMetrics().density); }
+
+    private void ensureSubtitleOverlay(ViewGroup parent) {
+        if (subOverlay != null) return;
+        subOverlay = new TextView(appContext);
+        subOverlay.setVisibility(View.GONE);
+        subOverlay.setTextColor(Color.WHITE);
+        subOverlay.setGravity(Gravity.CENTER);
+        subOverlay.setPadding(dp(10), dp(2), dp(10), dp(3));
+        subOverlay.setLineSpacing(0f, 1.12f);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = dp(subtitleStyle.bottomOffset + 46);
+        parent.addView(subOverlay, lp);
+        applyCueStyle();
+    }
+
+    private void applyCueStyle() {
+        if (subOverlay == null) return;
+        SubtitleStyle s = subtitleStyle == null ? new SubtitleStyle() : subtitleStyle;
+        subOverlay.setTextColor(s.textColor());
+        subOverlay.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(12, s.size));
+        Typeface base = Typeface.DEFAULT;
+        if ("Serif".equals(s.font)) base = Typeface.SERIF;
+        else if ("Monospace".equals(s.font)) base = Typeface.MONOSPACE;
+        else if ("Rounded".equals(s.font)) base = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        subOverlay.setTypeface(base, s.bold ? Typeface.BOLD : Typeface.NORMAL);
+        if (s.bgOpacity > 0) {
+            GradientDrawable g = new GradientDrawable(); g.setColor(s.backgroundColor()); g.setCornerRadius(dp(4)); subOverlay.setBackground(g);
+        } else subOverlay.setBackground(null);
+        if (Build.VERSION.SDK_INT >= 28) {
+            if (s.outline) subOverlay.setShadowLayer(2.2f, 0f, 0f, s.outlineColor());
+            else if (s.shadow) subOverlay.setShadowLayer(3.5f, 0f, 3f, 0xCC000000);
+            else subOverlay.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+        }
+        if (subOverlay.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) subOverlay.getLayoutParams();
+            lp.bottomMargin = dp(Math.max(4, s.bottomOffset + 46));
+            subOverlay.setLayoutParams(lp);
+        }
+    }
+
+    @Override public void applySubtitleStyle(SubtitleStyle style) {
+        subtitleStyle = style == null ? new SubtitleStyle() : style.copy();
+        cueHandler.post(this::applyCueStyle);
+    }
+
+    private void queueCue(String text) {
+        if (subOverlay == null) return;
+        if (pendingCueApply != null) cueHandler.removeCallbacks(pendingCueApply);
+        long delay = Math.max(0, subtitleStyle == null ? 0 : subtitleStyle.delayMs);
+        pendingCueText = text == null ? "" : text;
+        pendingCueApply = () -> {
+            if (subOverlay == null) return;
+            boolean empty = pendingCueText.trim().isEmpty();
+            subOverlay.setText(empty ? "" : pendingCueText);
+            subOverlay.setVisibility(empty ? View.GONE : View.VISIBLE);
+        };
+        if (delay <= 0) pendingCueApply.run(); else cueHandler.postDelayed(pendingCueApply, delay);
+    }
+
+    private static String cueText(CueGroup group) {
+        if (group == null || group.cues == null || group.cues.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (Cue cue : group.cues) {
+            if (cue == null) continue;
+            String t = cue.text == null ? "" : cue.text.toString().replaceAll("<[^>]*>", "").trim();
+            if (t.isEmpty()) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(t);
+        }
+        return sb.toString();
+    }
+
+    private static String fmtMs(long ms) {
+        if (ms <= 0) return "0:00";
+        long total = ms / 1000, h = total / 3600, m = (total % 3600) / 60, sec = total % 60;
+        return h > 0 ? h + ":" + String.format(Locale.US, "%02d:%02d", m, sec) : m + ":" + String.format(Locale.US, "%02d", sec);
+    }
+
+    private String aspectLabel() {
+        switch (aspectMode) { case 0: return "Stretch"; case 2: return "Zoom"; case 3: return "Wide"; default: return "Fit"; }
+    }
+
+    @Override
+    public Map<String, String> streamMetadata() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("engine", "Media3 / ExoPlayer 1.4.1");
+        if (player == null) { m.put("state", "not created"); return m; }
+        int st = player.getPlaybackState();
+        m.put("state", st == Player.STATE_IDLE ? "Idle" : st == Player.STATE_BUFFERING ? "Buffering" : st == Player.STATE_READY ? (player.isPlaying() ? "Playing" : "Ready") : st == Player.STATE_ENDED ? "Ended" : String.valueOf(st));
+        m.put("live", isLive() ? "yes" : "no");
+        m.put("position", fmtMs(getPosition()));
+        long d = getDuration();
+        m.put("duration", d > 0 ? fmtMs(d) : "LIVE / unavailable");
+        Format vf = player.getVideoFormat();
+        VideoSize vs = player.getVideoSize();
+        if (vf != null) {
+            if (vf.codecs != null && !vf.codecs.isEmpty()) m.put("videoCodec", vf.codecs);
+            if (vf.bitrate > 0) m.put("videoBitrate", (vf.bitrate / 1000) + " kbps");
+            if (vf.frameRate > 0) m.put("frameRate", String.format(Locale.US, "%.2f fps", vf.frameRate));
+            if (vf.width > 0 && vf.height > 0 && (vs.width <= 0 || vs.height <= 0)) m.put("resolution", vf.width + " × " + vf.height);
+        }
+        if (vs.width > 0 && vs.height > 0) m.put("resolution", vs.width + " × " + vs.height);
+        Format af = player.getAudioFormat();
+        if (af != null) {
+            if (af.codecs != null && !af.codecs.isEmpty()) m.put("audioCodec", af.codecs);
+            if (af.language != null && !af.language.isEmpty()) m.put("audioLanguage", af.language);
+            if (af.channelCount > 0) m.put("channels", af.channelCount == 2 ? "Stereo (2)" : (af.channelCount == 1 ? "Mono" : af.channelCount + " channels"));
+            if (af.sampleRate > 0) m.put("sampleRate", String.format(Locale.US, "%.1f kHz", af.sampleRate / 1000.0));
+            if (af.bitrate > 0) m.put("audioBitrate", (af.bitrate / 1000) + " kbps");
+        }
+        int vc = 0, ac = 0, tc = 0;
+        for (TrackInfo t : getTracks()) { if (t.type == TYPE_VIDEO) vc++; else if (t.type == TYPE_AUDIO) ac++; else tc++; }
+        m.put("tracks", vc + " video · " + ac + " audio · " + tc + " text");
+        m.put("speed", String.format(Locale.US, "%.2fx", speed));
+        m.put("subtitleDelay", (subtitleStyle == null ? 0 : subtitleStyle.delayMs) + " ms");
+        m.put("aspect", aspectLabel());
+        return m;
     }
 
     private static int mapType(int type) {
@@ -228,6 +363,10 @@ public final class Media3Engine implements PlaybackEngine {
                 tracks = t;
                 if (listener != null) listener.onTracksChanged(Media3Engine.this);
             }
+            @Override public void onCues(@NonNull CueGroup cueGroup) {
+                if (p != player || released) return;
+                queueCue(cueText(cueGroup));
+            }
             @Override public void onPlayerError(@NonNull PlaybackException error) {
                 if (p != player || released) return;
                 String m = error.getErrorCodeName();
@@ -274,6 +413,8 @@ public final class Media3Engine implements PlaybackEngine {
             player.release();
             player = null;
         }
+        cueHandler.removeCallbacksAndMessages(null);
+        pendingCueApply = null;
         playerView.setPlayer(null);
         tracks = null;
         listener = null;
@@ -346,27 +487,21 @@ public final class Media3Engine implements PlaybackEngine {
 
     @Override
     public void applyAspect(int mode) {
-        aspectMode = Math.max(0, Math.min(4, mode));
+        aspectMode = Math.max(0, Math.min(3, mode));
         if (playerView == null) return;
         int w = host == null ? 0 : host.getWidth();
         int h = host == null ? 0 : host.getHeight();
-        if (aspectMode == 3 || aspectMode == 4) {
-            float ratio = aspectMode == 3 ? 16f / 9f : 4f / 3f;
+        if (aspectMode == 3) {
+            float ratio = 21f / 9f;
             if (w > 0 && h > 0) {
                 int vw = w, vh = Math.round(w / ratio);
                 if (vh > h) { vh = h; vw = Math.round(h * ratio); }
                 playerView.setLayoutParams(new FrameLayout.LayoutParams(vw, vh, Gravity.CENTER));
-            } else {
-                playerView.setLayoutParams(new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-            }
-            playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL);
+            } else playerView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+            playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
         } else {
-            playerView.setLayoutParams(new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-            playerView.setResizeMode(aspectMode == 0 ? AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    : aspectMode == 1 ? AspectRatioFrameLayout.RESIZE_MODE_FILL
-                    : AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+            playerView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+            playerView.setResizeMode(aspectMode == 0 ? AspectRatioFrameLayout.RESIZE_MODE_FILL : aspectMode == 1 ? AspectRatioFrameLayout.RESIZE_MODE_FIT : AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
         }
     }
 

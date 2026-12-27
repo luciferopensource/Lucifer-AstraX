@@ -299,6 +299,33 @@ class MainActivity : Activity() {
                     u.endsWith("/remoteInfo") -> RemoteServer.infoRemote()
                     u.endsWith("/remoteForgetAll") -> RemoteServer.forgetAllRemote()
                     u.endsWith("/remoteRemoveClient") -> RemoteServer.removeClientRemote(p)
+                    u.endsWith("/partyHostCreate") -> {
+                        val outer = try { JSONObject(p) } catch (e: Exception) { JSONObject() }
+                        val inner = try { JSONObject(outer.optString("payload", outer.toString())) } catch (e: Exception) { JSONObject() }
+                        val req = outer.optJSONObject("req")
+                        val hostName = inner.optString("hostName", "").ifEmpty { req?.optString("host", "") ?: "" }.ifEmpty { "Android TV" }
+                        val room = PartyHostServer.start(hostName)
+                        if (room == null) JSONObject().put("returnValue", false).put("ok", false).put("error", "party_host_failed").toString()
+                        else {
+                            PartyHostServer.syncFromPayload(outer.optString("payload", ""))
+                            val init = inner.optJSONObject("room")
+                            if (init != null) PartyHostServer.sync(init.optString("name", ""), init.optString("id", ""), init.optBoolean("live", false), init.optDouble("position", 0.0), init.optBoolean("paused", false), init.optDouble("duration", 0.0))
+                            JSONObject().put("returnValue", true).put("ok", true).put("code", room.code).put("room", room.room).put("addr", room.addr).put("host", room.host).put("port", room.port).toString()
+                        }
+                    }
+                    u.endsWith("/partyHostSync") -> {
+                        PartyHostServer.syncFromPayload(p)
+                        JSONObject().put("returnValue", true).put("ok", PartyHostServer.isRunning()).toString()
+                    }
+                    u.endsWith("/partyHostStatus") -> {
+                        val st = PartyHostServer.statusJson(false)
+                        st.put("returnValue", true)
+                        st.toString()
+                    }
+                    u.endsWith("/partyHostStop") -> {
+                        PartyHostServer.stop()
+                        JSONObject().put("returnValue", true).put("ok", true).toString()
+                    }
                     u.contains("applicationManager/launch") -> {
                         val target = try {
                             val o = JSONObject(p)

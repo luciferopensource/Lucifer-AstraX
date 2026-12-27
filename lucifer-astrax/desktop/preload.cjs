@@ -51,6 +51,12 @@ contextBridge.exposeInMainWorld('vistaarDesktop', {
   remoteForgetAll: () => ipcRenderer.invoke('lucifer:remote-forget-all'),
   remoteSaveFile: (payload) => ipcRenderer.invoke('lucifer:remote-save-file', payload || {}),
   remoteOpenFile: () => ipcRenderer.invoke('lucifer:remote-open-file'),
+  // Unified media player quick actions.
+  openExternalPlayer: (payload) => ipcRenderer.invoke('vistaar:open-external-player', payload || {}),
+  partyHost: (req) => ipcRenderer.invoke('vistaar:party-host', req || {}),
+  partyHostSync: (payload) => ipcRenderer.invoke('vistaar:party-host-sync', payload || {}),
+  partyHostStatus: (room) => ipcRenderer.invoke('vistaar:party-host-status', room || {}),
+  partyHostStop: (payload) => ipcRenderer.invoke('vistaar:party-host-stop', payload || {}),
   // Desktop TV-pro features: multi-window, always-on-top mini player, tray recording.
   newWindow: () => ipcRenderer.invoke('vistaar:new-window'),
   miniPlayerEnter: () => ipcRenderer.invoke('vistaar:mini-enter'),

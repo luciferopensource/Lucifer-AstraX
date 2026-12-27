@@ -69,6 +69,7 @@ public final class MpvEngine implements PlaybackEngine, MPVLib.EventObserver, MP
     private float volume = 1f;
     private float speed = 1f;
     private int aspectMode;
+    private SubtitleStyle subtitleStyle;
     private String lastError = "";
     private int maxHeight, maxBitrate;
     private volatile List<TrackInfo> tracks = Collections.emptyList();
@@ -235,6 +236,7 @@ public final class MpvEngine implements PlaybackEngine, MPVLib.EventObserver, MP
                 setDoubleProp("volume", volume * 100.0);
                 setBoolProp("mute", false);
                 setDoubleProp("speed", (double) speed);
+                applySubtitleProps();
                 applyAspectProps(aspectMode);
                 // Wait for the TextureView surface before issuing loadfile: a video-only stream
                 // loaded with vid=no/no surface would otherwise fail with "No streams selected".
@@ -687,42 +689,81 @@ public final class MpvEngine implements PlaybackEngine, MPVLib.EventObserver, MP
     @Override public float getSpeed() { return speed; }
 
     @Override
+    public void applySubtitleStyle(SubtitleStyle style) {
+        subtitleStyle = style == null ? null : style.copy();
+        if (mpvReady) applySubtitleProps();
+    }
+
+    private void applySubtitleProps() {
+        SubtitleStyle s = subtitleStyle == null ? new SubtitleStyle() : subtitleStyle;
+        setDoubleProp("sub-delay", s.delayMs / 1000.0);
+        String font = "sans-serif";
+        if ("Serif".equals(s.font)) font = "serif";
+        else if ("Monospace".equals(s.font)) font = "monospace";
+        setStrProp("sub-font", font);
+        setDoubleProp("sub-font-size", Math.max(12, Math.round(s.size * 1.45)));
+        setBoolProp("sub-bold", s.bold);
+        setStrProp("sub-color", s.mpvColor(s.color, s.textOpacity));
+        setStrProp("sub-back-color", s.mpvColor(s.bgColor, s.bgOpacity));
+        setStrProp("sub-border-color", s.mpvColor(s.outlineColor, s.outlineOpacity));
+        setDoubleProp("sub-border-size", s.outline ? 2.2 : 0.0);
+        setStrProp("sub-shadow-color", s.shadow ? "#000000A8" : "#00000000");
+        setDoubleProp("sub-shadow-offset", s.shadow ? 2.5 : 0.0);
+        setDoubleProp("sub-pos", 100.0 - Math.max(0, Math.min(60, s.bottomOffset * 0.45)));
+        setStrProp("sub-ass-override", "force");
+    }
+
+    @Override
+    public Map<String, String> streamMetadata() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("engine", "mpv (libmpv-android 0.5.1)");
+        m.put("state", !mpvReady ? "not initialized" : (buffering ? "Buffering" : (pausedProp ? "Paused" : (started ? "Playing" : "Ready"))));
+        m.put("live", supportsSeek() ? "no" : "yes");
+        m.put("position", fmtMs(getPosition()));
+        m.put("duration", getDuration() > 0 ? fmtMs(getDuration()) : "LIVE / unavailable");
+        String vcodec = safeProp("video-codec", "");
+        if (!vcodec.isEmpty()) m.put("videoCodec", vcodec);
+        String w = safeProp("width", ""), h = safeProp("height", "");
+        if (!w.isEmpty() && !h.isEmpty() && !"0".equals(w)) m.put("resolution", w + " × " + h);
+        String vfr = safeProp("estimated-vf-fps", "");
+        if (!vfr.isEmpty()) { try { m.put("frameRate", String.format(Locale.US, "%.2f fps", Double.parseDouble(vfr))); } catch (Exception ignored) { } }
+        String acodec = safeProp("audio-codec", "");
+        if (!acodec.isEmpty()) m.put("audioCodec", acodec);
+        String aparams = safeProp("audio-params", "");
+        if (!aparams.isEmpty()) m.put("audioParams", aparams);
+        String ach = safeProp("audio-channels", "");
+        if (!ach.isEmpty()) m.put("channels", ach);
+        m.put("speed", String.format(Locale.US, "%.2fx", speed));
+        m.put("subtitleDelay", (subtitleStyle == null ? 0 : subtitleStyle.delayMs) + " ms");
+        switch (aspectMode) { case 0: m.put("aspect", "Stretch"); break; case 2: m.put("aspect", "Zoom"); break; case 3: m.put("aspect", "Wide"); break; default: m.put("aspect", "Fit"); }
+        return m;
+    }
+
+    private static String fmtMs(long ms) {
+        if (ms <= 0) return "0:00";
+        long total = ms / 1000, h = total / 3600, m = (total % 3600) / 60, sec = total % 60;
+        return h > 0 ? h + ":" + String.format(Locale.US, "%02d:%02d", m, sec) : m + ":" + String.format(Locale.US, "%02d", sec);
+    }
+
+    @Override
     public void applyAspect(int mode) {
-        aspectMode = Math.max(0, Math.min(4, mode));
+        aspectMode = Math.max(0, Math.min(3, mode));
         if (mpvReady) applyAspectProps(aspectMode);
     }
 
     private void applyAspectProps(int mode) {
         switch (mode) {
-            case 1: // fill / crop edges
-                setOpt("keepaspect", "yes");
-                setOpt("panscan", "1.0");
-                setOpt("video-zoom", "0");
-                setOpt("video-aspect-override", "no");
+            case 0: // stretch
+                setOpt("keepaspect", "no"); setOpt("panscan", "0"); setOpt("video-zoom", "0"); setOpt("video-aspect-override", "no");
                 break;
-            case 2: // zoom in slightly
-                setOpt("keepaspect", "yes");
-                setOpt("panscan", "0");
-                setOpt("video-zoom", "0.15");
-                setOpt("video-aspect-override", "no");
+            case 2: // zoom / crop edges
+                setOpt("keepaspect", "yes"); setOpt("panscan", "1.0"); setOpt("video-zoom", "0"); setOpt("video-aspect-override", "no");
                 break;
-            case 3:
-                setOpt("keepaspect", "yes");
-                setOpt("panscan", "0");
-                setOpt("video-zoom", "0");
-                setOpt("video-aspect-override", "16:9");
-                break;
-            case 4:
-                setOpt("keepaspect", "yes");
-                setOpt("panscan", "0");
-                setOpt("video-zoom", "0");
-                setOpt("video-aspect-override", "4:3");
+            case 3: // wide 21:9
+                setOpt("keepaspect", "yes"); setOpt("panscan", "0"); setOpt("video-zoom", "0"); setOpt("video-aspect-override", "21:9");
                 break;
             default: // fit
-                setOpt("keepaspect", "yes");
-                setOpt("panscan", "0");
-                setOpt("video-zoom", "0");
-                setOpt("video-aspect-override", "no");
+                setOpt("keepaspect", "yes"); setOpt("panscan", "0"); setOpt("video-zoom", "0"); setOpt("video-aspect-override", "no");
                 break;
         }
     }

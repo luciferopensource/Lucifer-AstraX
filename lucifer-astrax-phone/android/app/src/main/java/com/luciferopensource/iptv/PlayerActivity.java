@@ -67,6 +67,8 @@ import com.luciferopensource.iptv.player.MpvEngine;
 import com.luciferopensource.iptv.player.MpvSupport;
 import com.luciferopensource.iptv.player.PlaybackEngine;
 import com.luciferopensource.iptv.player.TrackLabels;
+import com.luciferopensource.iptv.player.SubtitleStyle;
+import com.luciferopensource.iptv.player.PartyHost;
 import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.ReminderUi;
 import com.luciferopensource.iptv.ui.Ui;
@@ -99,7 +101,7 @@ public class PlayerActivity extends BaseActivity {
     private static final String ACTION_PIP_TOGGLE = "com.luciferopensource.iptv.action.PIP_TOGGLE";
     private static final String ACTION_PIP_CLOSE = "com.luciferopensource.iptv.action.PIP_CLOSE";
     private static final int VOD_MIN_MS = 180000;
-    private static final String[] ASPECT_LABELS = {"Fit", "Fill", "Zoom", "16:9", "4:3"};
+    private static final String[] ASPECT_LABELS = {"Stretch", "Fit", "Zoom", "Wide"};
     private static final int[] BUFFER_OPTIONS = {15, 30, 45, 60};
     private static final String UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
@@ -271,6 +273,8 @@ public class PlayerActivity extends BaseActivity {
         lastVolume = prefs.playerLastVolume();
         muted = prefs.playerMuted();
         aspectMode = prefs.playerAspect();
+        playbackSpeed = prefs.playerSpeed();
+        subtitleStyle = prefs.subtitleStyle();
 
         ids = getIntent().getStringArrayListExtra(EXTRA_IDS);
         if (ids == null) ids = new ArrayList<>();
@@ -421,16 +425,11 @@ public class PlayerActivity extends BaseActivity {
         root.addView(touchCatcher, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        root.addView(buildTopBar(), new FrameLayout.LayoutParams(
+        root.addView(buildTopBarRef(), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
-        bottomBar = (LinearLayout) buildBottomBar();
-        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        panelLp.setMargins(0, 0, 0, 0);
-        root.addView(bottomBar, panelLp);
-
-        root.addView(buildCenterControls(), new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        bottomBar = (LinearLayout) buildBottomBarRef();
+        root.addView(bottomBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         loading = new ProgressBar(this);
         loading.setIndeterminateTintList(Ui.tint(Color.WHITE));
@@ -997,6 +996,9 @@ public class PlayerActivity extends BaseActivity {
             mute.setColorFilter(Color.WHITE);
         }
         syncVolumePopup();
+        if (volumeSlider != null && !volumeSliderDragging && volumeSlider.getProgress() != playerVolume) volumeSlider.setProgress(playerVolume);
+        if (volumeSlider != null) volumeSlider.setContentDescription(isMutedNow() ? "Volume muted" : ("Volume " + playerVolume + "%"));
+        if (volumePctText != null && volumePctText.getVisibility() == View.VISIBLE) volumePctText.setText(isMutedNow() ? "Muted" : playerVolume + "%");
     }
 
     private FrameLayout.LayoutParams errorLayoutParams() {
@@ -1381,6 +1383,7 @@ public class PlayerActivity extends BaseActivity {
         List<StreamCandidate> out = new ArrayList<>();
         if (channel == null) return out;
         LinkedHashSet<String> order = new LinkedHashSet<>();
+        if (sourceOverrideId != null && !sourceOverrideId.isEmpty() && channel.streams.containsKey(sourceOverrideId)) { order.add(sourceOverrideId); sourceOverrideId = ""; }
         List<String> active = prefs.activeSources();
         if (active != null) for (String id : active) if (channel.streams.containsKey(id)) order.add(id);
         for (com.luciferopensource.iptv.data.SourceConfig s : Sources.ALL) {
@@ -1785,6 +1788,7 @@ public class PlayerActivity extends BaseActivity {
             PlaybackEngine e = MpvEngine.ENGINE_ID.equals(engineId) ? new MpvEngine(this) : new Media3Engine(this);
             e.applyAspect(aspectMode);
             e.createView(this, videoHost);
+            e.applySubtitleStyle(subtitleStyle);
             engine = e;
             activeEngineId = engineId;
             enginePrefAtBuild = pref;
@@ -1800,7 +1804,7 @@ public class PlayerActivity extends BaseActivity {
             req.licenseUrl = ref.isDash() ? ref.licenseUrl : "";
             req.dash = ref.isDash();
             req.startPositionMs = startAt;
-            req.speed = playbackSpeed;
+            req.speed = 1f;
             req.volume = isMutedNow() ? 0f : playerVolume / 100f;
             req.bufferSeconds = prefs.bufferSeconds();
             req.mobileCapHeight = mobileCapHeight();
@@ -1855,6 +1859,7 @@ public class PlayerActivity extends BaseActivity {
             resetReconnectState();
             stallSince = 0;
             updateProgress();
+            if (e.supportsSeek() && !e.isLive()) e.setSpeed(playbackSpeed); else e.setSpeed(1f);
             scheduleHide();
             // First READY re-applies the saved track choices on the fully resolved track list
             // (fixes a silent saved audio language when tracks first appear in stages).
@@ -2064,7 +2069,7 @@ public class PlayerActivity extends BaseActivity {
         vodKey = c.id;
         resumePrompted = false;
         lastVodSaveAt = 0;
-        playbackSpeed = 1f;
+        playbackSpeed = prefs.playerSpeed();
         pendingSeekMs = -1L;
         pendingFallbackEngine = null;
         autoFallbackTried = false;
@@ -2076,6 +2081,10 @@ public class PlayerActivity extends BaseActivity {
     }
 
     private void aspectDialog() {
+        showAspectPanel();
+    }
+
+    private void aspectDialogOld() {
         String[] labels = {
                 "Fit  -  show the whole picture (letterbox)",
                 "Fill  -  fill the screen, crop edges",
@@ -2100,6 +2109,10 @@ public class PlayerActivity extends BaseActivity {
     }
 
     private void speedDialog() {
+        showSpeedPanel();
+    }
+
+    private void speedDialogOld() {
         if (!isSeekablePlayback()) {
             Ui.toast(this, "Playback speed is available on videos and catch-up");
             return;
@@ -2119,6 +2132,9 @@ public class PlayerActivity extends BaseActivity {
     /** Long-press / More sheet: secondary actions live here instead of a bulky bottom panel. */
     private void openMoreMenu() {
         if (inPip || isFinishing() || isDestroyed()) return;
+        openMoreMenuRef();
+    }
+    private void openMoreMenuOld() {
         final List<String> labels = new ArrayList<>();
         final List<Runnable> actions = new ArrayList<>();
         if (isSeekablePlayback()) {
@@ -2433,6 +2449,10 @@ public class PlayerActivity extends BaseActivity {
     }
 
     private void audioDialog() {
+        showAudioTracksPanel();
+    }
+
+    private void audioDialogOld() {
         if (engine == null) return;
         List<PlaybackEngine.TrackInfo> tracks = engine.getTracks();
         final List<String> labels = new ArrayList<>();
@@ -2472,6 +2492,10 @@ public class PlayerActivity extends BaseActivity {
     }
 
     private void subtitlesDialog() {
+        showSubtitlePanel();
+    }
+
+    private void subtitlesDialogOld() {
         if (engine == null) return;
         List<PlaybackEngine.TrackInfo> tracks = engine.getTracks();
         final List<String> labels = new ArrayList<>();
@@ -2540,6 +2564,8 @@ public class PlayerActivity extends BaseActivity {
             updateCenterButtons();
         }
         seekBar.setVisibility(seekable ? View.VISIBLE : View.GONE);
+        if (liveTimelineRow != null) liveTimelineRow.setVisibility(live ? View.VISIBLE : View.GONE);
+        if (rightTimeGroup != null) rightTimeGroup.setVisibility(seekable ? View.VISIBLE : View.GONE);
         liveBadge.setVisibility(live ? View.VISIBLE : View.GONE);
         current.setVisibility(seekable ? View.VISIBLE : View.GONE);
         duration.setVisibility(seekable ? View.VISIBLE : View.GONE);
@@ -2557,6 +2583,10 @@ public class PlayerActivity extends BaseActivity {
         tickSleep(now);
         tickStall(now);
         if (engine != null && engine.isPlaying()) saveVodProgress(false);
+        if (partyHost != null && partyHost.isRunning() && now - lastPartyHostSyncAt >= 400L) {
+            lastPartyHostSyncAt = now;
+            partyHostSyncTick();
+        }
     }
 
     private void tickSleep(long now) {
@@ -3095,11 +3125,28 @@ public class PlayerActivity extends BaseActivity {
         if (handleHardwareKey(keyCode, event)) return true;
         return super.onKeyDown(keyCode, event);
     }
+    private void rebuildBottomBarRef() {
+        if (root == null || bottomBar == null || inPip) return;
+        boolean wasShown = controlsShown;
+        int idx = root.indexOfChild(bottomBar);
+        root.removeView(bottomBar);
+        bottomBar = (LinearLayout) buildBottomBarRef();
+        bottomBar.setAlpha(wasShown ? 1f : 0f);
+        bottomBar.setVisibility(wasShown ? View.VISIBLE : View.GONE);
+        root.addView(bottomBar, idx < 0 ? root.getChildCount() : idx,
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        lastLiveState = null;
+        if (channel != null) setChannelUi();
+        updateProgress();
+        updateAudioUi();
+        if (wasShown) showControls();
+    }
+
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (root != null) root.requestApplyInsets();
-        if (root != null) root.post(() -> applyAspectMode(false));
+        if (root != null) root.post(() -> { applyAspectMode(false); rebuildBottomBarRef(); });
         if (fullscreen) {
             WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
             c.hide(WindowInsetsCompat.Type.systemBars());
@@ -3123,6 +3170,8 @@ public class PlayerActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
+        if (partyHost != null) { try { partyHost.stop(); } catch (Exception ignored) { } partyHost = null; }
+        if (partyUiTick != null) { handler.removeCallbacks(partyUiTick); partyUiTick = null; }
         // VOD downloads keep running in the background so they can be managed
         // (progress, speed, time left, cancel) from Downloads & recordings.
         if (dvrRecorder != null) { if (vodDownloading) detachDownload(); else stopActiveTransfer(); }
@@ -3133,4 +3182,1084 @@ public class PlayerActivity extends BaseActivity {
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
     }
+
+
+    /* ================================================================== *
+     *  Unified Premium Media Player shell (reference layout)
+     * ================================================================== */
+    private static final int CLR_PINK = 0xFFE5326B;
+    private static final int CLR_CARD = 0xFF1B1E26;
+    private static final int CLR_CARD_SEL = 0xFFE5326B;
+    private static final int CLR_PANEL = 0xFF0E1015;
+    private static final int CLR_TEXT = 0xFFFFFFFF;
+    private static final int CLR_MUTED = 0xFFAEB6C4;
+    private static final String[] AP_COLORS = {"#ffffff", "#ffd21f", "#26d9ff", "#ff5a6e", "#3cf28a", "#b06bff", "#ff8a2a", "#38f2b3", "#3d8bff", "#000000"};
+    private static final String[] AP_FONTS = {"Default", "Sans Serif", "Serif", "Monospace", "Rounded"};
+    private static final float[] AP_SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+
+    private ImageView topPartyBtn, topExternalBtn, topPipBtn, topFullBtn, topCloseBtn;
+    private ImageView playBigBtn;
+    private SeekBar volumeSlider;
+    private TextView volumePctText, timeSlash;
+    private LinearLayout rightTimeGroup, liveTimelineRow;
+    private boolean volumeSliderDragging;
+    private SubtitleStyle subtitleStyle;
+    private String subLangSel = "";
+    private String subTab = "lang";
+    private android.widget.ScrollView subScrollView;
+    private android.app.Dialog sheetDlg;
+    private Runnable partyStopPoll;
+    private String sourceOverrideId = "";
+    private boolean partyJoinRunning;
+    private PartyHost partyHost;
+    private TextView partyHostStatusView, partyStartBtn;
+    private Runnable partyUiTick;
+    private long lastPartyHostSyncAt;
+
+    private GradientDrawable oval(int color, int strokeColor) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color);
+        if (strokeColor != 0) g.setStroke(Ui.dp(this, 1), strokeColor);
+        return g;
+    }
+
+    private ImageView topAction(int iconRes, String desc, Runnable action) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(iconRes);
+        v.setColorFilter(Color.WHITE);
+        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int p = Ui.dp(this, 10);
+        v.setPadding(p, p, p, p);
+        v.setBackground(oval(0xD91B1C21, 0x33FFFFFF));
+        v.setContentDescription(desc);
+        v.setOnClickListener(x -> action.run());
+        int s = Ui.dp(this, 40);
+        v.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
+        lp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private ImageView mediaAction(int iconRes, String desc, Runnable action) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(iconRes);
+        v.setColorFilter(Color.WHITE);
+        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int p = Ui.dp(this, 8);
+        v.setPadding(p, p, p, p);
+        v.setBackground(Ui.selectable(this));
+        v.setContentDescription(desc);
+        v.setOnClickListener(x -> action.run());
+        v.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+        return v;
+    }
+
+    private View buildTopBarRef() {
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        topBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        topBar.setBackground(gradient(true));
+        View sp = new View(this);
+        topBar.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        topPartyBtn = topAction(R.drawable.ic_group, "Watch Together", this::showPartyPanel);
+        topExternalBtn = topAction(R.drawable.ic_open_external, "Open in external player", this::openExternalPlayer);
+        topPipBtn = topAction(R.drawable.ic_pip, "Picture-in-Picture", this::enterPipIfPossible);
+        topFullBtn = topAction(fullscreen ? R.drawable.ic_fullscreen_exit : R.drawable.ic_fullscreen, "Fullscreen", this::toggleFullscreen);
+        topCloseBtn = topAction(R.drawable.ic_close, "Close player", this::onBackPressed);
+        topBar.addView(topPartyBtn); topBar.addView(topExternalBtn); topBar.addView(topPipBtn); topBar.addView(topFullBtn); topBar.addView(topCloseBtn);
+        return topBar;
+    }
+
+    private void enterPipIfPossible() {
+        if (!canUsePip()) { Ui.toast(this, "Picture-in-Picture is not available"); return; }
+        enterPip();
+    }
+
+    private View buildBottomBarRef() {
+        boolean narrow = getResources().getConfiguration().screenWidthDp < 560;
+        bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        bottomBar.setBackground(gradient(false));
+
+        // Info block: logo, title, meta, NOW/NEXT (EPG) + EPG progress
+        LinearLayout infoRow = new LinearLayout(this);
+        infoRow.setOrientation(LinearLayout.HORIZONTAL);
+        infoRow.setGravity(Gravity.CENTER_VERTICAL);
+        logo = new ImageView(this);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        infoRow.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)));
+        LinearLayout names = new LinearLayout(this);
+        names.setOrientation(LinearLayout.VERTICAL);
+        names.setPadding(Ui.dp(this, 9), 0, 0, 0);
+        title = Ui.text(this, "", 15, Color.WHITE);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        meta = Ui.text(this, "", 11, Color.parseColor("#D4DAE5"));
+        meta.setMaxLines(1);
+        epgNowNext = Ui.text(this, "", 10, Color.parseColor("#7FD8FF"));
+        epgNowNext.setTypeface(epgNowNext.getTypeface(), Typeface.BOLD);
+        epgNowNext.setMaxLines(2);
+        epgNowNext.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        epgNowNext.setVisibility(View.GONE);
+        epgProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        epgProgress.setMax(1000);
+        epgProgress.setProgressTintList(Ui.tint(Color.parseColor("#7FD8FF")));
+        epgProgress.setProgressBackgroundTintList(Ui.tint(0x337FD8FF));
+        epgProgress.setVisibility(View.GONE);
+        names.addView(title); names.addView(meta); names.addView(epgNowNext);
+        LinearLayout.LayoutParams eplp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 3));
+        eplp.topMargin = Ui.dp(this, 3);
+        names.addView(epgProgress, eplp);
+        infoRow.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sleepChip = Ui.text(this, "", 10, Color.WHITE);
+        sleepChip.setTypeface(sleepChip.getTypeface(), Typeface.BOLD);
+        sleepChip.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4));
+        sleepChip.setBackground(Ui.rounded(0x552B3A5C, Ui.dp(this, 12)));
+        sleepChip.setVisibility(View.GONE);
+        sleepChip.setOnClickListener(v -> sleepDialog());
+        infoRow.addView(sleepChip);
+        bottomBar.addView(infoRow);
+        favIcon = new ImageView(this); watchLaterIcon = new ImageView(this); // accessible from More menu state
+
+        // Timeline row: seek bar (VOD) or LIVE badge/timing (live)
+        LinearLayout timelineRow = new LinearLayout(this);
+        timelineRow.setOrientation(LinearLayout.HORIZONTAL);
+        timelineRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 28));
+        tlp.topMargin = Ui.dp(this, 4);
+        seekBar = new SeekBar(this);
+        seekBar.setMax(1000);
+        seekBar.setProgressTintList(Ui.tint(CLR_PINK));
+        seekBar.setThumbTintList(Ui.tint(Color.WHITE));
+        seekBar.setProgressBackgroundTintList(Ui.tint(0x55FFFFFF));
+        seekBar.setPadding(0, 0, 0, 0);
+        timelineRow.addView(seekBar, new LinearLayout.LayoutParams(0, Ui.dp(this, 28), 1f));
+        liveTimelineRow = new LinearLayout(this);
+        liveTimelineRow.setOrientation(LinearLayout.HORIZONTAL);
+        liveTimelineRow.setGravity(Gravity.CENTER_VERTICAL);
+        liveBadge = Ui.text(this, "LIVE", 10, Color.WHITE);
+        liveBadge.setTypeface(liveBadge.getTypeface(), Typeface.BOLD);
+        liveBadge.setGravity(Gravity.CENTER);
+        liveBadge.setBackgroundResource(R.drawable.live_bg);
+        liveBadge.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
+        liveTimelineRow.addView(liveBadge);
+        liveTimelineRow.setVisibility(View.GONE);
+        timelineRow.addView(liveTimelineRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bottomBar.addView(timelineRow, tlp);
+
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {}
+            @Override public void onStartTrackingTouch(SeekBar bar) { userSeeking = true; handler.removeCallbacks(hide); }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                userSeeking = false;
+                if (engine == null) return;
+                long dur = engine.getDuration();
+                if (dur > 0 && engine.supportsSeek()) { engine.seekTo((long) (dur * (bar.getProgress() / 1000.0))); showControls(); }
+                else Ui.toast(PlayerActivity.this, "Live stream - seeking is not available");
+            }
+        });
+
+        // Controls row(s)
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        playBigBtn = new ImageView(this);
+        playBigBtn.setImageResource(R.drawable.ic_play);
+        playBigBtn.setColorFilter(Color.WHITE);
+        playBigBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int pp = Ui.dp(this, 9);
+        playBigBtn.setPadding(pp, pp, pp, pp);
+        playBigBtn.setBackground(oval(CLR_PINK, 0));
+        playBigBtn.setContentDescription("Play or pause");
+        playBigBtn.setOnClickListener(v -> togglePlay());
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42));
+        plp.rightMargin = Ui.dp(this, 3);
+        controls.addView(playBigBtn, plp);
+        playPause = playBigBtn;
+        controls.addView(mediaAction(R.drawable.ic_aspect, "Aspect ratio", this::showAspectPanel));
+        controls.addView(mediaAction(R.drawable.ic_speed, "Playback speed", this::showSpeedPanel));
+        controls.addView(mediaAction(R.drawable.ic_subtitles, "Subtitles", this::showSubtitlePanel));
+        controls.addView(mediaAction(R.drawable.ic_audio, "Audio tracks", this::showAudioTracksPanel));
+        controls.addView(mediaAction(R.drawable.ic_cloud, "Sources", this::showSourcesPanel));
+        controls.addView(mediaAction(R.drawable.ic_info, "Stream info", this::showStreamInfoPanel));
+        View csp = new View(this);
+        controls.addView(csp, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        mute = new ImageView(this);
+        mute.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int mp = Ui.dp(this, 7);
+        mute.setPadding(mp, mp, mp, mp);
+        mute.setBackground(Ui.selectable(this));
+        mute.setContentDescription("Mute or unmute");
+        mute.setOnClickListener(v -> toggleMute());
+        mute.setOnLongClickListener(v -> { showVolumePopup(3200); return true; });
+        controls.addView(mute, new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
+
+        volumeSlider = new SeekBar(this);
+        volumeSlider.setMax(100);
+        volumeSlider.setProgress(playerVolume);
+        volumeSlider.setProgressTintList(Ui.tint(CLR_PINK));
+        volumeSlider.setThumbTintList(Ui.tint(Color.WHITE));
+        volumeSlider.setProgressBackgroundTintList(Ui.tint(0x66FFFFFF));
+        volumeSlider.setPadding(0, 0, 0, 0);
+        volumeSlider.setContentDescription("Player volume");
+        volumeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) { if (fromUser) { changeVolume(progress, true); showVolumePctBriefly(); } }
+            @Override public void onStartTrackingTouch(SeekBar bar) { volumeSliderDragging = true; handler.removeCallbacks(hide); if (volumePctText != null) volumePctText.setVisibility(View.VISIBLE); }
+            @Override public void onStopTrackingTouch(SeekBar bar) { volumeSliderDragging = false; scheduleHide(); showVolumePctBriefly(); }
+        });
+        volumePctText = Ui.text(this, "", 10, Color.WHITE);
+        volumePctText.setVisibility(View.GONE);
+
+        rightTimeGroup = new LinearLayout(this);
+        rightTimeGroup.setOrientation(LinearLayout.HORIZONTAL);
+        rightTimeGroup.setGravity(Gravity.CENTER_VERTICAL);
+        current = Ui.text(this, "0:00", 11, CLR_TEXT);
+        current.setTypeface(Typeface.MONOSPACE);
+        timeSlash = Ui.text(this, " / ", 11, CLR_TEXT);
+        timeSlash.setTypeface(Typeface.MONOSPACE);
+        duration = Ui.text(this, "0:00", 11, CLR_TEXT);
+        duration.setTypeface(Typeface.MONOSPACE);
+        rightTimeGroup.addView(current); rightTimeGroup.addView(timeSlash); rightTimeGroup.addView(duration);
+
+        if (narrow) {
+            bottomBar.addView(controls, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)));
+            LinearLayout row2 = new LinearLayout(this);
+            row2.setOrientation(LinearLayout.HORIZONTAL);
+            row2.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, 110), Ui.dp(this, 28));
+            row2.addView(volumeSlider, slp);
+            row2.addView(volumePctText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            View sp2 = new View(this);
+            row2.addView(sp2, new LinearLayout.LayoutParams(0, 1, 1f));
+            row2.addView(rightTimeGroup);
+            bottomBar.addView(row2, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 28)));
+        } else {
+            controls.addView(volumeSlider, new LinearLayout.LayoutParams(Ui.dp(this, 130), Ui.dp(this, 28)));
+            controls.addView(volumePctText);
+            controls.addView(rightTimeGroup);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 46));
+            clp.topMargin = Ui.dp(this, 2);
+            bottomBar.addView(controls, clp);
+        }
+        updateAudioUi();
+        return bottomBar;
+    }
+
+    private void showVolumePctBriefly() {
+        if (volumePctText == null) return;
+        volumePctText.setText(isMutedNow() ? "Muted" : playerVolume + "%");
+        volumePctText.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideVolPct);
+        handler.postDelayed(hideVolPct, 1400);
+    }
+    private final Runnable hideVolPct = () -> { if (volumePctText != null && !volumeSliderDragging) volumePctText.setVisibility(View.GONE); };
+
+    private void openExternalPlayer() {
+        StreamRef ref = activeStreamRef();
+        if (ref == null || ref.url == null || !ref.url.startsWith("http")) { Ui.toast(this, "This stream cannot be opened in an external player"); return; }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(Uri.parse(ref.url), mimeFor(ref, ref.url) == null ? "video/*" : mimeFor(ref, ref.url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            boolean auth = (ref.headers != null && !ref.headers.isEmpty()) || (ref.clearKeys != null && !ref.clearKeys.isEmpty());
+            startActivity(Intent.createChooser(i, "Open in external player"));
+            if (auth) Ui.toast(this, "Opened in external player (provider headers/DRM may not transfer)");
+        } catch (Exception e) { Ui.toast(this, "No app can open this stream externally"); }
+    }
+
+    /* ---------------- Shared dark sheet dialog ---------------- */
+    private void dismissSheet() {
+        if (sheetDlg != null) { try { sheetDlg.dismiss(); } catch (Exception ignored) { } sheetDlg = null; }
+        partyHostStatusView = null;
+        subScrollView = null;
+        partyStartBtn = null;
+        if (partyUiTick != null) { handler.removeCallbacks(partyUiTick); partyUiTick = null; }
+        if (partyStopPoll != null) { handler.removeCallbacks(partyStopPoll); partyStopPoll = null; }
+        partyJoinRunning = false;
+        handler.removeCallbacks(hide); showControls();
+    }
+
+    private LinearLayout sheetOpen(String title) {
+        dismissSheet();
+        if (partyStopPoll != null) { handler.removeCallbacks(partyStopPoll); partyStopPoll = null; }
+        handler.removeCallbacks(hide);
+        android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        FrameLayout bg = new FrameLayout(this);
+        bg.setBackgroundColor(0xF20B0D12);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundColor(CLR_PANEL);
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView h = Ui.text(this, title, 22, CLR_TEXT);
+        h.setTypeface(h.getTypeface(), Typeface.BOLD);
+        head.addView(h, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView x = new ImageView(this);
+        x.setImageResource(R.drawable.ic_close);
+        x.setColorFilter(Color.WHITE);
+        int xp = Ui.dp(this, 9);
+        x.setPadding(xp, xp, xp, xp);
+        x.setBackground(oval(0x22FFFFFF, 0));
+        x.setOnClickListener(v -> dismissSheet());
+        head.addView(x, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        card.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bg.addView(card, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        d.setContentView(bg);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xF20B0D12));
+        }
+        d.setOnDismissListener(z -> { if (sheetDlg == d) sheetDlg = null; handler.removeCallbacks(hide); showControls(); });
+        d.show();
+        sheetDlg = d;
+        return card;
+    }
+
+    private android.widget.ScrollView sheetScroll(LinearLayout card, View content) {
+        android.widget.ScrollView sc = new android.widget.ScrollView(this);
+        sc.setFillViewport(true);
+        sc.addView(content, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(sc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return sc;
+    }
+
+    private LinearLayout sheetBody() {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        return b;
+    }
+
+    private TextView sheetNote(String text) {
+        TextView t = Ui.text(this, text, 12, CLR_MUTED);
+        t.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 10));
+        return t;
+    }
+
+    private View sheetRow(String label, String desc, boolean selected, boolean disabled, Runnable click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
+        row.setBackground(Ui.rounded(selected ? CLR_CARD_SEL : 0x0DFFFFFF, Ui.dp(this, 12)));
+        row.setAlpha(disabled ? 0.42f : 1f);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView a1 = Ui.text(this, label, 15, CLR_TEXT);
+        a1.setTypeface(a1.getTypeface(), Typeface.BOLD);
+        col.addView(a1);
+        if (desc != null && !desc.isEmpty()) {
+            TextView a2 = Ui.text(this, desc, 11, selected ? 0xFFFFE1EA : CLR_MUTED);
+            col.addView(a2);
+        }
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (selected) {
+            ImageView chk = new ImageView(this);
+            chk.setImageResource(R.drawable.ic_check);
+            chk.setColorFilter(Color.WHITE);
+            row.addView(chk, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
+        }
+        if (!disabled && click != null) row.setOnClickListener(v -> click.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(this, 7);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    private TextView sheetPill(String text, boolean on, Runnable click) {
+        TextView t = Ui.text(this, text, 12, CLR_TEXT);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(this, 12), Ui.dp(this, 7), Ui.dp(this, 12), Ui.dp(this, 7));
+        t.setBackground(Ui.rounded(on ? CLR_PINK : 0x16FFFFFF, Ui.dp(this, 9)));
+        if (click != null) t.setOnClickListener(v -> click.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = Ui.dp(this, 7); lp.bottomMargin = Ui.dp(this, 6);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private LinearLayout sheetStepper(String label, String value, Runnable minus, Runnable plus, String resetLabel, Runnable reset) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4));
+        TextView lb = Ui.text(this, label, 12, CLR_TEXT);
+        lb.setTypeface(lb.getTypeface(), Typeface.BOLD);
+        box.addView(lb);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
+        row.addView(sheetPill("−", false, minus));
+        TextView val = Ui.text(this, value, 13, CLR_TEXT);
+        val.setTypeface(Typeface.MONOSPACE);
+        val.setGravity(Gravity.CENTER);
+        val.setBackground(Ui.rounded(0x14FFFFFF, Ui.dp(this, 8)));
+        val.setPadding(Ui.dp(this, 10), Ui.dp(this, 7), Ui.dp(this, 10), Ui.dp(this, 7));
+        row.addView(val);
+        row.addView(sheetPill("+", false, plus));
+        if (resetLabel != null) row.addView(sheetPill(resetLabel, true, reset));
+        box.addView(row);
+        return box;
+    }
+
+    private LinearLayout sheetSwatches(String selected, java.util.function.Consumer<String> pick) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        for (String c : AP_COLORS) {
+            View sw = new View(this);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(Color.parseColor(c));
+            boolean sel = c.equalsIgnoreCase(selected == null ? "" : selected);
+            g.setStroke(Ui.dp(this, sel ? 3 : 1), sel ? Color.WHITE : 0x44FFFFFF);
+            sw.setBackground(g);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
+            lp.rightMargin = Ui.dp(this, 7);
+            sw.setLayoutParams(lp);
+            sw.setOnClickListener(v -> pick.accept(c));
+            wrap.addView(sw);
+        }
+        return wrap;
+    }
+
+    /* ---------------- Aspect Ratio panel ---------------- */
+    private void showAspectPanel() {
+        LinearLayout card = sheetOpen("Aspect Ratio");
+        LinearLayout body = sheetBody();
+        body.addView(sheetNote("Changes apply immediately to the video."));
+        final String[] names = {"Stretch", "Fit", "Zoom", "Wide"};
+        final String[] desc = {"Fill the screen, allow aspect-ratio distortion", "Show the whole picture with letterboxing", "Preserve aspect ratio, crop excess edges", "21:9 cinema frame with wider crop"};
+        for (int i = 0; i < names.length; i++) {
+            final int mode = i;
+            body.addView(sheetRow(names[i], desc[i], aspectMode == i, false, () -> {
+                aspectMode = mode; prefs.setPlayerAspect(mode); applyAspectMode(true); dismissSheet();
+            }));
+        }
+        sheetScroll(card, body);
+    }
+
+    /* ---------------- Playback speed panel ---------------- */
+    private void showSpeedPanel() {
+        LinearLayout card = sheetOpen("Playback speed");
+        LinearLayout body = sheetBody();
+        boolean seekable = isSeekablePlayback();
+        if (!seekable) body.addView(sheetNote("Playback speed is unavailable on live streams. Choose a movie or episode (VOD) to change speed."));
+        else body.addView(sheetNote("Applies to the current video. 1.0x is normal speed."));
+        for (float sp : AP_SPEEDS) {
+            final float speed = sp;
+            String label = speed == 1f ? "1x" : speedLabel(speed);
+            boolean sel = Math.abs(playbackSpeed - sp) < 0.01f;
+            body.addView(sheetRow(label, sel ? "Selected" : "", sel, !seekable, () -> {
+                playbackSpeed = speed; prefs.setPlayerSpeed(speed);
+                if (engine != null && engine.supportsSeek()) engine.setSpeed(speed);
+                Ui.toast(this, "Playback speed " + speedLabel(speed));
+                dismissSheet();
+            }));
+        }
+        sheetScroll(card, body);
+    }
+
+    /* ---------------- Audio Tracks panel ---------------- */
+    private static String langNice(String code) {
+        if (code == null) return "";
+        String c = code.trim().toLowerCase(Locale.ROOT).split("[-_]")[0];
+        switch (c) {
+            case "hi": case "hin": return "Hindi";
+            case "en": case "eng": return "English";
+            case "ta": case "tam": return "Tamil";
+            case "te": case "tel": return "Telugu";
+            case "ml": case "mal": return "Malayalam";
+            case "kn": case "kan": return "Kannada";
+            case "mr": case "mar": return "Marathi";
+            case "bn": case "ben": return "Bengali";
+            case "gu": case "guj": return "Gujarati";
+            case "pa": case "pan": return "Punjabi";
+            case "ur": case "urd": return "Urdu";
+            case "or": case "ori": return "Odia";
+            case "as": case "asm": return "Assamese";
+            case "ne": case "nep": return "Nepali";
+            case "fr": case "fra": case "fre": return "French";
+            case "bho": return "Bhojpuri";
+            case "it": case "ita": return "Italian";
+            case "es": case "spa": return "Spanish";
+            case "de": case "deu": case "ger": return "German";
+            default: return code.length() <= 3 ? code.toUpperCase(Locale.ROOT) : code;
+        }
+    }
+
+    private String audioTitle(PlaybackEngine.TrackInfo t) {
+        String nice = langNice(t.language);
+        if (nice.isEmpty()) nice = langNice(t.title);
+        if (nice.isEmpty()) nice = t.label == null ? "Audio" : t.label;
+        return nice;
+    }
+
+    private void showAudioTracksPanel() {
+        LinearLayout card = sheetOpen("Audio Tracks");
+        LinearLayout body = sheetBody();
+        if (engine == null) { body.addView(sheetNote("Open a channel to see audio tracks.")); sheetScroll(card, body); return; }
+        List<PlaybackEngine.TrackInfo> tracks = engine.getTracks();
+        final List<PlaybackEngine.TrackInfo> auds = new ArrayList<>();
+        if (tracks != null) for (PlaybackEngine.TrackInfo t : tracks) if (t.type == PlaybackEngine.TYPE_AUDIO) auds.add(t);
+        if (auds.isEmpty()) {
+            body.addView(sheetNote("No alternative audio tracks were reported on this channel. The default stream audio is playing."));
+            sheetScroll(card, body); return;
+        }
+        String curPref = channel == null ? "" : prefs.audioPref(channel.id);
+        boolean anySelected = false;
+        for (PlaybackEngine.TrackInfo t : auds) if (t.selected) anySelected = true;
+        Map<String, String> meta = engine.streamMetadata();
+        String codec = meta.get("audioCodec");
+        body.addView(sheetRow("Auto / default", "Channel default audio" + (codec == null ? "" : " · " + codec), curPref.isEmpty(), false, () -> selectAudioTrack("")));
+        for (PlaybackEngine.TrackInfo t : auds) {
+            String title = audioTitle(t);
+            StringBuilder d = new StringBuilder();
+            if (t.language != null && !t.language.isEmpty()) d.append(t.language);
+            if (codec != null && !codec.isEmpty()) d.append(d.length() > 0 ? " · " : "").append(codec);
+            d.append(d.length() > 0 ? " · " : "").append(t.selected ? "Currently playing" : "Select audio track");
+            boolean sel = !curPref.isEmpty() ? curPref.equals(t.key) : t.selected;
+            body.addView(sheetRow(title, d.toString(), sel, false, () -> selectAudioTrack(t.key)));
+        }
+        sheetScroll(card, body);
+    }
+
+    private void selectAudioTrack(String key) {
+        if (engine == null || channel == null) return;
+        if (key == null || key.isEmpty()) {
+            prefs.setAudioPref(channel.id, "");
+            engine.clearTrackOverride(PlaybackEngine.TYPE_AUDIO);
+            engine.setAudioLanguageHint(TrackLabels.languageCode(channel.language));
+            tracksSig = trackPrefSignature() + "|" + trackStructureSignature(engine.getTracks());
+            Ui.toast(this, "Audio: Auto / default");
+        } else {
+            prefs.setAudioPref(channel.id, key);
+            tracksSig = "";
+            applyTrackPreferences(true);
+            PlaybackEngine.TrackInfo p = findAudioTrack(engine.getTracks(), key);
+            Ui.toast(this, "Audio: " + (p == null ? "selected" : audioTitle(p)));
+        }
+        dismissSheet();
+    }
+
+    /* ---------------- Sources panel ---------------- */
+    private void showSourcesPanel() {
+        LinearLayout card = sheetOpen("Sources");
+        LinearLayout body = sheetBody();
+        if (channel == null || channel.streams.isEmpty()) { body.addView(sheetNote("No sources are configured for this channel.")); sheetScroll(card, body); return; }
+        body.addView(sheetNote(channel.streams.size() > 1 ? "Choose a source for this channel. Playback reloads with that source's URL and headers." : "This channel has one playable source."));
+        String curId = currentCandidate == null ? "" : currentCandidate.sourceId;
+        for (Map.Entry<String, StreamRef> e : channel.streams.entrySet()) {
+            final String sid = e.getKey();
+            StreamRef r = e.getValue();
+            if (r == null || r.url == null || r.url.isEmpty()) continue;
+            com.luciferopensource.iptv.data.SourceConfig cfg = com.luciferopensource.iptv.data.Sources.byId(sid);
+            String name = cfg == null ? sid : cfg.name;
+            String host = "";
+            try { host = Uri.parse(r.url).getHost(); } catch (Exception ignored) { }
+            String type = r.isDash() ? "DASH" : (r.url.toLowerCase(Locale.ROOT).contains(".m3u8") || "hls".equalsIgnoreCase(r.format) ? "HLS" : "Direct stream");
+            if (host != null && !host.isEmpty()) type += " · " + host;
+            boolean sel = sid.equals(curId);
+            body.addView(sheetRow(name + (sel ? " · Current" : ""), type, sel, false, () -> switchToSource(sid)));
+        }
+        sheetScroll(card, body);
+    }
+
+    private void switchToSource(String sid) {
+        if (channel == null || !channel.streams.containsKey(sid)) return;
+        StreamRef target = channel.streams.get(sid);
+        if (target == null || target.url == null || target.url.isEmpty()) return;
+        long pos = engine == null ? -1L : engine.getPosition();
+        boolean vod = isSeekablePlayback() && pos > 1500;
+        dismissSheet();
+        sourceOverrideId = sid;
+        candidates.clear();
+        candidateChannelId = "";
+        pendingSeekMs = vod ? pos : -1L;
+        lastVodSaveAt = 0;
+        pendingFallbackEngine = null;
+        autoFallbackTried = false;
+        resetReconnectState();
+        buildPlayer();
+        Ui.toast(this, "Switching source…");
+    }
+
+    /* ---------------- Stream Info panel ---------------- */
+    private void showStreamInfoPanel() {
+        LinearLayout card = sheetOpen("Stream Info");
+        LinearLayout body = sheetBody();
+        if (channel == null || engine == null) { body.addView(sheetNote("No active playback.")); sheetScroll(card, body); return; }
+        Map<String, String> md = engine.streamMetadata();
+        StreamRef ref = activeStreamRef();
+        String srcName = currentCandidate == null ? "" : currentCandidate.sourceName;
+        body.addView(sheetNote((channel.name == null ? "" : channel.name) + (engine.isLive() ? " · LIVE" : " · VOD")));
+        sheetSection(body, "SOURCE");
+        sheetKV(body, "Channel", channel.name);
+        sheetKV(body, "Provider", srcName.isEmpty() ? "—" : srcName);
+        sheetKV(body, "Type", streamKindLabel(ref));
+        sheetKV(body, "Category", channel.category);
+        sheetKV(body, "Quality", channel.hd ? "HD" : "SD");
+        sheetSection(body, "VIDEO");
+        sheetKV(body, "Codec", md.get("videoCodec"));
+        sheetKV(body, "Resolution", md.get("resolution"));
+        sheetKV(body, "Frame Rate", md.get("frameRate"));
+        sheetKV(body, "Bitrate", md.get("videoBitrate"));
+        sheetKV(body, "HDR", "Not reported");
+        sheetKV(body, "Decoder", engine.displayName());
+        sheetSection(body, "AUDIO");
+        sheetKV(body, "Codec", md.get("audioCodec"));
+        sheetKV(body, "Channels", md.get("channels"));
+        sheetKV(body, "Sample Rate", md.get("sampleRate"));
+        sheetKV(body, "Language", md.get("audioLanguage"));
+        sheetKV(body, "Bitrate", md.get("audioBitrate"));
+        sheetKV(body, "Tracks", md.get("tracks"));
+        sheetSection(body, "SUBTITLE");
+        String subPref = prefs.subtitlePref(channel.id);
+        String subName = "Off";
+        if ("auto".equals(subPref)) subName = "Auto (preferred language)";
+        else if (!"off".equals(subPref)) {
+            PlaybackEngine.TrackInfo pick = findTrack(engine.getTracks(), PlaybackEngine.TYPE_TEXT, subPref);
+            subName = pick == null ? subPref : pick.label;
+        }
+        sheetKV(body, "Name", subName);
+        sheetKV(body, "Language", md.get("audioLanguage") == null ? channel.language : channel.language);
+        sheetKV(body, "Source", "Off".equals(subName) ? "—" : "Embedded track");
+        sheetKV(body, "Format", engine instanceof MpvEngine ? "mpv native renderer" : "Media3 cue overlay");
+        sheetKV(body, "Delay", subtitleStyle == null ? "0 ms" : subtitleStyle.delayMs + " ms");
+        sheetSection(body, "PLAYBACK");
+        sheetKV(body, "Engine", md.get("engine"));
+        sheetKV(body, "State", md.get("state"));
+        sheetKV(body, "Mode", "yes".equals(md.get("live")) ? "LIVE" : "VOD");
+        sheetKV(body, "Position", md.get("position"));
+        sheetKV(body, "Duration", md.get("duration"));
+        sheetKV(body, "Speed", md.get("speed"));
+        sheetKV(body, "Aspect", md.get("aspect"));
+        sheetScroll(card, body);
+    }
+
+    private void sheetSection(LinearLayout body, String title) {
+        TextView h = Ui.text(this, title, 11, CLR_MUTED);
+        h.setTypeface(h.getTypeface(), Typeface.BOLD);
+        h.setLetterSpacing(0.08f);
+        h.setPadding(Ui.dp(this, 2), Ui.dp(this, 12), 0, Ui.dp(this, 4));
+        body.addView(h);
+    }
+
+    private void sheetKV(LinearLayout body, String k, String v) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 2), Ui.dp(this, 5));
+        TextView kl = Ui.text(this, k, 12, CLR_MUTED);
+        row.addView(kl, new LinearLayout.LayoutParams(Ui.dp(this, 112), ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView vl = Ui.text(this, v == null || v.isEmpty() ? "Not reported" : v, 13, (v == null || v.isEmpty()) ? CLR_MUTED : CLR_TEXT);
+        row.addView(vl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        body.addView(row);
+    }
+
+    /* ---------------- Advanced Subtitle Controller ---------------- */
+    private void showSubtitlePanel() {
+        if (engine == null) return;
+        if (subTab == null) subTab = "lang";
+        renderSubtitleSheet(0);
+    }
+
+    private void renderSubtitleSheet(int scrollY) {
+        LinearLayout card = sheetOpen("Subtitles");
+        // Tab row
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8));
+        String[] tabIds = {"lang", "tracks", "style"};
+        String[] tabNames = {"Languages", "Subtitles", "Style"};
+        for (int i = 0; i < 3; i++) {
+            final String tid = tabIds[i];
+            tabs.addView(sheetPill(tabNames[i], tid.equals(subTab), () -> { subTab = tid; renderSubtitleSheet(0); }));
+        }
+        card.addView(tabs);
+        LinearLayout body = sheetBody();
+        List<PlaybackEngine.TrackInfo> tracks = engine.getTracks();
+        List<PlaybackEngine.TrackInfo> texts = new ArrayList<>();
+        if (tracks != null) for (PlaybackEngine.TrackInfo t : tracks) if (t.type == PlaybackEngine.TYPE_TEXT) texts.add(t);
+        String cur = channel == null ? "off" : prefs.subtitlePref(channel.id);
+        PlaybackEngine.TrackInfo curTrack = null;
+        if (!"off".equals(cur) && !"auto".equals(cur)) curTrack = findTrack(texts, PlaybackEngine.TYPE_TEXT, cur);
+        if (curTrack == null) for (PlaybackEngine.TrackInfo t : texts) if (t.selected) { curTrack = t; break; }
+        if (subLangSel == null) subLangSel = "";
+        if (subLangSel.isEmpty()) {
+            if ("off".equals(cur)) subLangSel = "None";
+            else if (curTrack != null) subLangSel = langNice(curTrack.language).isEmpty() ? "Unknown" : langNice(curTrack.language);
+            else subLangSel = "None";
+        }
+        if ("lang".equals(subTab)) {
+            // Languages list with counts
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            for (PlaybackEngine.TrackInfo t : texts) {
+                String ln = langNice(t.language);
+                if (ln.isEmpty()) ln = "Unknown";
+                Integer c = counts.get(ln); counts.put(ln, c == null ? 1 : c + 1);
+            }
+            final int selectedCount = texts.size();
+            body.addView(sheetRow("None", "Turn subtitles off", "off".equals(cur) && "None".equals(subLangSel), false, () -> selectSubtitle(null)));
+            List<String> langs = new ArrayList<>(counts.keySet());
+            Collections.sort(langs);
+            if (langs.remove("Unknown")) langs.add(0, "Unknown");
+            if (langs.isEmpty()) body.addView(sheetNote("No embedded subtitle tracks were detected on this channel."));
+            for (String ln : langs) {
+                final String lang = ln;
+                int n = counts.get(ln);
+                body.addView(sheetRow(ln, n + (n == 1 ? " track" : " tracks"), ln.equals(subLangSel) && !"off".equals(cur), false, () -> { subLangSel = lang; subTab = "tracks"; renderSubtitleSheet(0); }));
+            }
+        } else if ("tracks".equals(subTab)) {
+            body.addView(sheetNote("Language: " + subLangSel));
+            List<PlaybackEngine.TrackInfo> filtered = new ArrayList<>();
+            if (!"None".equals(subLangSel)) {
+                for (PlaybackEngine.TrackInfo t : texts) {
+                    String ln = langNice(t.language); if (ln.isEmpty()) ln = "Unknown";
+                    if (ln.equals(subLangSel) || "Unknown".equals(subLangSel)) filtered.add(t);
+                }
+            }
+            if (filtered.isEmpty()) body.addView(sheetNote("Pick a language on the Languages tab to see its subtitle tracks."));
+            for (PlaybackEngine.TrackInfo t : filtered) {
+                final String key = t.key;
+                boolean sel = cur.equals(key) || (curTrack != null && curTrack.key.equals(key));
+                String badge = (engine instanceof MpvEngine ? "mpv native" : "WebVTT / embedded") + " · " + (t.language == null || t.language.isEmpty() ? "unknown" : t.language);
+                body.addView(sheetRow(t.label == null ? "Subtitles" : t.label, badge, sel, false, () -> selectSubtitle(t)));
+            }
+        } else {
+            if (subtitleStyle == null) subtitleStyle = prefs.subtitleStyle();
+            final SubtitleStyle st = subtitleStyle;
+            body.addView(sheetNote("Format: " + (engine instanceof MpvEngine ? "mpv native renderer (ASS/SSA, WebVTT, SRT)" : "Media3 cue overlay (WebVTT/embedded)") + (curTrack == null ? " · no active track" : " · " + curTrack.label)));
+            body.addView(sheetStepper("Subtitle Delay", (st.delayMs >= 0 ? "+" : "") + String.format(Locale.US, "%.3f", st.delayMs / 1000.0) + "s",
+                    () -> { st.delayMs = Math.max(-10000, st.delayMs - 50); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
+                    () -> { st.delayMs = Math.min(10000, st.delayMs + 50); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
+                    "Reset", () -> { st.delayMs = 0; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
+            TextView fl = Ui.text(this, "Font", 12, CLR_TEXT); fl.setTypeface(fl.getTypeface(), Typeface.BOLD); fl.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), 0, Ui.dp(this, 4)); body.addView(fl);
+            LinearLayout fr = new LinearLayout(this); fr.setOrientation(LinearLayout.HORIZONTAL);
+            for (String f : AP_FONTS) fr.addView(sheetPill(f, f.equals(st.font), () -> { st.font = f; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
+            body.addView(fr);
+            body.addView(sheetStepper("Font Size", st.size + "px",
+                    () -> { st.size = Math.max(14, st.size - 2); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
+                    () -> { st.size = Math.min(96, st.size + 2); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }, null, null));
+            LinearLayout br = new LinearLayout(this); br.setOrientation(LinearLayout.HORIZONTAL);
+            TextView bl = Ui.text(this, "Bold", 12, CLR_TEXT); bl.setTypeface(bl.getTypeface(), Typeface.BOLD); bl.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 10), 0);
+            br.addView(bl); br.addView(sheetPill("On", st.bold, () -> { st.bold = true; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
+            br.addView(sheetPill("Off", !st.bold, () -> { st.bold = false; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
+            body.addView(br);
+            addColorRow(body, "Color", st.color, c -> { st.color = c; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); });
+            body.addView(sheetStepper("Text Opacity", st.textOpacity + "%",
+                    () -> { st.textOpacity = Math.max(0, st.textOpacity - 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
+                    () -> { st.textOpacity = Math.min(100, st.textOpacity + 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }, null, null));
+            addColorRow(body, "Background Color", st.bgColor, c -> { st.bgColor = c; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); });
+            body.addView(sheetStepper("Background opacity", st.bgOpacity + "%",
+                    () -> { st.bgOpacity = Math.max(0, st.bgOpacity - 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
+                    () -> { st.bgOpacity = Math.min(100, st.bgOpacity + 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }, null, null));
+            LinearLayout or = new LinearLayout(this); or.setOrientation(LinearLayout.HORIZONTAL);
+            TextView ol = Ui.text(this, "Outline", 12, CLR_TEXT); ol.setTypeface(ol.getTypeface(), Typeface.BOLD); ol.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 10), 0);
+            or.addView(ol); or.addView(sheetPill("On", st.outline, () -> { st.outline = true; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
+            or.addView(sheetPill("Off", !st.outline, () -> { st.outline = false; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
+            body.addView(or);
+            addColorRow(body, "Outline Color", st.outlineColor, c -> { st.outlineColor = c; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); });
+            body.addView(sheetStepper("Outline opacity", st.outlineOpacity + "%",
+                    () -> { st.outlineOpacity = Math.max(0, st.outlineOpacity - 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
+                    () -> { st.outlineOpacity = Math.min(100, st.outlineOpacity + 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }, null, null));
+            LinearLayout sr = new LinearLayout(this); sr.setOrientation(LinearLayout.HORIZONTAL);
+            TextView sl = Ui.text(this, "Drop shadow", 12, CLR_TEXT); sl.setTypeface(sl.getTypeface(), Typeface.BOLD); sl.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 10), 0);
+            sr.addView(sl); sr.addView(sheetPill("On", st.shadow, () -> { st.shadow = true; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
+            sr.addView(sheetPill("Off", !st.shadow, () -> { st.shadow = false; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
+            body.addView(sr);
+            body.addView(sheetStepper("Bottom Offset", st.bottomOffset + "px",
+                    () -> { st.bottomOffset = Math.max(0, st.bottomOffset - 4); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
+                    () -> { st.bottomOffset = Math.min(200, st.bottomOffset + 4); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }, null, null));
+            body.addView(sheetNote("Auto Sync Status\nManual timing · delay " + (st.delayMs >= 0 ? "+" : "") + String.format(Locale.US, "%.3f", st.delayMs / 1000.0) + "s. Reload re-reads the selected subtitle track; Capture sets delay to 0ms."));
+            LinearLayout ar = new LinearLayout(this); ar.setOrientation(LinearLayout.HORIZONTAL);
+            ar.addView(sheetPill("Reload", false, () -> { tracksSig = ""; applyTrackPreferences(true); if (engine != null) engine.applySubtitleStyle(subtitleStyle); Ui.toast(this, "Subtitles reloaded"); }));
+            ar.addView(sheetPill("Capture", false, () -> { st.delayMs = 0; saveSubtitleStyle(); Ui.toast(this, "Subtitle delay reset to 0 ms (captured)"); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
+            body.addView(ar);
+            TextView resetApp = sheetPill("Reset appearance", false, () -> { subtitleStyle = new SubtitleStyle(); prefs.setSubtitleStyle(subtitleStyle); if (engine != null) engine.applySubtitleStyle(subtitleStyle); Ui.toast(this, "Subtitle appearance reset"); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); });
+            resetApp.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            resetApp.setBackground(Ui.rounded(0x14FFFFFF, Ui.dp(this, 10)));
+            resetApp.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
+            body.addView(resetApp);
+        }
+        android.widget.ScrollView sc = sheetScroll(card, body);
+        subScrollView = sc;
+        if (scrollY > 0) sc.post(() -> sc.scrollTo(0, scrollY));
+    }
+
+    private void addColorRow(LinearLayout body, String label, String selected, java.util.function.Consumer<String> pick) {
+        TextView l = Ui.text(this, label, 12, CLR_TEXT);
+        l.setTypeface(l.getTypeface(), Typeface.BOLD);
+        l.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), 0, Ui.dp(this, 4));
+        body.addView(l);
+        body.addView(sheetSwatches(selected, pick));
+    }
+
+    private void saveSubtitleStyle() {
+        if (subtitleStyle == null) subtitleStyle = new SubtitleStyle();
+        prefs.setSubtitleStyle(subtitleStyle);
+        if (engine != null) engine.applySubtitleStyle(subtitleStyle);
+    }
+
+    private void selectSubtitle(PlaybackEngine.TrackInfo pick) {
+        if (channel == null || engine == null) return;
+        if (pick == null) {
+            prefs.setSubtitlePref(channel.id, "off");
+            subLangSel = "None";
+            tracksSig = "";
+            applyTrackPreferences(true);
+            if (engine != null) engine.applySubtitleStyle(subtitleStyle);
+            Ui.toast(this, "Subtitles: Off");
+            dismissSheet();
+            return;
+        }
+        prefs.setSubtitlePref(channel.id, pick.key);
+        tracksSig = "";
+        applyTrackPreferences(true);
+        if (engine != null) engine.applySubtitleStyle(subtitleStyle);
+        String ln = langNice(pick.language); if (ln.isEmpty()) ln = "Unknown";
+        subLangSel = ln;
+        Ui.toast(this, "Subtitles: " + (pick.label == null ? "On" : pick.label));
+        renderSubtitleSheet(0);
+    }
+
+    /* ---------------- Watch Together / Party panel ---------------- */
+    private void showPartyPanel() {
+        LinearLayout card = sheetOpen("Watch party");
+        LinearLayout body = sheetBody();
+        body.addView(sheetNote("Watch together"));
+        TextView d = Ui.text(this, "Invite your friends. Everyone plays from their own sources and stays in sync.", 13, 0xFFD5DAE4);
+        d.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 12));
+        body.addView(d);
+        TextView start = sheetPill("Start watch party", true, null);
+        start.setGravity(Gravity.CENTER);
+        start.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        start.setPadding(Ui.dp(this, 12), Ui.dp(this, 13), Ui.dp(this, 12), Ui.dp(this, 13));
+        start.setOnClickListener(v -> {
+            if (partyHost != null && partyHost.isRunning()) stopPartyHost();
+            else startPartyHost();
+        });
+        partyStartBtn = start;
+        body.addView(start);
+        TextView hostStatus = Ui.text(this, "", 12, CLR_TEXT);
+        hostStatus.setPadding(Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 6));
+        hostStatus.setBackground(Ui.rounded(0x14FFFFFF, Ui.dp(this, 10)));
+        body.addView(hostStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        partyHostStatusView = hostStatus;
+        updatePartyHostUi();
+        if (partyUiTick == null) {
+            partyUiTick = new Runnable() {
+                @Override public void run() {
+                    if (partyHostStatusView == null) { partyUiTick = null; return; }
+                    updatePartyHostUi();
+                    handler.postDelayed(this, 1500);
+                }
+            };
+        }
+        handler.removeCallbacks(partyUiTick);
+        handler.postDelayed(partyUiTick, 1500);
+        body.addView(sheetNote("Join with a room code"));
+        android.widget.EditText addr = new android.widget.EditText(this);
+        addr.setHint("Host address e.g. 192.168.0.5:47831");
+        addr.setTextColor(Color.WHITE); addr.setHintTextColor(CLR_MUTED);
+        android.widget.EditText code = new android.widget.EditText(this);
+        code.setHint("6-digit room code"); code.setTextColor(Color.WHITE); code.setHintTextColor(CLR_MUTED); code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); code.setMaxLines(1);
+        android.widget.EditText name = new android.widget.EditText(this);
+        name.setHint("Your name"); name.setTextColor(Color.WHITE); name.setHintTextColor(CLR_MUTED); name.setMaxLines(1);
+        body.addView(addr); body.addView(code); body.addView(name);
+        TextView status = Ui.text(this, "Watch parties are experimental and may not work as expected.", 12, CLR_MUTED);
+        status.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 8));
+        body.addView(status);
+        TextView join = sheetPill("Join", true, () -> {
+            String a = addr.getText().toString().trim(), c = code.getText().toString().trim(), n = name.getText().toString().trim();
+            if (a.isEmpty() || !c.matches("\\d{6}")) { status.setText("Enter the host address and 6-digit room code."); return; }
+            if (n.isEmpty()) n = "Guest";
+            status.setText("Joining room…");
+            startPartyJoin(a, c, n, status);
+        });
+        join.setGravity(Gravity.CENTER);
+        join.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        join.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11));
+        body.addView(join);
+        sheetScroll(card, body);
+    }
+
+    private void startPartyHost() {
+        try {
+            if (partyHost == null) partyHost = new PartyHost();
+            String name = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim();
+            if (name.isEmpty() || name.equalsIgnoreCase("unknown")) name = "AstraX phone";
+            PartyHost.Room r = partyHost.start(name);
+            lastPartyHostSyncAt = 0L;
+            partyHostSyncTick();
+            updatePartyHostUi();
+            Ui.toast(this, "Watch party started: room " + r.code);
+        } catch (Exception e) {
+            partyHost = null;
+            Ui.toast(this, "Could not start watch party" + (e.getMessage() == null ? "" : ": " + e.getMessage()));
+            updatePartyHostUi();
+        }
+    }
+
+    private void stopPartyHost() {
+        if (partyHost != null) { try { partyHost.stop(); } catch (Exception ignored) { } }
+        partyHost = null;
+        updatePartyHostUi();
+        Ui.toast(this, "Watch party stopped");
+    }
+
+    private void updatePartyHostUi() {
+        if (partyStartBtn != null) partyStartBtn.setText(partyHost != null && partyHost.isRunning() ? "Stop watch party" : "Start watch party");
+        if (partyHostStatusView == null) return;
+        if (partyHost == null || !partyHost.isRunning() || partyHost.room() == null) {
+            partyHostStatusView.setText("Not hosting. Start a party so friends on the same Wi-Fi can join with the room code. Everyone plays from their own source.");
+            return;
+        }
+        PartyHost.Room r = partyHost.room();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Hosting \u00b7 Room ").append(r.code).append("\n");
+        sb.append("Address ").append(r.addr).append("\n");
+        sb.append("Participants ").append(partyHost.participants());
+        List<String> names = partyHost.guestNames();
+        if (!names.isEmpty()) sb.append(" \u00b7 ").append(android.text.TextUtils.join(", ", names));
+        sb.append("\nShare the address and room code with friends on the same Wi-Fi.");
+        partyHostStatusView.setText(sb.toString());
+    }
+
+    private void partyHostSyncTick() {
+        if (partyHost == null || !partyHost.isRunning() || channel == null || engine == null) return;
+        long dur = engine.getDuration();
+        boolean seekable = engine.supportsSeek() && dur > 0;
+        partyHost.sync(channel.name, channel.id, !seekable, engine.getPosition() / 1000.0, !engine.isPlaying(), dur > 0 ? dur / 1000.0 : 0.0);
+    }
+
+    private void startPartyJoin(String host, String code, String name, TextView status) {
+        if (partyStopPoll != null) { handler.removeCallbacks(partyStopPoll); partyStopPoll = null; }
+        partyJoinRunning = true;
+        new Thread(() -> {
+            try {
+                okhttp3.OkHttpClient client = new okhttp3.OkHttpClient();
+                String base = host.startsWith("http") ? host.replaceAll("/+$", "") : "http://" + host;
+                org.json.JSONObject req = new org.json.JSONObject().put("code", code).put("name", name);
+                okhttp3.Request r = new okhttp3.Request.Builder().url(base + "/api/party/join")
+                        .post(okhttp3.RequestBody.create(req.toString(), okhttp3.MediaType.parse("application/json"))).build();
+                okhttp3.Response resp = client.newCall(r).execute();
+                String body = resp.body() == null ? "" : resp.body().string();
+                org.json.JSONObject jo = new org.json.JSONObject(body);
+                if (!jo.optBoolean("ok", false)) throw new Exception(jo.optString("error", "join failed"));
+                final String token = jo.optString("token", "");
+                final String room = jo.optString("room", "");
+                handler.post(() -> { if (status != null) status.setText("Connected to host · syncing playback"); Ui.toast(this, "Watch party joined"); });
+                startPartyPolling(client, base, token, room, status);
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? "Could not join the party" : e.getMessage();
+                handler.post(() -> { if (status != null) status.setText("Could not join: " + msg); partyJoinRunning = false; });
+            }
+        }, "lucifer-party-join").start();
+    }
+
+    private void startPartyPolling(okhttp3.OkHttpClient client, String base, String token, String room, TextView status) {
+        partyStopPoll = new Runnable() {
+            @Override public void run() {
+                if (!partyJoinRunning || isFinishing() || isDestroyed()) return;
+                new Thread(() -> {
+                    try {
+                        okhttp3.Request r = new okhttp3.Request.Builder().url(base + "/api/party/state?token=" + Uri.encode(token)).get().build();
+                        okhttp3.Response resp = client.newCall(r).execute();
+                        final String body = resp.body() == null ? "" : resp.body().string();
+                        handler.post(() -> applyPartyState(body, room, status));
+                    } catch (Exception ignored) { }
+                    if (partyJoinRunning && partyStopPoll != null) handler.postDelayed(partyStopPoll, 1200);
+                }, "lucifer-party-poll").start();
+            }
+        };
+        handler.post(partyStopPoll);
+    }
+
+    private void applyPartyState(String body, String room, TextView status) {
+        try {
+            org.json.JSONObject j = new org.json.JSONObject(body);
+            if (!j.optBoolean("ok", false)) { if (status != null) status.setText("Room closed by host"); partyJoinRunning = false; return; }
+            org.json.JSONObject st = j.optJSONObject("state");
+            if (st == null) return;
+            String name = st.optString("name", "");
+            String id = st.optString("id", "");
+            boolean live = st.optBoolean("live", false);
+            double posSec = st.optDouble("position", 0);
+            boolean paused = st.optBoolean("paused", false);
+            if (status != null) status.setText("Synced with host · " + name + (live ? " (live)" : ""));
+            if (channel != null && !id.isEmpty() && !channel.id.equals(id)) {
+                Channel match = null;
+                if (name != null && !name.isEmpty()) {
+                    for (Channel c : repo().allChannels()) if (name.equalsIgnoreCase(c.name)) { match = c; break; }
+                }
+                if (match != null && engine != null) {
+                    switchPartyChannel(match);
+                    return;
+                }
+                if (status != null) status.setText("Host is watching \"" + name + "\" — not found in your sources");
+                return;
+            }
+            if (engine == null || live) return;
+            long target = Math.round(posSec * 1000.0);
+            if (engine.supportsSeek() && Math.abs(engine.getPosition() - target) > 1500) engine.seekTo(target);
+            if (paused && engine.isPlaying()) engine.pause();
+            else if (!paused && !engine.isPlaying()) engine.play();
+        } catch (Exception ignored) { }
+    }
+
+    private void switchPartyChannel(Channel c) {
+        if (c == null || (channel != null && c.id.equals(channel.id))) return;
+        if (dvrRecorder != null) { if (vodDownloading) detachDownload(); else stopActiveTransfer(); }
+        saveVodProgress(true);
+        channel = c;
+        catchupSession = false; catchupResumeKey = ""; vodKey = c.id;
+        resumePrompted = false; lastVodSaveAt = 0; pendingSeekMs = -1L;
+        setChannelUi();
+        buildPlayer();
+    }
+
+    /* ---------------- Watch later / Favourite quick actions live in More ---------------- */
+    private void openMoreMenuRef() {
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+        labels.add(prefs.isFavourite(channel.id) ? "Remove from Favourites" : "Add to Favourites");
+        actions.add(this::toggleFavourite);
+        if (channel != null && ChannelMeta.isVod(channel)) {
+            labels.add(prefs.isWatchLater(channel.id) ? "Remove from Watch later" : "Add to Watch later");
+            actions.add(this::toggleWatchLater);
+        }
+        labels.add("Video quality  ·  " + (prefs.playerQuality() == 0 ? "Auto" : prefs.playerQuality() + "p"));
+        actions.add(this::qualityDialog);
+        labels.add("Player engine  ·  " + engineLabelFor(prefs.playerEngine()));
+        actions.add(this::engineDialog);
+        labels.add("Engine diagnostics");
+        actions.add(this::engineDiagnosticsDialog);
+        labels.add("Troubleshooting");
+        actions.add(this::troubleshootingDialog);
+        if (isSeekablePlayback()) { labels.add("Playback speed  ·  " + speedLabel(playbackSpeed)); actions.add(this::showSpeedPanel); }
+        labels.add(sleepAt > 0 ? "Sleep timer  ·  " + Math.max(1L, (sleepAt - System.currentTimeMillis() + 59999L) / 60000L) + " min left" : "Sleep timer");
+        actions.add(this::sleepDialog);
+        labels.add(dvrRecording ? "Stop recording" : "Record stream");
+        actions.add(this::toggleDvrRecording);
+        if (vodDownloading || (isDownloadablePlayback() && DvrRecorder.canSave(this, activeStreamRef()))) {
+            labels.add(vodDownloading ? "Cancel download" : "Download video"); actions.add(this::toggleVodDownload);
+        }
+        labels.add("Retry stream"); actions.add(this::retry);
+        labels.add(fullscreen ? "Exit fullscreen" : "Fullscreen"); actions.add(this::toggleFullscreen);
+        Dialogs.actions(this, "More", labels.toArray(new String[0]), i -> { if (i >= 0 && i < actions.size()) actions.get(i).run(); });
+        scheduleHide();
+    }
+
+
 }

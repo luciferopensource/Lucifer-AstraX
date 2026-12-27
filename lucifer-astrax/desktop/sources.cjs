@@ -451,6 +451,8 @@ function rememberPlaybackToken (rawUrl) {
 
 function playbackHostAllowed (rawUrl) {
   try {
+    // Test-only local media fixture opt-in (never enabled in normal runs).
+    if (process.env.ASTRAX_TEST_LOCAL_MEDIA === '1' && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//i.test(String(rawUrl || ''))) return true
     const u = new URL(rawUrl)
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return false
     const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase()

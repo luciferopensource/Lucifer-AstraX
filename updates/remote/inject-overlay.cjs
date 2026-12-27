@@ -17,6 +17,7 @@ const FAMILY_SECTION = path.join(ROOT, 'updates', 'family', 'overlay-family-sect
 const I18N_TABLE = path.join(ROOT, 'updates', 'family', 'i18n-table.js')
 const TVPRO_SECTION = path.join(ROOT, 'updates', 'tvpro', 'overlay-tvpro-section.js')
 const TVPRO2_SECTION = path.join(ROOT, 'updates', 'tvpro', 'overlay-tvpro2-section.js')
+const ASTRA_PLAYER_SECTION = path.join(ROOT, 'updates', 'player', 'overlay-astra-player-section.js')
 const QR = path.join(ROOT, 'updates', 'remote', 'qrcode-generator.min.js')
 
 function replaceBlock(text, begin, end, body, label) {
@@ -48,6 +49,8 @@ if (family) {
 let tvpro = fs.existsSync(TVPRO_SECTION) ? fs.readFileSync(TVPRO_SECTION, 'utf8') : ''
 if (tvpro && fs.existsSync(TVPRO2_SECTION)) tvpro += '\n' + fs.readFileSync(TVPRO2_SECTION, 'utf8')
 if (tvpro) overlay = replaceBlock(overlay, '/* LUCIFER_TVPRO_BEGIN */', '/* LUCIFER_TVPRO_END */', tvpro, 'tvpro')
+const astraPlayer = fs.existsSync(ASTRA_PLAYER_SECTION) ? fs.readFileSync(ASTRA_PLAYER_SECTION, 'utf8') : ''
+if (astraPlayer) overlay = replaceBlock(overlay, '/* LUCIFER_ASTRA_PLAYER_BEGIN */', '/* LUCIFER_ASTRA_PLAYER_END */', astraPlayer, 'astra-player')
 fs.writeFileSync(OVERLAY, overlay)
 try {
   const esbuild = require(path.join(ROOT, 'lucifer-astrax', 'web', 'node_modules', 'esbuild'))

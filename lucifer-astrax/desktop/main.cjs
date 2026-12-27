@@ -31,6 +31,7 @@ const http = require('node:http')
 const https = require('node:https')
 const dns = require('node:dns')
 const { pathToFileURL } = require('node:url')
+const { spawn, execFileSync } = require('node:child_process')
 const sources = require('./sources.cjs')
 const updater = require('./updater.cjs')
 const remoteLib = require('./remote-server.cjs')
@@ -983,6 +984,87 @@ if (!gotLock) {
     ipcMain.handle('vistaar:check-updates', () => updater.check({ manual: true }))
     ipcMain.handle('vistaar:download-update', () => updater.startDownload())
     ipcMain.on('vistaar:update-later', () => updater.dismiss())
+
+    // Open the current stream in a native external player (mpv / VLC) without a shell.
+    ipcMain.handle('vistaar:open-external-player', async (_event, payload) => {
+      try {
+        const p = payload && typeof payload === 'object' ? payload : {}
+        const url = String(p.url || '').trim()
+        if (!/^https?:\/\//i.test(url) || url.length > 4096) return { ok: false, error: 'This stream URL cannot be opened externally.' }
+        let headers = {}
+        if (p.headers && typeof p.headers === 'object') {
+          for (const k of Object.keys(p.headers).slice(0, 24)) {
+            const key = String(k || '').trim()
+            const val = String(p.headers[k] == null ? '' : p.headers[k]).replace(/[\r\n]/g, ' ').trim()
+            if (/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/.test(key) && val.length <= 2048) headers[key] = val
+          }
+        }
+        const ua = headers['User-Agent'] || ''
+        const ref = headers['Referer'] || headers['Referrer'] || ''
+        const extraHeaders = Object.keys(headers).filter((k) => !/^(user-agent|referer|referrer)$/i.test(k)).map((k) => k + ': ' + headers[k])
+        const pf = process.env.ProgramFiles || 'C:\\Program Files'
+        const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)'
+        const local = process.env.LOCALAPPDATA || ''
+        const candidates = [
+          { id: 'mpv', names: ['mpv.exe', 'mpv'], paths: [path.join(pf, 'mpv', 'mpv.exe'), path.join(pf86, 'mpv', 'mpv.exe'), path.join(local, 'Programs', 'mpv', 'mpv.exe'), path.join(pf, 'mpv.net', 'mpvnet.exe')] },
+          { id: 'vlc', names: ['vlc.exe', 'vlc'], paths: [path.join(pf, 'VideoLAN', 'VLC', 'vlc.exe'), path.join(pf86, 'VideoLAN', 'VLC', 'vlc.exe')] },
+        ]
+        let chosen = null
+        for (const cand of candidates) {
+          for (const f of cand.paths) { if (f && fs.existsSync(f)) { chosen = { id: cand.id, exe: f }; break } }
+          if (chosen) break
+          for (const n of cand.names) {
+            try {
+              const out = execFileSync('where.exe', [n], { encoding: 'utf8', timeout: 3000, windowsHide: true }).split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+              if (out[0] && fs.existsSync(out[0])) { chosen = { id: cand.id, exe: out[0] }; break }
+            } catch { /* not installed */ }
+          }
+          if (chosen) break
+        }
+        if (!chosen) return { ok: false, error: 'No supported external player found. Install VLC or mpv.' }
+        let args = []
+        if (chosen.id === 'mpv') {
+          args.push('--force-window=yes', '--keep-open=no')
+          if (ua) args.push('--user-agent=' + ua)
+          if (ref) args.push('--referrer=' + ref)
+          for (const h of extraHeaders) args.push('--http-header-fields=' + h)
+          args.push('--', url)
+        } else {
+          if (ua) args.push('--http-user-agent=' + ua)
+          args.push(url)
+        }
+        const child = spawn(chosen.exe, args, { detached: true, stdio: 'ignore', windowsHide: false, shell: false })
+        child.on('error', (e) => console.warn('[external] launch error:', e.message))
+        child.unref()
+        return { ok: true, player: chosen.id === 'mpv' ? 'mpv' : 'VLC', headersTransferred: chosen.id === 'mpv' ? extraHeaders.length + (ua ? 1 : 0) + (ref ? 1 : 0) : (ua ? 1 : 0) }
+      } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
+
+    // Watch Together / Party (LAN host using the existing remote server transport).
+    const ensurePartyHost = async () => {
+      const srv = ensureRemote()
+      if (!srv.isRunning()) {
+        await srv.start({ clients: loadRemoteClients() })
+      }
+      return srv
+    }
+    ipcMain.handle('vistaar:party-host', async (_event, req) => {
+      try {
+        const srv = await ensurePartyHost()
+        if (!srv.isRunning()) return { ok: false, error: 'The LAN party service is not running. Enable Phone Remote & Sync or connect to Wi-Fi.' }
+        if (typeof srv.partyHostCreate !== 'function') return { ok: false, error: 'Party hosting is not available in this build.' }
+        return srv.partyHostCreate(req || {})
+      } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
+    ipcMain.handle('vistaar:party-host-sync', (_event, payload) => {
+      try { return remoteServer && typeof remoteServer.partyHostSync === 'function' ? remoteServer.partyHostSync(payload || {}) : { ok: false } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
+    ipcMain.handle('vistaar:party-host-status', (_event, payload) => {
+      try { return remoteServer && typeof remoteServer.partyHostStatus === 'function' ? remoteServer.partyHostStatus(payload || {}) : { ok: false } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
+    ipcMain.handle('vistaar:party-host-stop', (_event, payload) => {
+      try { return remoteServer && typeof remoteServer.partyHostStop === 'function' ? remoteServer.partyHostStop(payload || {}) : { ok: false } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
 
     // Phone Remote & Sync IPC.
     ipcMain.handle('lucifer:remote-start', async () => {

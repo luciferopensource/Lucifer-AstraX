@@ -10,8 +10,37 @@
  * ------------------------------------------------------------------ */
 const PB_PREFS_KEY = 'vistaar.desktop.playback.v1'
 const PB_RESUME_KEY = 'vistaar.desktop.playback.resume.v1'
-const PB_DEFAULT_PREFS = { quality: 'auto', aspect: 'fit', bufferSec: 30, autoReconnect: true, audio: {}, subs: {}, sleepAt: 0 }
-const PB_ASPECTS = { fit: 'Fit', fill: 'Fill', zoom: 'Zoom', '16:9': '16:9', '4:3': '4:3' }
+const PB_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+const PB_SUB_STYLE_DEFAULT = {
+  font: 'Default', size: 28, bold: false,
+  color: '#ffffff', textOpacity: 100,
+  bgColor: '#000000', bgOpacity: 65,
+  outline: true, outlineColor: '#000000', outlineOpacity: 100,
+  shadow: false, bottomOffset: 36, delayMs: 0,
+}
+function pbNormSubStyle(raw) {
+  const out = Object.assign({}, PB_SUB_STYLE_DEFAULT)
+  if (!raw || typeof raw !== 'object') return out
+  if (typeof raw.font === 'string' && /^(Default|Sans Serif|Serif|Monospace|Rounded)$/.test(raw.font)) out.font = raw.font
+  const size = Math.round(Number(raw.size)); if (Number.isFinite(size)) out.size = Math.max(14, Math.min(96, size))
+  if (typeof raw.bold === 'boolean') out.bold = raw.bold
+  if (/^#[0-9a-fA-F]{6}$/.test(String(raw.color || ''))) out.color = String(raw.color).toLowerCase()
+  if (/^#[0-9a-fA-F]{6}$/.test(String(raw.bgColor || ''))) out.bgColor = String(raw.bgColor).toLowerCase()
+  if (/^#[0-9a-fA-F]{6}$/.test(String(raw.outlineColor || ''))) out.outlineColor = String(raw.outlineColor).toLowerCase()
+  const pct = (v, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : d }
+  out.textOpacity = pct(raw.textOpacity, out.textOpacity)
+  out.bgOpacity = pct(raw.bgOpacity, out.bgOpacity)
+  out.outlineOpacity = pct(raw.outlineOpacity, out.outlineOpacity)
+  out.bottomOffset = pct(raw.bottomOffset, out.bottomOffset)
+  if (typeof raw.outline === 'boolean') out.outline = raw.outline
+  if (typeof raw.shadow === 'boolean') out.shadow = raw.shadow
+  const delay = Math.round(Number(raw.delayMs) / 10) * 10
+  if (Number.isFinite(delay)) out.delayMs = Math.max(-10000, Math.min(10000, delay))
+  return out
+}
+const PB_DEFAULT_PREFS = { quality: 'auto', aspect: 'fit', bufferSec: 30, autoReconnect: true, audio: {}, subs: {}, sleepAt: 0, speed: 1, subStyle: PB_SUB_STYLE_DEFAULT }
+const PB_ASPECTS = { fit: 'Fit', stretch: 'Stretch', zoom: 'Zoom', wide: 'Wide' }
+const PB_ASPECT_ALIASES = { fill: 'zoom', '16:9': 'wide', '4:3': 'fit', contain: 'fit', cover: 'zoom' }
 const PB_QUALITIES = { auto: 'Auto', '1080': '1080p', '720': '720p', '480': '480p' }
 
 function pbReadPrefs() {
@@ -20,10 +49,15 @@ function pbReadPrefs() {
     const raw = JSON.parse(localStorage.getItem(PB_PREFS_KEY) || '{}')
     if (raw && typeof raw === 'object') {
       if (PB_QUALITIES[String(raw.quality)]) out.quality = String(raw.quality)
-      if (PB_ASPECTS[String(raw.aspect)]) out.aspect = String(raw.aspect)
+      const rawAspect = String(raw.aspect || '')
+      if (PB_ASPECTS[rawAspect]) out.aspect = rawAspect
+      else if (PB_ASPECT_ALIASES[rawAspect]) out.aspect = PB_ASPECT_ALIASES[rawAspect]
       const b = Number(raw.bufferSec)
       if (b === 15 || b === 30 || b === 45 || b === 60) out.bufferSec = b
       if (typeof raw.autoReconnect === 'boolean') out.autoReconnect = raw.autoReconnect
+      const spd = Number(raw.speed)
+      if (PB_SPEEDS.indexOf(spd) >= 0) out.speed = spd
+      out.subStyle = pbNormSubStyle(raw.subStyle)
       if (raw.audio && typeof raw.audio === 'object') {
         Object.keys(raw.audio).forEach((k) => { if (typeof raw.audio[k] === 'string' && raw.audio[k]) out.audio[k] = raw.audio[k] })
       }
@@ -99,12 +133,12 @@ function pbFmt(sec) {
 function pbLangName(code) {
   if (!code) return ''
   const base = String(code).trim().toLowerCase().split(/[-_]/)[0]
-  const map = { hi: 'Hindi', hin: 'Hindi', en: 'English', eng: 'English', ta: 'Tamil', tam: 'Tamil', te: 'Telugu', tel: 'Telugu', ml: 'Malayalam', mal: 'Malayalam', kn: 'Kannada', kan: 'Kannada', mr: 'Marathi', mar: 'Marathi', bn: 'Bengali', ben: 'Bengali', gu: 'Gujarati', guj: 'Gujarati', pa: 'Punjabi', pan: 'Punjabi', pun: 'Punjabi', ur: 'Urdu', urd: 'Urdu', or: 'Odia', ori: 'Odia', as: 'Assamese', asm: 'Assamese', ne: 'Nepali', nep: 'Nepali', fr: 'French', fra: 'French', fre: 'French', bho: 'Bhojpuri', und: '' }
+  const map = { hi: 'Hindi', hin: 'Hindi', en: 'English', eng: 'English', ta: 'Tamil', tam: 'Tamil', te: 'Telugu', tel: 'Telugu', ml: 'Malayalam', mal: 'Malayalam', kn: 'Kannada', kan: 'Kannada', mr: 'Marathi', mar: 'Marathi', bn: 'Bengali', ben: 'Bengali', gu: 'Gujarati', guj: 'Gujarati', pa: 'Punjabi', pan: 'Punjabi', pun: 'Punjabi', ur: 'Urdu', urd: 'Urdu', or: 'Odia', ori: 'Odia', as: 'Assamese', asm: 'Assamese', ne: 'Nepali', nep: 'Nepali', fr: 'French', fra: 'French', fre: 'French', bho: 'Bhojpuri', it: 'Italian', ita: 'Italian', es: 'Spanish', spa: 'Spanish', de: 'German', deu: 'German', ger: 'German', ru: 'Russian', rus: 'Russian', ja: 'Japanese', jpn: 'Japanese', ko: 'Korean', kor: 'Korean', zh: 'Chinese', zho: 'Chinese', chi: 'Chinese', ar: 'Arabic', ara: 'Arabic', pt: 'Portuguese', por: 'Portuguese', nl: 'Dutch', nld: 'Dutch', dut: 'Dutch', tr: 'Turkish', tur: 'Turkish', id: 'Indonesian', ind: 'Indonesian', ms: 'Malay', msa: 'Malay', may: 'Malay', fa: 'Persian', fas: 'Persian', per: 'Persian', pl: 'Polish', pol: 'Polish', sv: 'Swedish', swe: 'Swedish', da: 'Danish', dan: 'Danish', no: 'Norwegian', nor: 'Norwegian', fi: 'Finnish', fin: 'Finnish', cs: 'Czech', ces: 'Czech', cze: 'Czech', el: 'Greek', ell: 'Greek', gre: 'Greek', hu: 'Hungarian', hun: 'Hungarian', ro: 'Romanian', ron: 'Romanian', rum: 'Romanian', uk: 'Ukrainian', ukr: 'Ukrainian', he: 'Hebrew', heb: 'Hebrew', th: 'Thai', tha: 'Thai', vi: 'Vietnamese', vie: 'Vietnamese', und: '' }
   return map[base] || (base.length <= 3 ? base.toUpperCase() : String(code))
 }
 function pbLangCode(name) {
   const l = String(name || '').trim().toLowerCase()
-  const map = { hindi: 'hi', english: 'en', tamil: 'ta', telugu: 'te', malayalam: 'ml', kannada: 'kn', marathi: 'mr', bengali: 'bn', gujarati: 'gu', punjabi: 'pa', urdu: 'ur', odia: 'or', oriya: 'or', assamese: 'as', nepali: 'ne', french: 'fr', bhojpuri: 'bho' }
+  const map = { hindi: 'hi', english: 'en', tamil: 'ta', telugu: 'te', malayalam: 'ml', kannada: 'kn', marathi: 'mr', bengali: 'bn', gujarati: 'gu', punjabi: 'pa', urdu: 'ur', odia: 'or', oriya: 'or', assamese: 'as', nepali: 'ne', french: 'fr', bhojpuri: 'bho', italian: 'it', spanish: 'es', german: 'de', russian: 'ru', japanese: 'ja', korean: 'ko', chinese: 'zh', arabic: 'ar', portuguese: 'pt', dutch: 'nl', turkish: 'tr', indonesian: 'id', malay: 'ms', persian: 'fa', polish: 'pl', swedish: 'sv', danish: 'da', norwegian: 'no', finnish: 'fi', czech: 'cs', greek: 'el', hungarian: 'hu', romanian: 'ro', ukrainian: 'uk', hebrew: 'he', thai: 'th', vietnamese: 'vi' }
   return map[l] || (l.length === 2 || l.length === 3 ? l : '')
 }
 
@@ -394,22 +428,20 @@ function pbApplyAspect(announce) {
   if (mode === 'fit') {
     video.style.left = '0'; video.style.top = '0'; video.style.width = '100%'; video.style.height = '100%'
     video.style.objectFit = 'contain'; video.style.transform = 'none'; video.style.transformOrigin = 'center center'
-  } else if (mode === 'fill') {
+  } else if (mode === 'stretch') {
     video.style.left = '0'; video.style.top = '0'; video.style.width = '100%'; video.style.height = '100%'
-    video.style.objectFit = 'cover'; video.style.transform = 'none'; video.style.transformOrigin = 'center center'
+    video.style.objectFit = 'fill'; video.style.transform = 'none'; video.style.transformOrigin = 'center center'
   } else if (mode === 'zoom') {
     video.style.left = '0'; video.style.top = '0'; video.style.width = '100%'; video.style.height = '100%'
-    video.style.objectFit = 'cover'; video.style.transform = 'scale(1.18)'; video.style.transformOrigin = 'center center'
-  } else if (mode === '16:9') {
-    video.style.left = '0'; video.style.top = '0'; video.style.width = '100%'; video.style.height = '100%'
-    video.style.objectFit = 'fill'; video.style.transform = 'none'
-  } else if (mode === '4:3') {
-    const ratio = 4 / 3
+    video.style.objectFit = 'cover'; video.style.transform = 'scale(1.12)'; video.style.transformOrigin = 'center center'
+  } else if (mode === 'wide') {
+    // 21:9 cinema frame: wider than the screen, cropped top/bottom, distinct from Fit / Zoom / Stretch.
+    const ratio = 21 / 9
     let vw = sw, vh = Math.round(sw / ratio)
     if (vh > sh) { vh = sh; vw = Math.round(sh * ratio) }
     video.style.width = vw + 'px'; video.style.height = vh + 'px'
     video.style.left = Math.round((sw - vw) / 2) + 'px'; video.style.top = Math.round((sh - vh) / 2) + 'px'
-    video.style.objectFit = 'fill'; video.style.transform = 'none'
+    video.style.objectFit = 'cover'; video.style.transform = 'none'; video.style.transformOrigin = 'center center'
   }
   if (announce) toast('Aspect: ' + (PB_ASPECTS[mode] || 'Fit'))
 }
@@ -759,10 +791,9 @@ function pbOpenSubtitleDialog() {
 function pbOpenAspectDialog() {
   const opts = [
     { value: 'fit', label: 'Fit', desc: 'Show the whole picture with letterboxing' },
-    { value: 'fill', label: 'Fill', desc: 'Fill the screen and crop the edges' },
-    { value: 'zoom', label: 'Zoom', desc: 'Fill the screen and zoom in slightly' },
-    { value: '16:9', label: '16:9', desc: 'Force a 16:9 widescreen frame' },
-    { value: '4:3', label: '4:3', desc: 'Force a classic 4:3 frame (pillarboxed)' },
+    { value: 'stretch', label: 'Stretch', desc: 'Fill the screen and allow aspect-ratio distortion' },
+    { value: 'zoom', label: 'Zoom', desc: 'Fill the screen and crop the edges' },
+    { value: 'wide', label: 'Wide', desc: '21:9 cinema frame: wider display with top/bottom crop' },
   ]
   openOptionDialog('Aspect ratio', 'Changes apply immediately to the video.', opts, pbPrefs.aspect, (v) => {
     if (!PB_ASPECTS[v]) return
@@ -1093,7 +1124,11 @@ window.__luciferPlaybackImport = function (raw) {
     const p = data.prefs || data
     if (p && typeof p === 'object') {
       if (PB_QUALITIES[String(p.quality)]) pbPrefs.quality = String(p.quality)
-      if (PB_ASPECTS[String(p.aspect)]) pbPrefs.aspect = String(p.aspect)
+      const ra = String(p.aspect || '')
+      if (PB_ASPECTS[ra]) pbPrefs.aspect = ra
+      else if (PB_ASPECT_ALIASES[ra]) pbPrefs.aspect = PB_ASPECT_ALIASES[ra]
+      if (PB_SPEEDS.indexOf(Number(p.speed)) >= 0) pbPrefs.speed = Number(p.speed)
+      if (p.subStyle && typeof p.subStyle === 'object') pbPrefs.subStyle = pbNormSubStyle(p.subStyle)
       const b = Number(p.bufferSec)
       if (b === 15 || b === 30 || b === 45 || b === 60) pbPrefs.bufferSec = b
       if (typeof p.autoReconnect === 'boolean') pbPrefs.autoReconnect = p.autoReconnect

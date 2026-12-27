@@ -789,15 +789,65 @@ public final class Prefs {
         plain.edit().putInt("playerQuality", height).apply();
     }
 
-    /** 0 Fit, 1 Fill, 2 Zoom, 3 16:9, 4 4:3. */
+    /** 0 Stretch, 1 Fit, 2 Zoom, 3 Wide (21:9). Migrates v1 safely. */
     public int playerAspect() {
-        int v = plain.getInt("playerAspect", 0);
-        return v < 0 || v > 4 ? 0 : v;
+        if (plain.contains("playerAspectV2")) { int v = plain.getInt("playerAspectV2", 1); return v < 0 || v > 3 ? 1 : v; }
+        int old = plain.getInt("playerAspect", 0), migrated;
+        switch (old) { case 0: migrated = 1; break; case 1: migrated = 2; break; case 2: migrated = 2; break; case 3: migrated = 3; break; case 4: migrated = 1; break; default: migrated = 1; }
+        return migrated;
     }
 
     public void setPlayerAspect(int mode) {
-        if (mode < 0 || mode > 4) mode = 0;
-        plain.edit().putInt("playerAspect", mode).apply();
+        if (mode < 0 || mode > 3) mode = 1;
+        plain.edit().putInt("playerAspectV2", mode).apply();
+    }
+
+    public float playerSpeed() {
+        float v = plain.getFloat("playerSpeedV2", 1f);
+        float[] ok = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+        for (float x : ok) if (Math.abs(x - v) < 0.005f) return v;
+        return 1f;
+    }
+
+    public void setPlayerSpeed(float speed) {
+        float[] ok = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+        boolean valid = false; for (float x : ok) if (Math.abs(x - speed) < 0.005f) valid = true;
+        plain.edit().putFloat("playerSpeedV2", valid ? speed : 1f).apply();
+    }
+
+    public com.luciferopensource.iptv.player.SubtitleStyle subtitleStyle() {
+        com.luciferopensource.iptv.player.SubtitleStyle s = new com.luciferopensource.iptv.player.SubtitleStyle();
+        try {
+            JSONObject j = new JSONObject(plain.getString("playerSubtitleStyle.v1", "{}"));
+            String font = j.optString("font", "Default");
+            if (font.equals("Default") || font.equals("Sans Serif") || font.equals("Serif") || font.equals("Monospace") || font.equals("Rounded")) s.font = font;
+            int size = j.optInt("size", 28); if (size >= 14 && size <= 96) s.size = size;
+            s.bold = j.optBoolean("bold", false);
+            if (j.has("color")) s.color = j.optString("color", "#ffffff");
+            int to = j.optInt("textOpacity", 100); if (to >= 0 && to <= 100) s.textOpacity = to;
+            if (j.has("bgColor")) s.bgColor = j.optString("bgColor", "#000000");
+            int bo = j.optInt("bgOpacity", 65); if (bo >= 0 && bo <= 100) s.bgOpacity = bo;
+            s.outline = j.optBoolean("outline", true);
+            if (j.has("outlineColor")) s.outlineColor = j.optString("outlineColor", "#000000");
+            int oo = j.optInt("outlineOpacity", 100); if (oo >= 0 && oo <= 100) s.outlineOpacity = oo;
+            s.shadow = j.optBoolean("shadow", false);
+            int off = j.optInt("bottomOffset", 36); if (off >= 0 && off <= 200) s.bottomOffset = off;
+            int delay = j.optInt("delayMs", 0); if (delay >= -10000 && delay <= 10000) s.delayMs = Math.round(delay / 10f) * 10;
+        } catch (Exception ignored) { }
+        return s;
+    }
+
+    public void setSubtitleStyle(com.luciferopensource.iptv.player.SubtitleStyle s) {
+        if (s == null) return;
+        try {
+            JSONObject j = new JSONObject();
+            j.put("font", s.font); j.put("size", s.size); j.put("bold", s.bold);
+            j.put("color", s.color); j.put("textOpacity", s.textOpacity);
+            j.put("bgColor", s.bgColor); j.put("bgOpacity", s.bgOpacity);
+            j.put("outline", s.outline); j.put("outlineColor", s.outlineColor); j.put("outlineOpacity", s.outlineOpacity);
+            j.put("shadow", s.shadow); j.put("bottomOffset", s.bottomOffset); j.put("delayMs", s.delayMs);
+            plain.edit().putString("playerSubtitleStyle.v1", j.toString()).apply();
+        } catch (Exception ignored) { }
     }
 
     /** ExoPlayer max buffer in seconds (15 / 30 / 45 / 60). */

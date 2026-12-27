@@ -223,6 +223,92 @@ function createRemoteServer(options) {
   let stateCache = { screen: '', title: '', channel: '', playing: false }
   const clients = new Map()
 
+  /* Watch Together / Party relay (LAN-only, host-authoritative). A room is created
+   * by the host device over the existing helper server; guests on the same Wi-Fi
+   * join with the 6-digit room code and poll the host's playback clock. No stream
+   * URLs, headers or tokens are ever included in the party state. */
+  let party = null
+  function partyPrune() {
+    if (!party) return
+    const now = Date.now()
+    for (const [token, g] of party.guests) {
+      if (now - (Number(g.lastSeen) || 0) > 20000) party.guests.delete(token)
+    }
+    if (now - (Number(party.updatedAt) || 0) > 10 * 60 * 1000 && party.guests.size === 0) party = null
+  }
+  function partyHostCreate(req) {
+    partyPrune()
+    if (!running || !ip || !port) return { ok: false, error: 'party_service_not_running' }
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0')
+    const room = crypto.randomBytes(8).toString('hex')
+    const hostToken = crypto.randomBytes(16).toString('hex')
+    party = {
+      code, room, hostToken, host: tvName,
+      state: { name: '', id: '', tvgId: '', live: false, position: 0, paused: false, duration: 0, time: Date.now() },
+      guests: new Map(), createdAt: Date.now(), updatedAt: Date.now(),
+    }
+    log('party created room ' + room + ' code ' + code)
+    return { ok: true, code, room, addr: ip + ':' + port, host: tvName, token: hostToken }
+  }
+  function partyHostSync(payload) {
+    partyPrune()
+    if (!party) return { ok: false, error: 'no_room' }
+    const p = payload && typeof payload === 'object' ? payload : {}
+    if (String(p.room || '') !== party.room || String(p.code || '') !== party.code) return { ok: false, error: 'room_mismatch' }
+    const s = p.state && typeof p.state === 'object' ? p.state : {}
+    party.state = {
+      name: String(s.name || '').slice(0, 160),
+      id: String(s.id || '').slice(0, 80),
+      tvgId: String(s.tvgId || '').slice(0, 80),
+      live: !!s.live,
+      position: Math.max(0, Number(s.position) || 0),
+      paused: !!s.paused,
+      duration: Math.max(0, Number(s.duration) || 0),
+      time: Date.now(),
+    }
+    party.updatedAt = Date.now()
+    return { ok: true }
+  }
+  function partyHostStatus(payload) {
+    partyPrune()
+    if (!party) return { ok: false, error: 'no_room' }
+    const room = typeof payload === 'string' ? payload : String((payload && payload.room) || '')
+    if (room && room !== party.room) return { ok: false, error: 'room_mismatch' }
+    const guests = Array.from(party.guests.values()).map((g) => ({ name: g.name, joinedAt: g.joinedAt }))
+    return { ok: true, participants: 1 + guests.length, guests, state: party.state, room: party.room, code: party.code }
+  }
+  function partyHostStop(payload) {
+    if (!party) return { ok: true }
+    const p = payload && typeof payload === 'object' ? payload : {}
+    if (p.room && String(p.room) !== party.room) return { ok: false, error: 'room_mismatch' }
+    party = null
+    return { ok: true }
+  }
+  function partyJoin(body) {
+    partyPrune()
+    if (!party) return { ok: false, error: 'no_party' }
+    const given = String(body && body.code != null ? body.code : '').replace(/\D/g, '').slice(0, 6)
+    const a = Buffer.from(given, 'utf8'), b = Buffer.from(party.code, 'utf8')
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { ok: false, error: 'wrong_code' }
+    if (party.guests.size >= 15) return { ok: false, error: 'room_full' }
+    const name = cleanName(body && body.name, 'Guest')
+    const token = crypto.randomBytes(16).toString('hex')
+    party.guests.set(token, { token, name, joinedAt: Date.now(), lastSeen: Date.now() })
+    log('party guest joined ' + name)
+    return { ok: true, token, room: party.room, host: tvName }
+  }
+  function partyGuestState(tokenRaw) {
+    partyPrune()
+    if (!party) return { ok: false, error: 'no_party' }
+    const token = cleanToken(tokenRaw)
+    if (!token) return { ok: false, error: 'unauthorized' }
+    const isHost = token === party.hostToken
+    const guest = party.guests.get(token)
+    if (!guest && !isHost) return { ok: false, error: 'unauthorized' }
+    if (guest) guest.lastSeen = Date.now()
+    return { ok: true, state: party.state, room: party.room, host: tvName, participants: 1 + party.guests.size, serverTime: Date.now() }
+  }
+
   function normalizeClients(list) {
     const out = []
     if (Array.isArray(list)) {
@@ -360,6 +446,16 @@ function createRemoteServer(options) {
     try { u = new URL(req.url || '/', 'http://localhost') } catch (e) { jsonBody(res, 400, { ok: false, error: 'bad_url' }); return }
     const path = u.pathname
     const method = String(req.method || 'GET').toUpperCase()
+    if (path.startsWith('/api/party/')) {
+      // Browser-based Watch Together clients join from other LAN origins.
+      try {
+        res.setHeader('Access-Control-Allow-Origin', '*')
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        res.setHeader('Access-Control-Max-Age', '600')
+      } catch (e) { /* ignore */ }
+      if (method === 'OPTIONS') { try { res.writeHead(204); res.end() } catch (e) {} return }
+    }
 
     if (method === 'GET' && path === '/api/hello') {
       jsonBody(res, 200, { ok: true, service: SERVICE, protocol: PROTOCOL, tv: { name: tvName, platform, version } })
@@ -398,6 +494,30 @@ function createRemoteServer(options) {
         notifyClients()
         log('paired ' + name)
         jsonBody(res, 200, { ok: true, token, tv: { name: tvName, platform, version, host: ip, port } })
+      })
+      return
+    }
+
+    // Watch Together / Party endpoints (LAN-only; guests join with the room code).
+    if (method === 'POST' && path === '/api/party/join') {
+      readJson(req, res).then((body) => {
+        if (body == null) return
+        const r = partyJoin(body)
+        jsonBody(res, r.ok ? 200 : (r.error === 'no_party' ? 404 : (r.error === 'wrong_code' ? 403 : 400)), r)
+      })
+      return
+    }
+    if (method === 'GET' && path === '/api/party/state') {
+      const r = partyGuestState(u.searchParams.get('token') || '')
+      jsonBody(res, r.ok ? 200 : (r.error === 'no_party' ? 404 : 401), r)
+      return
+    }
+    if (method === 'POST' && path === '/api/party/leave') {
+      readJson(req, res).then((body) => {
+        if (body == null) return
+        const token = cleanToken(body && body.token)
+        if (party && token) party.guests.delete(token)
+        jsonBody(res, 200, { ok: true })
       })
       return
     }
@@ -561,6 +681,7 @@ function createRemoteServer(options) {
     if (server) { try { server.close() } catch (e) {} }
     if (typeof server?.closeAllConnections === 'function') { try { server.closeAllConnections() } catch (e) {} }
     server = null; port = 0; running = false
+    party = null
     return info(false)
   }
 
@@ -597,6 +718,10 @@ function createRemoteServer(options) {
     setSync,
     takeCommands,
     setState,
+    partyHostCreate,
+    partyHostSync,
+    partyHostStatus,
+    partyHostStop,
     isRunning: () => running,
   }
 }

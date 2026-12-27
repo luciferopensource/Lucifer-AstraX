@@ -283,3 +283,50 @@ service.register('remotePoll', function (message) {
     message.respond({ returnValue: false, ok: false, commands: [], errorText: String(e && e.message || e) });
   }
 });
+
+// ---- Watch Together / Party host relay (LAN-only, reuses the remote helper server) ----
+function parsePartyPayload(raw) {
+  if (raw && typeof raw === 'object') return raw;
+  try { return JSON.parse(String(raw || '{}')) || {}; } catch (e) { return {}; }
+}
+service.register('partyHostCreate', function (message) {
+  try {
+    var a = message.payload || {};
+    var inner = parsePartyPayload(a.payload);
+    var req = (a.req && typeof a.req === 'object') ? a.req : {};
+    var res = remoteSrv.partyHostCreate(req);
+    var out = Object.assign({ returnValue: res && res.ok !== false }, res || {});
+    var init = inner.room || (req && (req.name || req.id) ? req : null);
+    if (out.ok && init) {
+      var st = { name: String((init.name || req.name || '')), id: String((init.id || req.id || '')), tvgId: String((init.tvgId || req.tvgId || '')),
+        live: !!init.live, position: Math.max(0, Number(init.position) || 0), paused: !!init.paused,
+        duration: Math.max(0, Number(init.duration) || 0), time: Date.now() };
+      remoteSrv.partyHostSync({ room: out.room, code: out.code, state: st });
+    }
+    message.respond(out);
+  } catch (e) { message.respond({ returnValue: false, ok: false, error: String(e && e.message || e) }); }
+});
+service.register('partyHostSync', function (message) {
+  try {
+    var a = message.payload || {};
+    var p = parsePartyPayload(a.payload !== undefined ? a.payload : a);
+    var r = remoteSrv.partyHostSync(p);
+    message.respond({ returnValue: !!(r && r.ok), ok: !!(r && r.ok), error: r && r.error || '' });
+  } catch (e) { message.respond({ returnValue: false, ok: false, error: String(e && e.message || e) }); }
+});
+service.register('partyHostStatus', function (message) {
+  try {
+    var a = message.payload || {};
+    var room = typeof a.room === 'string' ? a.room : (a.room && a.room.room) || '';
+    var r = remoteSrv.partyHostStatus(room);
+    message.respond(Object.assign({ returnValue: !!(r && r.ok) }, r || {}));
+  } catch (e) { message.respond({ returnValue: false, ok: false, error: String(e && e.message || e) }); }
+});
+service.register('partyHostStop', function (message) {
+  try {
+    var a = message.payload || {};
+    var p = parsePartyPayload(a.payload !== undefined ? a.payload : a);
+    var r = remoteSrv.partyHostStop(p);
+    message.respond(Object.assign({ returnValue: !!(r && r.ok) }, r || {}));
+  } catch (e) { message.respond({ returnValue: false, ok: false, error: String(e && e.message || e) }); }
+});

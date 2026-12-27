@@ -57,6 +57,12 @@ public interface PlaybackEngine {
     void setTrackTypeDisabled(int type, boolean disabled);
     void setPreferredTextLanguage(String languageCode);
 
+    /** Apply user subtitle appearance/timing (engine maps what it supports). */
+    void applySubtitleStyle(SubtitleStyle style);
+
+    /** Real stream/engine metadata for the Stream Info panel (never hard-coded values). */
+    Map<String, String> streamMetadata();
+
     /** Real, human-readable diagnostic lines for the diagnostics dialog (never fake data). */
     List<String> diagnosticLines();
 
