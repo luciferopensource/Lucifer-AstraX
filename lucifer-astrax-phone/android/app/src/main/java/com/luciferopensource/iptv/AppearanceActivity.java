@@ -119,6 +119,11 @@ public class AppearanceActivity extends BaseActivity {
         addSection("Liquid Glass");
         addGlassPanel();
 
+        addSection("Navigation");
+        addRow("Bottom tabs", "Auto-hide + handle, hide on scroll, floating pill menu, or always visible",
+                com.luciferopensource.iptv.ui.BottomNav.modeLabel(prefs.bottomNavMode()),
+                v -> com.luciferopensource.iptv.ui.BottomNav.pick(this, prefs, this::recreate));
+
         addSection("Preview");
         TextView preview = Ui.text(this, "The quick brown fox jumps over the lazy dog.\n"
                 + "বাংলা · हिन्दी · English · தமிழ் · తెలుగు", 17, ui.text);

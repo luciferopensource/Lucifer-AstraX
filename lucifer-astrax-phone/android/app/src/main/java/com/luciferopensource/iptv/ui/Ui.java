@@ -450,73 +450,9 @@ public final class Ui {
         a.startActivity(i);
     }
 
-    public static LinearLayout bottomBar(Activity a, Class<?> selected) {
-        Palette p = palette(a);
-        LinearLayout wrap = new LinearLayout(a);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(a, 8), dp(a, 4), dp(a, 8), dp(a, 8));
-        wrap.setClipChildren(false);
-        wrap.setClipToPadding(false);
-
-        LinearLayout bar = new LinearLayout(a);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER);
-        bar.setBackground(surface(a, dp(a, 22)));
-        bar.setElevation(dp(a, 10));
-        bar.setClipChildren(false);
-        bar.setPadding(dp(a, 4), dp(a, 4), dp(a, 4), dp(a, 4));
-        String browseMode = a instanceof BrowseActivity ? ((BrowseActivity) a).shortcutMode() : "";
-        addTab(a, bar, "Home", R.drawable.ic_home, MainActivity.class, selected, p, null, tabActive(a, selected, MainActivity.class));
-        // Jio TV appears only for a viewer signed in to their own Jio account (same rule as desktop Settings > Startup).
-        if (com.luciferopensource.iptv.data.JioRepository.get(a).loggedIn()) {
-            addTab(a, bar, "Jio TV", R.drawable.ic_play, BrowseActivity.class, selected, p, "jio", "jio".equals(browseMode));
-        }
-        addTab(a, bar, "Free TV", R.drawable.ic_free_tv, BrowseActivity.class, selected, p, "free", "free".equals(browseMode));
-        addTab(a, bar, "HD", R.drawable.ic_hd, BrowseActivity.class, selected, p, "hd", "hd".equals(browseMode));
-        addTab(a, bar, "Guide", R.drawable.ic_guide, EpgActivity.class, selected, p, null, tabActive(a, selected, EpgActivity.class));
-        addTab(a, bar, "Favourites", R.drawable.ic_star, FavouritesActivity.class, selected, p, null, tabActive(a, selected, FavouritesActivity.class));
-        addTab(a, bar, "Settings", R.drawable.ic_settings, SettingsActivity.class, selected, p, null, tabActive(a, selected, SettingsActivity.class));
-        wrap.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 62)));
-        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        wlp.topMargin = -dp(a, 56);
-        wrap.setLayoutParams(wlp);
-        return wrap;
-    }
-
-    private static boolean tabActive(Activity a, Class<?> selected, Class<?> tabCls) {
-        return selected != null ? tabCls == selected : a.getClass() == tabCls;
-    }
-
-    private static void addTab(Activity a, LinearLayout bar, String label, int iconRes,
-                               Class<?> cls, Class<?> selected, Palette p, String shortcut, boolean active) {
-        LinearLayout item = new LinearLayout(a);
-        item.setOrientation(LinearLayout.VERTICAL);
-        item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(a, 1), dp(a, 4), dp(a, 1), dp(a, 4));
-        item.setContentDescription(label);
-        if (shortcut != null) item.setOnClickListener(v -> openShortcut(a, shortcut));
-        else item.setOnClickListener(v -> start(a, cls));
-        int radius = dp(a, 14);
-        if (active) {
-            int tint = (p.accent & 0x00FFFFFF) | 0x26000000;
-            item.setBackground(tap(a, rounded(tint, radius), radius));
-        } else {
-            item.setBackground(tap(a, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT), radius));
-        }
-        ImageView icon = icon(a, iconRes, active ? p.accent : p.text2, 21);
-        icon.setBackground(null);
-        item.addView(icon);
-        TextView t = text(a, label, 9, active ? p.accent : p.text2);
-        t.setGravity(Gravity.CENTER);
-        t.setMaxLines(1);
-        t.setIncludeFontPadding(false);
-        t.setPadding(0, dp(a, 2), 0, 0);
-        item.addView(t);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        lp.setMargins(dp(a, 1), 0, dp(a, 1), 0);
-        bar.addView(item, lp);
+    /** Bottom tabs (Home, Jio TV when signed in, Free TV, HD, Guide, Favourites, Settings) in the user's chosen style. */
+    public static View bottomBar(Activity a, Class<?> selected) {
+        return com.luciferopensource.iptv.ui.BottomNav.create(a, selected);
     }
 
     public static void toast(Context c, String msg) {

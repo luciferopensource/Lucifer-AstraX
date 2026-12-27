@@ -283,19 +283,23 @@ public class SettingsActivity extends BaseActivity {
     private void buildAppearance() {
         addRow(R.drawable.ic_appearance, "Font Family", "SF Pro, SF Mono, SF Compact, Mono",
                 AppearanceActivity.familyShortLabel(prefs),
-                v -> AppearanceActivity.pickFamily(this, prefs, this::rebuild));
+                v -> AppearanceActivity.pickFamily(this, prefs, this::recreate));
         addRow(R.drawable.ic_appearance, "Font Style", "Normal, SemiBold, Bold or Italic",
                 AppearanceActivity.styleLabel(prefs),
-                v -> AppearanceActivity.pickStyle(this, prefs, this::rebuild));
+                v -> AppearanceActivity.pickStyle(this, prefs, this::recreate));
         addRow(R.drawable.ic_appearance, "Font Size", "85% to 115%; the video canvas is never scaled",
                 prefs.fontSize() + "%",
-                v -> AppearanceActivity.pickSize(this, prefs, this::rebuild));
+                v -> AppearanceActivity.pickSize(this, prefs, this::recreate));
         addRow(R.drawable.ic_appearance, "Theme", "Channel logos and media artwork are never filtered",
                 prefs.isLight() ? "Light Mode" : "Dark Mode",
-                v -> AppearanceActivity.pickTheme(this, prefs, this::rebuild));
+                v -> AppearanceActivity.pickTheme(this, prefs, this::recreate));
         addRow(R.drawable.ic_appearance, "Liquid Glass",
                 "Glass, Liquid and Blur controls with material preview",
                 glassSummary(), v -> Ui.start(this, AppearanceActivity.class));
+        addRow(R.drawable.ic_appearance, "Bottom tabs",
+                "Auto-hide + handle, hide on scroll, floating pill menu, or always visible",
+                com.luciferopensource.iptv.ui.BottomNav.modeLabel(prefs.bottomNavMode()),
+                v -> com.luciferopensource.iptv.ui.BottomNav.pick(this, prefs, this::recreate));
     }
 
     private String glassSummary() {

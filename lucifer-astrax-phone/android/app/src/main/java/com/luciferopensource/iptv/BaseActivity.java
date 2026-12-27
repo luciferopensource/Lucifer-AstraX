@@ -45,7 +45,7 @@ public abstract class BaseActivity extends AppCompatActivity {
     private String appearanceKey() {
         return prefs.theme() + "|" + prefs.fontFamily() + "|" + prefs.fontStyle() + "|"
                 + prefs.fontSize() + "|" + prefs.glass() + "|" + prefs.glassLiquid() + "|"
-                + prefs.glassBlur() + "|" + prefs.highContrast();
+                + prefs.glassBlur() + "|" + prefs.highContrast() + "|" + prefs.bottomNavMode();
     }
 
     @Override

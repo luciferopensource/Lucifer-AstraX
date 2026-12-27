@@ -743,6 +743,20 @@ public final class Prefs {
         plain.edit().putInt("glassLiquid", percent).apply();
     }
 
+    // ---- bottom tab style: autohide (default), scroll, pill, classic. Reset Appearance leaves it alone. ----
+
+    public String bottomNavMode() {
+        String m = plain.getString("bottomNavMode", "autohide");
+        if ("autohide".equals(m) || "scroll".equals(m) || "pill".equals(m) || "classic".equals(m)) return m;
+        return "autohide";
+    }
+
+    public void setBottomNavMode(String mode) {
+        String m = mode == null ? "" : mode;
+        if (!"autohide".equals(m) && !"scroll".equals(m) && !"pill".equals(m) && !"classic".equals(m)) m = "autohide";
+        plain.edit().putString("bottomNavMode", m).apply();
+    }
+
     public void resetAppearance() {
         plain.edit().putString("theme", "dark").putString("fontFamily", "sf-pro")
                 .putString("fontStyle", "normal").putInt("fontSize", 100)
