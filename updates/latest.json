@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-27T12:36:19.674Z",
+  "updatedAt": "2026-12-27T12:36:19.677Z",
   "repo": "luciferopensource/Lucifer-AstraX",
   "releaseNotes": "Phone 2.3.3 (code 42): Settings grouped like desktop (Library, Appearance, Startup, Account, About), Jio TV sign-in (mobile + OTP, device limit, sign out) and Jio TV tab/Home shortcut/Startup option only while signed in. Desktop 2.3.0 unchanged; TV manifest entries stay 0.13.19.",
   "platforms": {
