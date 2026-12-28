@@ -121,7 +121,7 @@ async function main() {
   const out = path.join(UPDATES_BUILD, `Lucifer-AstraX-AndroidTV-${VERSION}.apk`)
   fs.copyFileSync(apk, out)
   fs.writeFileSync(path.join(UPDATES_BUILD, 'tv-androidtv.json'), JSON.stringify({
-    platform: 'androidtv', version: VERSION, packageId: 'com.vistaar.tv',
+    platform: 'androidtv', version: VERSION, packageId: 'com.lucifer.tv',
     file: path.basename(out), size: fs.statSync(out).size, builtAt: new Date().toISOString(),
   }, null, 2) + '\n')
   console.log(`[androidtv] built ${out} (${fs.statSync(out).size} bytes) v${VERSION}`)

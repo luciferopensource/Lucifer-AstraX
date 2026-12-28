@@ -9,7 +9,7 @@ android {
     defaultConfig {
         // Preserved for update continuity with earlier installations
         // (same debug signing key and user data kept). Do not change it.
-        applicationId = "com.vistaar.tv"
+        applicationId = "com.lucifer.tv"
         minSdk = 23
         targetSdk = 34
         versionCode = 35

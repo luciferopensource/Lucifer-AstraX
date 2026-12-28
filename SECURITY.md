@@ -11,8 +11,8 @@ Security fixes are applied to the current released line. Older releases are not 
 | Platform | Supported version | Released |
 |---|---|---|
 | Android phone (`com.luciferopensource.iptv`) | **2.1.12** (code 29) | 2026-12-25 |
-| Windows desktop (`com.vistaar.desktop`) | **2.1.12** | 2026-12-25 |
-| Android TV (`com.vistaar.tv`) | **0.13.12** (code 26) | 2026-12-25 |
+| Windows desktop (`com.lucifer.desktop`) | **2.1.12** | 2026-12-25 |
+| Android TV (`com.lucifer.tv`) | **0.13.12** (code 26) | 2026-12-25 |
 | LG webOS (`com.luciferopensource.iptv.webos`) | **0.13.12** | 2026-12-25 |
 | Samsung Tizen (`LuciferOpenSrc.LuciferTV`) | **0.13.12** (unsigned WGT) | 2026-12-25 |
 
@@ -52,9 +52,9 @@ This is a community open-source project. No response-time SLA, bug bounty, payme
 
 ### Windows Desktop (Electron 2.1.12)
 
-- Renderer windows run with `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true` and `webSecurity: true`; DevTools are disabled in packaged builds unless `VISTAAR_DEVTOOLS=1`.
-- The app is served from a custom `vistaar://app/` protocol with a path-traversal guard and a restrictive Content-Security-Policy; external navigation and new-window requests are restricted, and HTTPS links open in the system browser.
-- A preload script exposes a scoped `vistaarDesktop` API through `contextBridge`. The main process exposes IPC handlers for source resolution, proxy fetches, playback proxying, diagnostics, VOD downloads, updates, remote control, recording and clipboard access. Treat the renderer as a trust boundary: any renderer compromise could call these handlers.
+- Renderer windows run with `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true` and `webSecurity: true`; DevTools are disabled in packaged builds unless `LUCIFER_DEVTOOLS=1`.
+- The app is served from a custom `lucifer://app/` protocol with a path-traversal guard and a restrictive Content-Security-Policy; external navigation and new-window requests are restricted, and HTTPS links open in the system browser.
+- A preload script exposes a scoped `luciferDesktop` API through `contextBridge`. The main process exposes IPC handlers for source resolution, proxy fetches, playback proxying, diagnostics, VOD downloads, updates, remote control, recording and clipboard access. Treat the renderer as a trust boundary: any renderer compromise could call these handlers.
 - Fetch helpers are allowlisted: `fetchBytes` accepts HTTPS `*.jio.com` responses up to 64 KB; `proxyFetch` allows the resolver host, configured feed hosts and hosts with remembered cookies, with response-size and timeout limits. In contrast, `download-start` accepts arbitrary HTTP(S) stream URLs but writes only into the dedicated `Downloads\Lucifer AstraX` directory with sanitised filenames, and `diagnose` performs user-invoked HTTP/TLS/DNS probes from the main process. These handlers should remain local-renderer-only and must not be exposed to untrusted remote content.
 - The playback proxy binds to `127.0.0.1` on a random port and serves remembered stream URLs with per-session tokens/headers.
 - File exports and imports use native save/open dialogs; the remote sync backup import accepts JSON files and should be validated before use.

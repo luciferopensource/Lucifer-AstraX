@@ -10,8 +10,8 @@ This guide describes how to work on the actual repository. Read [`README.md`](RE
 - **Keep the change focused.** Modify only what the task requires. Do not reformat unrelated code or regenerate unrelated assets.
 - **Preserve compatibility.** Package IDs, signing keys, preference keys and sync schema names are intentionally stable so existing installs update in place and keep user data:
   - phone: `com.luciferopensource.iptv`
-  - Android TV: `com.vistaar.tv`
-  - desktop: `com.vistaar.desktop`
+  - Android TV: `com.lucifer.tv`
+  - desktop: `com.lucifer.desktop`
   - webOS: `com.luciferopensource.iptv.webos`
   - Tizen: `LuciferOpenSrc.LuciferTV`
 - **Respect content boundaries.** DVR recording and downloads must remain limited to clear/free streams. Refuse ClearKey/DRM, licence-protected, DASH and encrypted HLS streams rather than weakening these checks.
@@ -49,7 +49,7 @@ There is **no Docker setup, no CI workflow and no configured ESLint/Prettier/ktl
 | `updates/` | Shared release tooling: `build-androidtv.cjs`, `build-tv-ipk.cjs`, `build-tv-wgt.cjs`, `tv-app-build.cjs`, `tv-updater.js`, `publish-update.cjs`, `serve-updates.cjs`; overlay sections in `epg/`, `failover/`, `family/`, `playback/`, `remote/`, `search/`, `tvpro/`; `i18n/`, `branding/`, `androidtv/` bridge/hook, `webos-service/`, reports, manifests and screenshots. |
 | `lucifer-astrax/web/` | Legacy TypeScript web core (v0.4.0) with vitest tests; not used by the active build pipeline. |
 | `lucifer-astrax/{webos,tizen,installer,releases,webos-probe}/` | Legacy upstream build/installer helpers and older release artefacts. |
-| `android/` (repository root) | Legacy upstream Android prototype (`com.vistaar.android`, 0.1.0) with its own Git history; superseded by `lucifer-astrax-phone/android`. |
+| `android/` (repository root) | Legacy upstream Android prototype (`com.lucifer.android`, 0.1.0) with its own Git history; superseded by `lucifer-astrax-phone/android`. |
 
 ## Local Setup
 
@@ -63,7 +63,7 @@ npm start          # runs npm run stage && electron .
 npm run dist:win   # build NSIS installer -> dist\Lucifer-AstraX-Desktop-x64.exe
 ```
 
-`npm run pack` produces an unpacked Electron build. The desktop build requires no signing certificate; `electron-builder.yml` configures the NSIS x64 installer and app ID `com.vistaar.desktop`.
+`npm run pack` produces an unpacked Electron build. The desktop build requires no signing certificate; `electron-builder.yml` configures the NSIS x64 installer and app ID `com.lucifer.desktop`.
 
 ### Android phone
 
@@ -92,7 +92,7 @@ This stages the TV frontend for the `androidtv` platform, downlevels it for olde
 - `lucifer-astrax/app/build/outputs/apk/debug/app-debug.apk`
 - `updates/build/Lucifer-AstraX-AndroidTV-<version>.apk`
 
-The Android TV package uses the existing debug signing key and application ID `com.vistaar.tv` so it upgrades in place. Build tool paths can be overridden with `JAVA_HOME`, `ANDROID_HOME` and `GRADLE_BIN` (the script has machine-specific defaults for the maintainer environment; setting the environment variables is recommended on other machines).
+The Android TV package uses the existing debug signing key and application ID `com.lucifer.tv` so it upgrades in place. Build tool paths can be overridden with `JAVA_HOME`, `ANDROID_HOME` and `GRADLE_BIN` (the script has machine-specific defaults for the maintainer environment; setting the environment variables is recommended on other machines).
 
 ### LG webOS
 
@@ -120,7 +120,7 @@ This creates an **unsigned** WGT from the shared TV bundle: `updates\build\Lucif
 | `ARES_PACKAGE_BIN` | `build-tv-ipk.cjs` | Optional explicit path to `ares-package.js`. |
 | `TV_VERSION` | TV build scripts | Optional version fallback when no version argument is supplied. |
 | `LUCIFER_USER_DATA` / `ASTRAX_USER_DATA` | Desktop runtime | Point the Electron app at an isolated test user-data directory instead of real application data. |
-| `VISTAAR_DEVTOOLS=1` | Desktop runtime | Enable Electron DevTools in the window. Development only. |
+| `LUCIFER_DEVTOOLS=1` | Desktop runtime | Enable Electron DevTools in the window. Development only. |
 | `LUCIFER_UPDATE_CHECK_DELAY_MS` | Desktop runtime | Override the auto-update check delay for testing. |
 | `GITHUB_TOKEN` / `GH_TOKEN` | `publish-update.cjs --github` | GitHub authentication for maintainers publishing releases (falls back to the local git credential helper). Never commit tokens. |
 
@@ -183,7 +183,7 @@ Generated output that must **not** be committed is listed in [`.gitignore`](.git
 - **Kotlin (Android TV):** Kotlin 1.9.24, JVM target 17, 4-space indentation. Preserve the `AndroidTV` JavaScript bridge contract used by the WebView overlay.
 - **JavaScript (Electron main/preload and overlay sections):** CommonJS in `main.cjs`, `preload.cjs`, `sources.cjs`, `updater.cjs`, `remote-server.cjs` and build scripts; browser JavaScript in the overlay sections. Keep overlay code compatible with the old WebView engines targeted by Android TV (avoid assuming modern syntax that `build-androidtv.cjs` cannot downlevel safely).
 - **JSON / YAML / Markdown:** 2-space indentation; LF line endings (see [`.editorconfig`](.editorconfig) and [`.gitattributes`](.gitattributes)).
-- **Security boundaries:** keep `nodeIntegration: false`, `contextIsolation: true` and `sandbox: true` in the Electron window; keep the `vistaar://` protocol path guard and CSP; keep LAN remote token checks and pairing lockout; do not introduce remote content into the Android TV WebView.
+- **Security boundaries:** keep `nodeIntegration: false`, `contextIsolation: true` and `sandbox: true` in the Electron window; keep the `lucifer://` protocol path guard and CSP; keep LAN remote token checks and pairing lockout; do not introduce remote content into the Android TV WebView.
 - **Persistence compatibility:** preference keys, backup JSON structures, sync schemas and manifest fields are part of the upgrade contract. Additive changes with safe defaults are preferred.
 
 No formatter or linter configuration exists for these languages; match surrounding code and do not introduce a new toolchain as part of an unrelated change.

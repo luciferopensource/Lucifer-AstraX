@@ -70,7 +70,7 @@ function tp2SetUpdateChannel(ch) {
     localStorage.setItem(TP2_UPD_KEY, tpPrefs.updateChannel)
     localStorage.removeItem(TP2_LAST_UPDATE_KEY)
   } catch (e) { /* ignore */ }
-  try { if (tpIsDesktop() && window.vistaarDesktop && window.vistaarDesktop.setUpdateChannel) Promise.resolve(window.vistaarDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }
+  try { if (tpIsDesktop() && window.luciferDesktop && window.luciferDesktop.setUpdateChannel) Promise.resolve(window.luciferDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }
   return tpPrefs.updateChannel
 }
 function tp2UpdateChannelLabel() { return tpPrefs.updateChannel === 'beta' ? famTr('Beta') : famTr('Stable') }
@@ -251,8 +251,8 @@ function tp2JsDiagnose(payload) {
 function tp2RunDiagnostics(meta) {
   var payload = tp2SourcePayload(meta)
   tp2Log('diagnostics', 'Checking ' + payload.channelName + ' · ' + payload.source + ' · ' + (payload.url ? (function () { try { return new URL(payload.url).host } catch (e) { return 'invalid URL' } })() : 'no URL'))
-  if (tpIsDesktop() && window.vistaarDesktop && typeof window.vistaarDesktop.diagnose === 'function') {
-    return Promise.resolve(window.vistaarDesktop.diagnose(payload)).then(function (res) {
+  if (tpIsDesktop() && window.luciferDesktop && typeof window.luciferDesktop.diagnose === 'function') {
+    return Promise.resolve(window.luciferDesktop.diagnose(payload)).then(function (res) {
       if (res && Array.isArray(res.checks) && res.checks.length) return res.checks
       return tp2JsDiagnose(payload)
     }).catch(function () { return tp2JsDiagnose(payload) })
@@ -269,8 +269,8 @@ function tp2CopyText(text) {
       }
     } catch (e) { /* ignore */ }
     try {
-      if (window.vistaarDesktop && typeof window.vistaarDesktop.copyText === 'function') {
-        Promise.resolve(window.vistaarDesktop.copyText(String(text || ''))).then(function (ok) { resolve(!!ok) }).catch(function () { resolve(tp2CopyFallback(text)) })
+      if (window.luciferDesktop && typeof window.luciferDesktop.copyText === 'function') {
+        Promise.resolve(window.luciferDesktop.copyText(String(text || ''))).then(function (ok) { resolve(!!ok) }).catch(function () { resolve(tp2CopyFallback(text)) })
         return
       }
     } catch (e) { /* ignore */ }
@@ -432,9 +432,9 @@ function tp2ApplyDownloadFolderInfo(r) {
   tp2DownloadFolder.loaded = true
 }
 function tp2LoadDownloadFolder() {
-  if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.getDownloadFolder) return
+  if (!tpIsDesktop() || !window.luciferDesktop || !window.luciferDesktop.getDownloadFolder) return
   try {
-    Promise.resolve(window.vistaarDesktop.getDownloadFolder()).then(function (r) {
+    Promise.resolve(window.luciferDesktop.getDownloadFolder()).then(function (r) {
       if (!r || !r.path) return
       var wasLoaded = tp2DownloadFolder.loaded
       tp2ApplyDownloadFolderInfo(r)
@@ -463,7 +463,7 @@ function tp2OnDownloadEvent(ev) {
 function tpDownloadVod() {
   if (!tpIsDesktop()) { toast(famTr('VOD download is available on Windows desktop (use phone Downloads for VOD)')); return }
   if (tpDownload.active) {
-    try { window.vistaarDesktop.downloadCancel(tpDownload.id) } catch (e) { /* ignore */ }
+    try { window.luciferDesktop.downloadCancel(tpDownload.id) } catch (e) { /* ignore */ }
     toast(famTr('Cancelling download…'))
     return
   }
@@ -474,7 +474,7 @@ function tpDownloadVod() {
   if (why) { tp2Log('download', 'Refused: ' + why); toast(famTr(why)); return }
   tp2Log('download', 'Start VOD download: ' + meta.name + ' host=' + (function () { try { return new URL(p.url).host } catch (e) { return '?' } })())
   try {
-    Promise.resolve(window.vistaarDesktop.downloadStart({ url: p.url, name: meta.name, headers: p.headers, clearKeys: p.clearKeys, licenseUrl: p.licenseUrl, dash: p.dash })).then(function (res) {
+    Promise.resolve(window.luciferDesktop.downloadStart({ url: p.url, name: meta.name, headers: p.headers, clearKeys: p.clearKeys, licenseUrl: p.licenseUrl, dash: p.dash })).then(function (res) {
       if (!res || !res.ok) { toast(famTr('Download failed') + ': ' + ((res && res.error) || '')); return }
       tpDownload.active = true; tpDownload.id = res.id; tpDownload.name = meta.name; tpDownload.percent = 0
       toast(famTr('Download started') + ': ' + meta.name)
@@ -581,9 +581,9 @@ tpRunRowAction = function (key) {
     return
   }
   if (key === 'downloadFolder') {
-    if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.chooseDownloadFolder) return
+    if (!tpIsDesktop() || !window.luciferDesktop || !window.luciferDesktop.chooseDownloadFolder) return
     try {
-      Promise.resolve(window.vistaarDesktop.chooseDownloadFolder()).then(function (res) {
+      Promise.resolve(window.luciferDesktop.chooseDownloadFolder()).then(function (res) {
         if (!res || res.canceled) return
         if (!res.ok) { toast(famTr('Could not set download folder') + (res.error ? ': ' + res.error : '')); return }
         tp2ApplyDownloadFolderInfo(res)
@@ -595,9 +595,9 @@ tpRunRowAction = function (key) {
     return
   }
   if (key === 'resetDownloadFolder') {
-    if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.resetDownloadFolder) return
+    if (!tpIsDesktop() || !window.luciferDesktop || !window.luciferDesktop.resetDownloadFolder) return
     try {
-      Promise.resolve(window.vistaarDesktop.resetDownloadFolder()).then(function (res) {
+      Promise.resolve(window.luciferDesktop.resetDownloadFolder()).then(function (res) {
         if (!res || !res.ok) { toast(famTr('Could not reset download folder')); return }
         tp2ApplyDownloadFolderInfo(res)
         tpFocusKey = 'downloadFolder'
@@ -608,7 +608,7 @@ tpRunRowAction = function (key) {
     return
   }
   if (key === 'openDownloads') {
-    if (tpIsDesktop() && window.vistaarDesktop && window.vistaarDesktop.openDownloadsFolder) Promise.resolve(window.vistaarDesktop.openDownloadsFolder()).catch(function () {})
+    if (tpIsDesktop() && window.luciferDesktop && window.luciferDesktop.openDownloadsFolder) Promise.resolve(window.luciferDesktop.openDownloadsFolder()).catch(function () {})
     return
   }
   if (key === 'diagnose') { tp2OpenDiagnostics(null); return }
@@ -680,9 +680,9 @@ function tp2Init() {
   tp2ApplyAccess()
   tp2LoadDownloadFolder()
   try { localStorage.setItem(TP2_UPD_KEY, tpPrefs.updateChannel) } catch (e) { /* ignore */ }
-  if (tpIsDesktop() && window.vistaarDesktop) {
-    try { if (window.vistaarDesktop.setUpdateChannel) Promise.resolve(window.vistaarDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }
-    try { if (window.vistaarDesktop.onDownloadEvent) window.vistaarDesktop.onDownloadEvent(tp2OnDownloadEvent) } catch (e) { /* ignore */ }
+  if (tpIsDesktop() && window.luciferDesktop) {
+    try { if (window.luciferDesktop.setUpdateChannel) Promise.resolve(window.luciferDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }
+    try { if (window.luciferDesktop.onDownloadEvent) window.luciferDesktop.onDownloadEvent(tp2OnDownloadEvent) } catch (e) { /* ignore */ }
   }
   try {
     whenApp(function () {

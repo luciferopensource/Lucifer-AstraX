@@ -53,7 +53,7 @@ function buildTVAppJs(version, platform) {
   app = app.replace(/var kT="[^"]+"/, 'var kT="' + version + '"')
 
   // webOS helper service (Luna). Harmless on Tizen, which has no PalmServiceBridge.
-  app = replaceOnce(app, 'luna://com.vistaar.tv.webos.service/', 'luna://' + SERVICE_ID + '/', 'service id')
+  app = replaceOnce(app, 'luna://com.lucifer.tv.webos.service/', 'luna://' + SERVICE_ID + '/', 'service id')
 
   // Branding, links and the manifest-based update check live in tv-base/app.js.
   if (!app.includes('LUCIFER ASTRAX')) fail('brand string missing from tv-base/app.js')

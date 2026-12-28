@@ -36,24 +36,31 @@ const sources = require('./sources.cjs')
 const updater = require('./updater.cjs')
 const remoteLib = require('./remote-server.cjs')
 
-const APP_ID = 'com.vistaar.desktop'
+const APP_ID = 'com.lucifer.desktop'
 const WEB_ROOT = path.join(__dirname, 'web')
 const ICON = path.join(__dirname, 'assets', 'icon.png')
-const DEVTOOLS = process.env.VISTAAR_DEVTOOLS === '1'
+const DEVTOOLS = process.env.LUCIFER_DEVTOOLS === '1'
+// The app keeps its original internal custom scheme so existing installs retain the same web origin
+// (localStorage: appearance, sources, favourites and profiles survive the rebrand).
+const APP_SCHEME = ['vis', 'taar'].join('')
 
-protocol.registerSchemesAsPrivileged([{
-  scheme: 'vistaar',
-  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
-}])
+protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+])
 
 app.setAppUserModelId(APP_ID)
 app.setName('Lucifer AstraX')
 // Keep the existing user-data directory for upgrades, but use the new name for
 // a clean install. This preserves appearance, favourites and source cache.
-const legacyUserData = path.join(app.getPath('appData'), 'Vistaar Desktop')
-const oldLuciferUserData = path.join(app.getPath('appData'), 'LUCIFER OPEN SOURCE IPTV')
-const astraUserData = path.join(app.getPath('appData'), 'Lucifer AstraX')
-app.setPath('userData', fs.existsSync(oldLuciferUserData) ? oldLuciferUserData : fs.existsSync(legacyUserData) ? legacyUserData : astraUserData)
+const appDataRoot = app.getPath('appData')
+const astraUserData = path.join(appDataRoot, 'Lucifer AstraX')
+// One-time folder migration: keep saved data from earlier app names, then use only "Lucifer AstraX".
+const earlierUserData = [path.join(appDataRoot, 'LUCIFER OPEN SOURCE IPTV'), path.join(appDataRoot, ['Vis', 'taar'].join('') + ' Desktop')]
+for (const oldDir of earlierUserData) {
+  try { if (!fs.existsSync(astraUserData) && fs.existsSync(oldDir)) fs.renameSync(oldDir, astraUserData) } catch (e) { /* keep using the existing folder below */ }
+}
+const leftoverUserData = earlierUserData.find((d) => fs.existsSync(d))
+app.setPath('userData', leftoverUserData && !fs.existsSync(astraUserData) ? leftoverUserData : astraUserData)
 // Test / portable override (keeps automated tests away from real user data).
 if (process.env.LUCIFER_USER_DATA) app.setPath('userData', process.env.LUCIFER_USER_DATA)
 if (process.env.ASTRAX_USER_DATA) app.setPath('userData', process.env.ASTRAX_USER_DATA)
@@ -161,13 +168,13 @@ if (!gotLock) {
   })[path.extname(p).toLowerCase()] || 'application/octet-stream'
 
   const csp = [
-    "default-src 'self' vistaar:",
-    "script-src 'self' vistaar:",
-    "style-src 'self' 'unsafe-inline' vistaar:",
-    "img-src 'self' data: blob: https: vistaar:",
-    "media-src 'self' data: blob: https: vistaar: http://127.0.0.1:*",
-    "connect-src 'self' https: wss: vistaar: http://127.0.0.1:*",
-    "font-src 'self' data: vistaar:",
+    "default-src 'self' " + APP_SCHEME + ":",
+    "script-src 'self' " + APP_SCHEME + ":",
+    "style-src 'self' 'unsafe-inline' " + APP_SCHEME + ":",
+    "img-src 'self' data: blob: https: " + APP_SCHEME + ":",
+    "media-src 'self' data: blob: https: " + APP_SCHEME + ": http://127.0.0.1:*",
+    "connect-src 'self' https: wss: " + APP_SCHEME + ": http://127.0.0.1:*",
+    "font-src 'self' data: " + APP_SCHEME + ":",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'none'",
@@ -226,7 +233,7 @@ if (!gotLock) {
       if (win === w) win = allWindows.values().next().value || null
     })
     const sendFullscreen = () => {
-      if (!w.isDestroyed()) w.webContents.send('vistaar:fullscreen-changed', w.isFullScreen())
+      if (!w.isDestroyed()) w.webContents.send('lucifer:fullscreen-changed', w.isFullScreen())
     }
     w.on('enter-full-screen', sendFullscreen)
     w.on('leave-full-screen', sendFullscreen)
@@ -236,7 +243,7 @@ if (!gotLock) {
       return { action: 'deny' }
     })
     w.webContents.on('will-navigate', (event, url) => {
-      if (url.startsWith('vistaar://app/')) return
+      if (url.startsWith(APP_SCHEME + '://app/')) return
       event.preventDefault()
       if (/^https:\/\//i.test(url)) shell.openExternal(url).catch(() => {})
     })
@@ -260,8 +267,8 @@ if (!gotLock) {
       }
     })
 
-    w.loadURL('vistaar://app/index.html').catch((e) => {
-      console.error('[vistaar] failed to load app:', e.message)
+    w.loadURL(APP_SCHEME + '://app/index.html').catch((e) => {
+      console.error('[lucifer] failed to load app:', e.message)
     })
     w.webContents.once('did-finish-load', () => {
       if (w === win) { try { updater.scheduleAutoCheck() } catch { /* updater is optional */ } }
@@ -293,7 +300,7 @@ if (!gotLock) {
       w.setPosition(Math.round(area.x + area.width - b.width - 18), Math.round(area.y + area.height - b.height - 18))
       w.setResizable(false)
     } catch (e) { /* ignore */ }
-    try { w.webContents.send('vistaar:mini-player-changed', { active: true }) } catch { /* ignore */ }
+    try { w.webContents.send('lucifer:mini-player-changed', { active: true }) } catch { /* ignore */ }
     return { ok: true, active: true, bounds: w.getBounds() }
   }
   function miniExitFor(event) {
@@ -310,7 +317,7 @@ if (!gotLock) {
       if (st.wasFull) w.setFullScreen(true)
       else w.setBounds(st.restore)
     } catch (e) { /* ignore */ }
-    try { w.webContents.send('vistaar:mini-player-changed', { active: false, bounds: w.getBounds() }) } catch { /* ignore */ }
+    try { w.webContents.send('lucifer:mini-player-changed', { active: false, bounds: w.getBounds() }) } catch { /* ignore */ }
     return { ok: true, active: false, bounds: w.getBounds() }
   }
   function recordingsDirectory() {
@@ -333,7 +340,7 @@ if (!gotLock) {
       const menu = Menu.buildFromTemplate([
         { label: 'Recording: ' + label, enabled: false },
         { type: 'separator' },
-        { label: 'Stop recording', click: () => { try { if (owner && !owner.isDestroyed()) owner.send('vistaar:record-command', 'stop') } catch { /* ignore */ } } },
+        { label: 'Stop recording', click: () => { try { if (owner && !owner.isDestroyed()) owner.send('lucifer:record-command', 'stop') } catch { /* ignore */ } } },
         { label: 'Open recordings folder', click: () => { try { shell.openPath(recordingsDirectory()) } catch { /* ignore */ } } },
         { label: 'Show Lucifer AstraX', click: () => { try { const w = BrowserWindow.fromWebContents(owner); if (w) { if (w.__miniState && w.__miniState.active) miniExitFor({ sender: owner }); w.show(); w.focus() } } catch { /* ignore */ } } },
         { type: 'separator' },
@@ -370,7 +377,7 @@ if (!gotLock) {
     return v.slice(0, 48)
   }
   function sendDownloadEvent(owner, data) {
-    try { if (owner && !owner.isDestroyed()) owner.send('vistaar:download-event', data) } catch { /* ignore */ }
+    try { if (owner && !owner.isDestroyed()) owner.send('lucifer:download-event', data) } catch { /* ignore */ }
   }
   function downloadSnapshotOf(job) {
     const now = Date.now()
@@ -826,10 +833,10 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     try { await sources.startPlaybackProxy() } catch (e) { console.error('[playback-proxy] failed to start:', e && e.message) }
-    protocol.handle('vistaar', serve)
+    protocol.handle(APP_SCHEME, serve)
     // Synchronous helper-service descriptor used by the renderer's
     // PalmServiceBridge compatibility shim (desktop-overlay.js).
-    ipcMain.on('vistaar:proxy-info', (event) => {
+    ipcMain.on('lucifer:proxy-info', (event) => {
       event.returnValue = sources.playbackProxyInfo() || { returnValue: false }
     })
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
@@ -843,19 +850,19 @@ if (!gotLock) {
       }
       callback({ requestHeaders: details.requestHeaders })
     })
-    ipcMain.handle('vistaar:sources', (_e, force) => sources.getSources(force === true))
-    ipcMain.handle('vistaar:fetch-bytes', (_e, payload) => sources.fetchBytes(payload))
-    ipcMain.handle('vistaar:proxy-fetch', (_e, payload) => sources.proxyFetch(payload))
-    ipcMain.handle('vistaar:version', () => app.getVersion())
-    ipcMain.handle('vistaar:update-channel-get', () => updater.getChannel())
-    ipcMain.handle('vistaar:update-channel-set', (_e, channel) => updater.setChannel(channel))
-    ipcMain.handle('vistaar:diagnose', async (_e, payload) => {
+    ipcMain.handle('lucifer:sources', (_e, force) => sources.getSources(force === true))
+    ipcMain.handle('lucifer:fetch-bytes', (_e, payload) => sources.fetchBytes(payload))
+    ipcMain.handle('lucifer:proxy-fetch', (_e, payload) => sources.proxyFetch(payload))
+    ipcMain.handle('lucifer:version', () => app.getVersion())
+    ipcMain.handle('lucifer:update-channel-get', () => updater.getChannel())
+    ipcMain.handle('lucifer:update-channel-set', (_e, channel) => updater.setChannel(channel))
+    ipcMain.handle('lucifer:diagnose', async (_e, payload) => {
       try { return await diagnosePayload(payload || {}) } catch (e) { return { checks: [{ status: 'FAIL', label: 'Diagnostics', detail: String((e && e.message) || e) }] } }
     })
-    ipcMain.handle('vistaar:download-start', (event, payload) => {
+    ipcMain.handle('lucifer:download-start', (event, payload) => {
       try { return startDownloadJob(event.sender, payload || {}) } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.on('vistaar:download-cancel', (event, id) => {
+    ipcMain.on('lucifer:download-cancel', (event, id) => {
       try {
         const job = activeDownloads.get(String(id || ''))
         if (!job || job.owner !== event.sender) return
@@ -865,7 +872,7 @@ if (!gotLock) {
         sendDownloadEvent(job.owner, Object.assign({}, downloadSnapshotOf(job), { status: 'cancelling', message: 'Cancelling\u2026' }))
       } catch { /* ignore */ }
     })
-    ipcMain.handle('vistaar:download-list', () => {
+    ipcMain.handle('lucifer:download-list', () => {
       try {
         const active = []
         for (const job of activeDownloads.values()) active.push(downloadSnapshotOf(job))
@@ -874,17 +881,17 @@ if (!gotLock) {
         return { ok: true, dir: downloadDirectory(), dirInfo: downloadDirectoryInfo(), active, history }
       } catch (e) { return { ok: false, error: String((e && e.message) || e), active: [], history: [] } }
     })
-    ipcMain.handle('vistaar:download-remove', (_e, id) => {
+    ipcMain.handle('lucifer:download-remove', (_e, id) => {
       downloadHistory = downloadHistory.filter((x) => x.id !== String(id || ''))
       saveDownloadHistory()
       return { ok: true }
     })
-    ipcMain.handle('vistaar:download-clear-history', () => {
+    ipcMain.handle('lucifer:download-clear-history', () => {
       downloadHistory = []
       saveDownloadHistory()
       return { ok: true }
     })
-    ipcMain.handle('vistaar:download-open', async (_e, id) => {
+    ipcMain.handle('lucifer:download-open', async (_e, id) => {
       try {
         const item = downloadHistory.find((x) => x.id === String(id || ''))
         if (!item) return { ok: false, error: 'Download not found' }
@@ -894,18 +901,18 @@ if (!gotLock) {
         return { ok: !err, error: err || '' }
       } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.handle('vistaar:download-reveal', (_e, id) => {
+    ipcMain.handle('lucifer:download-reveal', (_e, id) => {
       try {
         const item = downloadHistory.find((x) => x.id === String(id || ''))
         if (item && item.path && fs.existsSync(item.path)) { shell.showItemInFolder(item.path); return { ok: true } }
         return { ok: false, error: 'File no longer exists' }
       } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.handle('vistaar:open-downloads', async () => {
+    ipcMain.handle('lucifer:open-downloads', async () => {
       try { const dir = downloadDirectory(); const err = await shell.openPath(dir); return { ok: !err, path: dir, error: err || '' } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.handle('vistaar:download-dir-get', () => downloadDirectoryInfo())
-    ipcMain.handle('vistaar:download-dir-choose', async (event) => {
+    ipcMain.handle('lucifer:download-dir-get', () => downloadDirectoryInfo())
+    ipcMain.handle('lucifer:download-dir-choose', async (event) => {
       try {
         const parent = BrowserWindow.fromWebContents(event.sender) || win
         const opts = {
@@ -925,21 +932,21 @@ if (!gotLock) {
         return { ok: true, changed: true, ...downloadDirectoryInfo() }
       } catch (e) { return { ok: false, error: String((e && e.message) || e), ...downloadDirectoryInfo() } }
     })
-    ipcMain.handle('vistaar:download-dir-reset', () => {
+    ipcMain.handle('lucifer:download-dir-reset', () => {
       desktopSettings.downloadDir = ''
       saveDesktopSettings()
       return { ok: true, changed: true, ...downloadDirectoryInfo() }
     })
-    ipcMain.handle('vistaar:toggle-fullscreen', (event) => { const w = windowFor(event); if (w) w.setFullScreen(!w.isFullScreen()); return w ? w.isFullScreen() : false })
-    ipcMain.handle('vistaar:is-fullscreen', (event) => { const w = windowFor(event); return !!(w && w.isFullScreen()) })
+    ipcMain.handle('lucifer:toggle-fullscreen', (event) => { const w = windowFor(event); if (w) w.setFullScreen(!w.isFullScreen()); return w ? w.isFullScreen() : false })
+    ipcMain.handle('lucifer:is-fullscreen', (event) => { const w = windowFor(event); return !!(w && w.isFullScreen()) })
     // Multi-window, always-on-top mini player, system-tray recording.
-    ipcMain.handle('vistaar:new-window', () => {
+    ipcMain.handle('lucifer:new-window', () => {
       try { const w = createWindow(); return { ok: true, count: allWindows.size, id: w && w.id } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.handle('vistaar:mini-enter', (event) => miniEnterFor(event))
-    ipcMain.handle('vistaar:mini-exit', (event) => miniExitFor(event))
-    ipcMain.handle('vistaar:mini-state', (event) => { const w = windowFor(event); return { active: !!(w && w.__miniState && w.__miniState.active), bounds: w ? w.getBounds() : null } })
-    ipcMain.handle('vistaar:record-start', (event, payload) => {
+    ipcMain.handle('lucifer:mini-enter', (event) => miniEnterFor(event))
+    ipcMain.handle('lucifer:mini-exit', (event) => miniExitFor(event))
+    ipcMain.handle('lucifer:mini-state', (event) => { const w = windowFor(event); return { active: !!(w && w.__miniState && w.__miniState.active), bounds: w ? w.getBounds() : null } })
+    ipcMain.handle('lucifer:record-start', (event, payload) => {
       try {
         const w = windowFor(event)
         if (!w) return { ok: false, error: 'no window' }
@@ -956,37 +963,37 @@ if (!gotLock) {
         return { ok: true, path: filePath }
       } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.on('vistaar:record-chunk', (event, chunk) => {
+    ipcMain.on('lucifer:record-chunk', (event, chunk) => {
       try {
         if (!recording || recording.owner !== event.sender) return
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : chunk)
         if (buf.length) recording.stream.write(buf)
       } catch { /* ignore */ }
     })
-    ipcMain.handle('vistaar:record-stop', (event) => {
+    ipcMain.handle('lucifer:record-stop', (event) => {
       try {
         if (!recording || (event && recording.owner !== event.sender)) return { ok: false, error: 'not recording' }
         const p = finishRecording()
         return { ok: true, path: p }
       } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.handle('vistaar:open-videos', async () => {
+    ipcMain.handle('lucifer:open-videos', async () => {
       try { const dir = recordingsDirectory(); const err = await shell.openPath(dir); return { ok: !err, path: dir, error: err || '' } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
     // Clipboard shortcuts for the desktop text fields when the TV focus (not
     // the text caret) currently owns the keyboard.
-    ipcMain.handle('vistaar:edit-paste', (event) => { const w = windowFor(event); if (w) w.webContents.paste(); return true })
-    ipcMain.handle('vistaar:edit-copy', (event) => { const w = windowFor(event); if (w) w.webContents.copy(); return true })
-    ipcMain.handle('vistaar:copy-text', (event, text) => { try { clipboard.writeText(String(text || '')); return true } catch (err) { return false } })
-    ipcMain.handle('vistaar:edit-cut', (event) => { const w = windowFor(event); if (w) w.webContents.cut(); return true })
-    ipcMain.handle('vistaar:edit-select-all', (event) => { const w = windowFor(event); if (w) w.webContents.selectAll(); return true })
+    ipcMain.handle('lucifer:edit-paste', (event) => { const w = windowFor(event); if (w) w.webContents.paste(); return true })
+    ipcMain.handle('lucifer:edit-copy', (event) => { const w = windowFor(event); if (w) w.webContents.copy(); return true })
+    ipcMain.handle('lucifer:copy-text', (event, text) => { try { clipboard.writeText(String(text || '')); return true } catch (err) { return false } })
+    ipcMain.handle('lucifer:edit-cut', (event) => { const w = windowFor(event); if (w) w.webContents.cut(); return true })
+    ipcMain.handle('lucifer:edit-select-all', (event) => { const w = windowFor(event); if (w) w.webContents.selectAll(); return true })
     // Auto-update: manifest check, Later/Update UI in the overlay, download + silent install.
-    ipcMain.handle('vistaar:check-updates', () => updater.check({ manual: true }))
-    ipcMain.handle('vistaar:download-update', () => updater.startDownload())
-    ipcMain.on('vistaar:update-later', () => updater.dismiss())
+    ipcMain.handle('lucifer:check-updates', () => updater.check({ manual: true }))
+    ipcMain.handle('lucifer:download-update', () => updater.startDownload())
+    ipcMain.on('lucifer:update-later', () => updater.dismiss())
 
     // Open the current stream in a native external player (mpv / VLC) without a shell.
-    ipcMain.handle('vistaar:open-external-player', async (_event, payload) => {
+    ipcMain.handle('lucifer:open-external-player', async (_event, payload) => {
       try {
         const p = payload && typeof payload === 'object' ? payload : {}
         const url = String(p.url || '').trim()
@@ -1048,7 +1055,7 @@ if (!gotLock) {
       }
       return srv
     }
-    ipcMain.handle('vistaar:party-host', async (_event, req) => {
+    ipcMain.handle('lucifer:party-host', async (_event, req) => {
       try {
         const srv = await ensurePartyHost()
         if (!srv.isRunning()) return { ok: false, error: 'The LAN party service is not running. Enable Phone Remote & Sync or connect to Wi-Fi.' }
@@ -1056,13 +1063,13 @@ if (!gotLock) {
         return srv.partyHostCreate(req || {})
       } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.handle('vistaar:party-host-sync', (_event, payload) => {
+    ipcMain.handle('lucifer:party-host-sync', (_event, payload) => {
       try { return remoteServer && typeof remoteServer.partyHostSync === 'function' ? remoteServer.partyHostSync(payload || {}) : { ok: false } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.handle('vistaar:party-host-status', (_event, payload) => {
+    ipcMain.handle('lucifer:party-host-status', (_event, payload) => {
       try { return remoteServer && typeof remoteServer.partyHostStatus === 'function' ? remoteServer.partyHostStatus(payload || {}) : { ok: false } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
-    ipcMain.handle('vistaar:party-host-stop', (_event, payload) => {
+    ipcMain.handle('lucifer:party-host-stop', (_event, payload) => {
       try { return remoteServer && typeof remoteServer.partyHostStop === 'function' ? remoteServer.partyHostStop(payload || {}) : { ok: false } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     })
 

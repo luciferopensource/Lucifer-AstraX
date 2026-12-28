@@ -36,7 +36,7 @@
               var curSrc = (view && view.__srcCurrent) || '';
               var srcNames = {};
               try {
-                var sl = (window.__vistaarSourceApi && typeof window.__vistaarSourceApi.list === 'function') ? window.__vistaarSourceApi.list() : [];
+                var sl = (window.__luciferSourceApi && typeof window.__luciferSourceApi.list === 'function') ? window.__luciferSourceApi.list() : [];
                 for (var si = 0; si < sl.length; si++) srcNames[sl[si].id] = sl[si].name || sl[si].id;
               } catch (sx) {}
               var mirrors = [], seenMirror = {};
