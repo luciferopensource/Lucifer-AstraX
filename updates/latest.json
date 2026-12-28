@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-28T11:46:24.103Z",
+  "updatedAt": "2026-12-28T12:16:19.466Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Phone 2.3.7 (code 46) unchanged. Desktop 2.3.7 + TV frontend fixes: TV/remote Settings scrolling now keeps the focused row visible in every category, D-pad focus is restored after closing dialogs, and player teardown no longer throws the setMediaKeys InvalidStateError. TV 0.13.31 artifacts (webOS / Tizen / AndroidTV) are attached for safekeeping only; they were NOT installed on the TV and TV manifest entries remain 0.13.19.",
+  "releaseNotes": "TV 0.13.31 is now LIVE-VERIFIED on the physical LG webOS TV (41/41 checks: remote/Settings D-pad scrolling in every category, focus restored after dialogs, Magic Remote wheel + pointer OK, Quick Guide, Free TV live playback) and is the manifest TV release for webOS, Tizen and Android TV. Settings scroll fixes: focused rows stay visible with the TV remote, D-pad works after closing dialogs, EME setMediaKeys teardown race fixed. Android TV package metadata corrected to 0.13.31 / versionCode 1331. Phone 2.3.7 (46) and Windows 2.3.7 are unchanged.",
   "platforms": {
     "android": {
       "versionName": "2.3.7",
@@ -23,32 +23,32 @@
       "notes": "Lucifer AstraX 2.3.7 for Windows – TV/remote control fixes (also carried by the shared TV frontend):\n- TV / REMOTE SETTINGS SCROLLING FIXED: moving through Library, Playback, Appearance and the other Settings groups with a TV remote D-pad (or arrow keys) now scrolls the Settings panel so the focused row is always visible, scrolls back to the heading on the first row, and no longer snaps back when the list re-renders.\n- REMOTE FOCUS RESTORED AFTER DIALOGS: closing Settings search or other dialogs on TV returns D-pad focus to the active screen. Before this, the focus engine stayed scoped to the removed dialog and D-pad stopped responding after closing a dialog.\n- CLEANER PLAYER TEARDOWN: EME setMediaKeys calls are serialized per video element, removing the uncaught \"Another request is in progress\" InvalidStateError when the player closes (live speed on live channels remains intentionally disabled with an explanation; VOD speed 0.25x-2x works).\n- Includes everything from 2.3.6: complete \"Vistaar\" name cleanup, Picture-in-Picture / Media Session title (\"Lucifer AstraX\"), migrated user-data folder and saved keys (appearance, sources, favourites, profiles and parental settings preserved).\n- VERIFIED on the packaged Windows 2.3.7 build: Phase 4 suite 20/20, Phase 2 regression 26/26, Phase 1 regression 44/44, Guide/EPG 8/8, sources 9/9, click-through crawl 35/35 (every Settings/Appearance row, dialogs, Quick Guide, refresh actions, player panels, PiP), web player suite 26/26 + 27/27 + 17/17, and the TV D-pad Settings suite 42/42 on the actual extracted webOS 0.13.31 IPK."
     },
     "androidtv": {
-      "version": "0.13.19",
-      "versionName": "0.13.19",
-      "versionCode": 33,
-      "file": "Lucifer-AstraX-AndroidTV.apk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "ef5a6f72c0a6743b06c4886562ad8b263d8f4c1f8d3dcd5a19ab12b5bfac26ba",
-      "size": 7090899,
-      "notes": "Lucifer AstraX 0.13.19 for Android TV (com.vistaar.tv, versionCode 33, same debug signing key and data):\n- PLAYER HUD FIX: hovering/focusing the Back to channels button in the player HUD now renders a white pill with dark readable text (previously white pill with light text). No hover lift/shadow on that button. Shared TV web frontend, so same fix as LG webOS and Tizen 0.13.19.\n- Includes all 0.13.18 features: unified StreamBox sources flow, Universal Search 2.0 with recent searches, Watch later, top nav Home / Free TV / HD / Guide / Favourites, Guide filters/reminders/catch-up, phone remote & sync, source health, profiles/parental lock, etc.\n- Built with Gradle 8.7 (assembleDebug, signed with the existing debug key), versionName 0.13.19 / versionCode 33 confirmed by aapt. Not re-run on an Android TV emulator for this CSS-only change; the shared bundle was staged and syntax-checked."
+      "version": "0.13.31",
+      "versionName": "0.13.31",
+      "versionCode": 1331,
+      "file": "Lucifer-AstraX-AndroidTV-0.13.31.apk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV-0.13.31.apk",
+      "sha256": "d02c192439c3d7c30b3c0f480ed9f33a85ae7cb6086a61c33bd0744a4ad76fd2",
+      "size": 7218460,
+      "notes": "Lucifer AstraX 0.13.31 for Android TV (package com.lucifer.tv, versionName 0.13.31, versionCode 1331, same debug signing key and data):\n- Shares the 0.13.31 TV frontend with LG webOS: TV/remote Settings D-pad scrolling keeps the focused row visible in every category, focus is restored after closing dialogs, and the player teardown setMediaKeys race is fixed.\n- Android package metadata fixed: earlier 0.13.2x builds still reported versionName 0.13.21 / versionCode 35 in Android; the build now writes the TV version into build.gradle.kts (0.13.31 / 1331).\n- Rebranded to Lucifer AstraX / LUCIFER ASTRAX (no Vistaar naming in the APK); package ID com.lucifer.tv unchanged; assets downleveled for older Android TV WebViews.\n- Built with Gradle 8.7 (assembleDebug, signed with the existing debug key), aapt confirms com.lucifer.tv versionName 0.13.31 versionCode 1331; not installed on Android TV hardware in this release."
     },
     "webos": {
-      "version": "0.13.19",
-      "versionName": "0.13.19",
-      "file": "Lucifer-AstraX-webOS-0.13.19.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.19.ipk",
-      "sha256": "677dd1422ae13ac3f14bde3a9454de749f5143f9a8e0fcbb623bd32557902783",
-      "size": 680422,
-      "notes": "Lucifer AstraX 0.13.19 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service com.luciferopensource.iptv.webos.service, same package ID/data):\n- PLAYER HUD FIX: in the player HUD, hovering the Back to channels button with the Magic Remote (or focusing it) previously produced a white pill with near-white text. It now uses an explicit white pill with dark text (and no hover lift/shadow), so it is readable.\n- VERIFIED LIVE on the physical LG webOS TV with the 0.13.19 IPK installed: 16/16 checks passed - Home loads 0.13.19, top tabs, Search, Free TV, HD, Quick Guide with live preview video, live HLS channel playback, HUD show, Back-to-channels hover contrast (white background, dark text), Red-key Guide from player focused on the playing channel, Back returns to player audio/video still playing, Back to Free TV, Settings, Check for updates reports up to date 0.13.19, no JS exceptions.\n- The previous 0.13.18 build was live-swept on the same TV first (Guide filters/reminders/search modal, unified Search, Settings dialogs, StreamBox sources add/cancel, Favourites, Ch+/Ch-, direct number tuning, HUD options, mini player, Diagnose) - all functional; the HUD hover contrast was the issue fixed in 0.13.19.\n- Includes all 0.13.18 features. Phone 2.2.1 / Windows desktop 2.1.19 unchanged."
+      "version": "0.13.31",
+      "versionName": "0.13.31",
+      "file": "Lucifer-AstraX-webOS-0.13.31.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.13.31.ipk",
+      "sha256": "31db63e9ddb9cd8aed61d823203c15622eef7e4f240663e6a75c03d5fbdcd2e5",
+      "size": 726310,
+      "notes": "Lucifer AstraX 0.13.31 for LG webOS TV (package com.luciferopensource.iptv.webos, helper service com.luciferopensource.iptv.webos.service, same package ID/data):\n- LIVE-VERIFIED ON THE PHYSICAL LG TV (43UA83006LA, webOS SDK 11.2, Chromium 132): installed with ares-install; 41/41 live checks passed.\n- SETTINGS SCROLL FIX (TV / remote): moving through Library, Playback, Appearance, Startup, Account and About with the remote D-pad now scrolls the Settings panel so the focused row is always visible, returns to the heading at the first row, and no longer snaps back on re-render. Verified on the TV for all 20 Library rows and every category (scroll 0 -> 1261 -> 0).\n- REMOTE FOCUS AFTER DIALOGS: closing Settings search with Back no longer leaves the focus engine inside the removed dialog; D-pad keeps working immediately after closing the dialog (verified on the TV).\n- MAGIC REMOTE: scroll wheel scrolls Settings (0 -> 600 -> 1261 -> 0 on the TV) and pointer OK selects categories/rows. Hover alone intentionally does not move focus; click/OK focuses the pointer target first (prevents hover acting like a joystick).\n- QUICK GUIDE + PLAYER: remote D-pad scrolls the Quick Guide down/up, live Free TV channel opens from remote OK and decodes real video on the TV, first Back hides the glass HUD and the next Back leaves the player.\n- REBRAND: every visible surface says Lucifer AstraX / LUCIFER ASTRAX; no \"Vistaar\" text in the running app or artifacts; package IDs unchanged; existing data/profile preserved.\n- Also includes all TV 0.13.2x features (Phase 1-4, family/kids, profiles, EPG, StreamBox sources, diagnostics, PiP/media titles). Tizen/AndroidTV 0.13.31 share this frontend but were not installed on Tizen/AndroidTV hardware in this release."
     },
     "tizen": {
-      "version": "0.13.19",
-      "versionName": "0.13.19",
-      "file": "Lucifer-AstraX-Tizen-0.13.19.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.19.wgt",
-      "sha256": "628b33ea04e1a289de1683955efca70ab8970a74d16f5515e00d2f42f4ce3435",
-      "size": 842071,
-      "notes": "Lucifer AstraX 0.13.19 for Samsung Tizen TV (unsigned WGT, package LuciferOpenSrc.LuciferTV; sign with your own Samsung/Tizen certificate profile before installing):\n- PLAYER HUD FIX: in the player HUD, the Back to channels button now shows a consistent white pill with dark text on hover/focus (no more white-on-white), using the same shared TV web bundle as LG webOS 0.13.19 and Android TV 0.13.19.\n- Includes all 0.13.18 features: unified StreamBox sources flow, Universal Search with recents, Watch later, top nav Home / Free TV / HD / Guide / Favourites, Guide filters/reminders, etc.\n- Built from the same stage as webOS 0.13.19; not run on Tizen hardware in this release (WGT remains unsigned, same as before)."
+      "version": "0.13.31",
+      "versionName": "0.13.31",
+      "file": "Lucifer-AstraX-Tizen-0.13.31.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.13.31.wgt",
+      "sha256": "bcd5ee30c5c076ae921daab922efca630497b955869f5b79b6769c74fc74afcf",
+      "size": 900384,
+      "notes": "Lucifer AstraX 0.13.31 for Samsung Tizen TV (unsigned WGT, package LuciferOpenSrc.LuciferTV; sign with your own Samsung/Tizen certificate profile before installing):\n- Shares the 0.13.31 TV frontend with LG webOS: TV/remote Settings D-pad scrolling keeps the focused row visible in every category, focus is restored after closing dialogs, and the player teardown setMediaKeys race is fixed.\n- Rebranded to Lucifer AstraX / LUCIFER ASTRAX (no Vistaar naming in the widget); package ID unchanged.\n- Built from the same stage as webOS 0.13.31; not installed on Tizen hardware in this release."
     }
   }
 }

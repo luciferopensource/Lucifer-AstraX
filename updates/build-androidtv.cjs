@@ -105,6 +105,17 @@ async function main() {
   await stageWeb()
   await stageIcons()
   if (!BUILD) return
+  // Keep Android package metadata (what aapt / Android Settings / the package installer show) in sync with the TV version.
+  // Earlier builds left build.gradle.kts at 0.13.21/35 while the web bundle said 0.13.2x+.
+  try {
+    const vm = /^(\d+)\.(\d+)\.(\d+)/.exec(VERSION) || [0, 0, 0, 0]
+    const code = Number(vm[1]) * 10000 + Number(vm[2]) * 100 + Number(vm[3])
+    const gradlePath = path.join(APP, 'build.gradle.kts')
+    let g = fs.readFileSync(gradlePath, 'utf8')
+    g = g.replace(/versionCode\s*=\s*\d+/, 'versionCode = ' + code).replace(/versionName\s*=\s*"[^"]*"/, 'versionName = "' + VERSION + '"')
+    fs.writeFileSync(gradlePath, g)
+    console.log('[androidtv] gradle versionName=' + VERSION + ' versionCode=' + code)
+  } catch (e) { console.log('[androidtv] could not sync gradle version: ' + (e && e.message || e)) }
   const gradle = process.env.GRADLE_BIN || 'C:\\Users\\shank\\android-tools\\gradle\\gradle-8.7\\bin\\gradle.bat'
   const env = {
     ...process.env,
@@ -121,7 +132,7 @@ async function main() {
   const out = path.join(UPDATES_BUILD, `Lucifer-AstraX-AndroidTV-${VERSION}.apk`)
   fs.copyFileSync(apk, out)
   fs.writeFileSync(path.join(UPDATES_BUILD, 'tv-androidtv.json'), JSON.stringify({
-    platform: 'androidtv', version: VERSION, packageId: 'com.lucifer.tv',
+    platform: 'androidtv', version: VERSION, packageId: 'com.lucifer.tv', versionCode: (function(){const m=/^(\d+)\.(\d+)\.(\d+)/.exec(VERSION)||[0,0,0,0]; return Number(m[1])*10000+Number(m[2])*100+Number(m[3]);})(),
     file: path.basename(out), size: fs.statSync(out).size, builtAt: new Date().toISOString(),
   }, null, 2) + '\n')
   console.log(`[androidtv] built ${out} (${fs.statSync(out).size} bytes) v${VERSION}`)

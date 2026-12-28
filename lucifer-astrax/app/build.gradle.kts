@@ -12,8 +12,8 @@ android {
         applicationId = "com.lucifer.tv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 35
-        versionName = "0.13.21"
+        versionCode = 1331
+        versionName = "0.13.31"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
