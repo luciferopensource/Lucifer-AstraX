@@ -10,7 +10,7 @@ Lucifer AstraX is a community-maintained, open-source IPTV client for Windows de
 |---|---|---|
 | Android phone | **2.1.12** (code 29) | Android 7.0+ (API 24 minimum). Package `com.luciferopensource.iptv`. |
 | Windows desktop | **2.1.12** | Windows x64 NSIS installer (`Lucifer-AstraX-Desktop-x64.exe`). |
-| Android TV | **0.13.12** (code 26) | Android 6.0+ (API 23 minimum); Watch Next requires Android 8.0+ (API 26+). Package `com.vistaar.tv`. |
+| Android TV | **0.13.12** (code 26) | Android 6.0+ (API 23 minimum); Watch Next requires Android 8.0+ (API 26+). Package `com.lucifer.tv`. |
 | LG webOS | **0.13.12** | Package `com.luciferopensource.iptv.webos`; helper service 0.13.12. |
 | Samsung Tizen | **0.13.12** | Unsigned WGT (`LuciferOpenSrc.LuciferTV`); must be signed with a Samsung/Tizen certificate profile before installation. |
 
@@ -92,7 +92,7 @@ Version 2.1.12 / TV 0.13.12 includes the shared diagnostics capability added in 
 | Platform | Common issues and guidance |
 |---|---|
 | Android phone | If Android blocks installation of the downloaded update, allow the app to install unknown apps in system settings. Updates keep the same signing key; a “package appears to be invalid” error usually indicates a corrupted download, so retry the download from the release page. |
-| Android TV | Uses the same debug signing key and package `com.vistaar.tv` as previous releases so it installs in place. Watch Next requires Android 8.0+; voice search needs a speech-recognition service on the device. |
+| Android TV | Uses the same debug signing key and package `com.lucifer.tv` as previous releases so it installs in place. Watch Next requires Android 8.0+; voice search needs a speech-recognition service on the device. |
 | Windows desktop | Run the NSIS installer. If the update check fails, download the latest installer from the release page; verify SHA-256 against the manifest or `updates/SHA256SUMS.txt`. |
 | LG webOS | Install the IPK with the webOS developer tooling (`ares-install` / Developer Mode); keep the helper service at the same version. Real-device installation guides are in `lucifer-astrax/docs/webos-install.md`. |
 | Samsung Tizen | The WGT is unsigned and will be rejected until signed with a Samsung/Tizen certificate profile. See `lucifer-astrax/docs/tizen-install.md`. Tizen cannot host the LAN remote server. |

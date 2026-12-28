@@ -6,8 +6,8 @@
  *  - Windows always-on-top mini player, PiP, multi-window, shortcuts,
  *    system-tray recording
  * ------------------------------------------------------------------ */
-var TVPRO_KEY = 'vistaar.desktop.tvpro.v1'
-var TVPRO_RECENTS_KEY = 'vistaar.desktop.tvpro.recents.v1'
+var TVPRO_KEY = 'lucifer.desktop.tvpro.v1'
+var TVPRO_RECENTS_KEY = 'lucifer.desktop.tvpro.recents.v1'
 try { if (typeof FAM_COMPILED_KEYS !== 'undefined' && FAM_COMPILED_KEYS.indexOf(TVPRO_RECENTS_KEY) < 0) FAM_COMPILED_KEYS.push(TVPRO_RECENTS_KEY) } catch (e) { /* ignore */ }
 
 var tpPrefs = {
@@ -30,7 +30,7 @@ try {
 } catch (e) { /* ignore */ }
 function tpSavePrefs() { try { localStorage.setItem(TVPRO_KEY, JSON.stringify(tpPrefs)) } catch (e) { /* ignore */ } }
 function tpIsAndroidTV() { return !!(window.AndroidTV && typeof window.AndroidTV === 'object') }
-function tpIsDesktop() { return !!(window.vistaarDesktop && window.vistaarDesktop.isDesktop) }
+function tpIsDesktop() { return !!(window.luciferDesktop && window.luciferDesktop.isDesktop) }
 function tpIsTVWeb() { return typeof isTV !== 'undefined' && isTV }
 var tpvT = function (s) { try { return famTr(s) } catch (e) { return s } }
 
@@ -350,13 +350,13 @@ function tpApplyDesktopMiniUi(active) {
 function tpEnterDesktopMini() {
   if (!tpIsDesktop()) { tpMinimizePlayer(); return }
   if (!isPlayer()) { toast(tpvT('Open a channel to use the mini player')); return }
-  Promise.resolve(window.vistaarDesktop.miniPlayerEnter()).then(function (res) {
+  Promise.resolve(window.luciferDesktop.miniPlayerEnter()).then(function (res) {
     tpApplyDesktopMiniUi(!res || res.active !== false)
   }).catch(function () { toast(tpvT('Mini player is not available')); })
 }
 function tpExitDesktopMini() {
   if (!tpIsDesktop()) return
-  Promise.resolve(window.vistaarDesktop.miniPlayerExit()).then(function () { tpApplyDesktopMiniUi(false) }).catch(function () { tpApplyDesktopMiniUi(false) })
+  Promise.resolve(window.luciferDesktop.miniPlayerExit()).then(function () { tpApplyDesktopMiniUi(false) }).catch(function () { tpApplyDesktopMiniUi(false) })
 }
 function tpTogglePiP() {
   if (!tpIsDesktop()) { toast(tpvT('Picture-in-Picture') + ': ' + tpvT('Only on Windows desktop')); return }
@@ -373,7 +373,7 @@ function tpTogglePiP() {
 }
 function tpNewWindow() {
   if (!tpIsDesktop()) return
-  try { Promise.resolve(window.vistaarDesktop.newWindow()).catch(function () {}) } catch (e) { /* ignore */ }
+  try { Promise.resolve(window.luciferDesktop.newWindow()).catch(function () {}) } catch (e) { /* ignore */ }
 }
 function tpRecordingSummary() { return tpRecording ? (tpvT('Recording') + ': ' + tpRecordChannel) : '' }
 function tpStartRecording() {
@@ -400,15 +400,15 @@ function tpStartRecording() {
       if (!ev.data || !ev.data.size) return
       try {
         ev.data.arrayBuffer().then(function (buf) {
-          if (tpRecording && window.vistaarDesktop && typeof window.vistaarDesktop.recordChunk === 'function') window.vistaarDesktop.recordChunk(new Uint8Array(buf))
+          if (tpRecording && window.luciferDesktop && typeof window.luciferDesktop.recordChunk === 'function') window.luciferDesktop.recordChunk(new Uint8Array(buf))
         }).catch(function () {})
       } catch (e) { /* ignore */ }
     }
     rec.onerror = function () { tpStopRecording(); toast(tpvT('Recording failed')) }
     rec.onstop = function () {
-      try { if (window.vistaarDesktop && typeof window.vistaarDesktop.recordStop === 'function') Promise.resolve(window.vistaarDesktop.recordStop()).then(function (r) { if (r && r.path) toast(tpvT('Recording saved') + ': ' + String(r.path).split(/[\\/]/).pop()) }).catch(function () {}) } catch (e) { /* ignore */ }
+      try { if (window.luciferDesktop && typeof window.luciferDesktop.recordStop === 'function') Promise.resolve(window.luciferDesktop.recordStop()).then(function (r) { if (r && r.path) toast(tpvT('Recording saved') + ': ' + String(r.path).split(/[\\/]/).pop()) }).catch(function () {}) } catch (e) { /* ignore */ }
     }
-    var pr = window.vistaarDesktop.recordStart({ name: name, mime: mime || 'video/webm' })
+    var pr = window.luciferDesktop.recordStart({ name: name, mime: mime || 'video/webm' })
     Promise.resolve(pr).then(function (res) {
       if (!res || !res.ok) { try { rec.stop() } catch (e) { /* ignore */ } toast(tpvT('Recording failed') + (res && res.error ? ': ' + res.error : '')); return }
       tpRecording = true; started = true
@@ -557,7 +557,7 @@ function tpEnsureRecentsStrip() {
       var meta = tpFindMeta(id); if (meta) tpTune(meta, 'recent')
     })
   })
-  try { var api = window.__vistaarSourceApi; if (api && api.scope) api.scope(document) } catch (e) { /* ignore */ }
+  try { var api = window.__luciferSourceApi; if (api && api.scope) api.scope(document) } catch (e) { /* ignore */ }
 }
 
 /* ---------------- Watch Next / Android TV ---------------- */
@@ -723,7 +723,7 @@ function tpHandleKeydown(ev) {
       }
       if (key === 'f' || key === 'F' || code === 70) {
         ev.preventDefault(); ev.stopImmediatePropagation()
-        try { window.vistaarDesktop.toggleFullscreen() } catch (e) { /* ignore */ }
+        try { window.luciferDesktop.toggleFullscreen() } catch (e) { /* ignore */ }
         return
       }
       if (key === 'p' || key === 'P' || code === 80) { ev.preventDefault(); ev.stopImmediatePropagation(); tpTogglePiP(); return }
@@ -896,7 +896,7 @@ function tpRenderScreen() {
     rows.push(row('quickZap', 'Quick channel zapping', 'Ch+ / Ch− switches channels; type a channel number for direct tuning; press L / Backspace / Recall for the last channel.', null, tpPrefs.quickZap))
   }
   host.innerHTML = '<div class="vs-fam-sec" style="margin-top:0"><h2>' + scEsc(tpvT('TV & Desktop Controls')) + '</h2><div class="vs-fam-desc">' + scEsc(tpvT('Tune the features for this device. Android TV decoder and Watch Next options are stored with this installation.')) + '</div>' + rows.join('') + '</div>'
-  try { var api = window.__vistaarSourceApi; if (api && api.scope) api.scope(host) } catch (e) { /* ignore */ }
+  try { var api = window.__luciferSourceApi; if (api && api.scope) api.scope(host) } catch (e) { /* ignore */ }
   try { famI18nApply(host) } catch (e) { /* ignore */ }
   var want = tpFocusKey; tpFocusKey = ''
   setTimeout(function () {
@@ -913,7 +913,7 @@ function tpRunRowAction(key) {
   if (key === 'pip') { tpTogglePiP(); return }
   if (key === 'showShortcuts') { tpShowShortcuts(); return }
   if (key === 'openVideos') {
-    if (tpIsDesktop() && window.vistaarDesktop.openVideosFolder) { Promise.resolve(window.vistaarDesktop.openVideosFolder()).catch(function () {}) }
+    if (tpIsDesktop() && window.luciferDesktop.openVideosFolder) { Promise.resolve(window.luciferDesktop.openVideosFolder()).catch(function () {}) }
     return
   }
   if (key === 'syncWatchNext') { tpSyncWatchNext(true); toast(tpvT('Watch Next on Android TV home') + ': ' + tpvT('Saved')); return }
@@ -965,7 +965,7 @@ function tpEnsureSettingsRows() {
   if (!row) {
     row = anchor.cloneNode(true)
     row.setAttribute('data-vs-tprow', '1')
-    row.removeAttribute('data-vs-tvpro-row'); row.removeAttribute('data-vs-language-row'); row.removeAttribute('data-vs-family-row'); row.removeAttribute('data-vs-playback-row'); row.removeAttribute('data-vs-health-row'); row.removeAttribute('data-vs-epg-row'); row.removeAttribute('data-vs-remote-row'); row.removeAttribute('data-vistaar-sources')
+    row.removeAttribute('data-vs-tvpro-row'); row.removeAttribute('data-vs-language-row'); row.removeAttribute('data-vs-family-row'); row.removeAttribute('data-vs-playback-row'); row.removeAttribute('data-vs-health-row'); row.removeAttribute('data-vs-epg-row'); row.removeAttribute('data-vs-remote-row'); row.removeAttribute('data-lucifer-sources')
     row.setAttribute('data-f', ''); row.classList.remove('focus', 'on')
     var label = row.querySelector('.lb'); var desc = row.querySelector('.ds'); var value = ensureRowValue(row, false)
     if (label) label.textContent = 'TV & Desktop Controls'
@@ -988,14 +988,14 @@ function tpInstallDesktopListeners() {
   if (tpDesktopListeners || !tpIsDesktop()) return
   tpDesktopListeners = true
   try {
-    if (typeof window.vistaarDesktop.onMiniPlayerChange === 'function') {
-      window.vistaarDesktop.onMiniPlayerChange(function (st) { tpApplyDesktopMiniUi(st && st.active); tpRefreshHudLabels() })
+    if (typeof window.luciferDesktop.onMiniPlayerChange === 'function') {
+      window.luciferDesktop.onMiniPlayerChange(function (st) { tpApplyDesktopMiniUi(st && st.active); tpRefreshHudLabels() })
     }
-    if (typeof window.vistaarDesktop.onRecordCommand === 'function') {
-      window.vistaarDesktop.onRecordCommand(function (cmd) { if (cmd === 'stop') tpStopRecording(true) })
+    if (typeof window.luciferDesktop.onRecordCommand === 'function') {
+      window.luciferDesktop.onRecordCommand(function (cmd) { if (cmd === 'stop') tpStopRecording(true) })
     }
-    if (typeof window.vistaarDesktop.onShortcut === 'function') {
-      window.vistaarDesktop.onShortcut(function (name) { tpRunGlobalShortcut(name) })
+    if (typeof window.luciferDesktop.onShortcut === 'function') {
+      window.luciferDesktop.onShortcut(function (name) { tpRunGlobalShortcut(name) })
     }
   } catch (e) { /* ignore */ }
 }

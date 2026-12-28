@@ -7,8 +7,8 @@
 | Platform | Version | Package / identity | Verification state (per release reports) |
 |---|---|---|---|
 | Android phone | 2.1.12 (code 29) | `com.luciferopensource.iptv` | Release APK built with preserved signing key; Guide is the second bottom-nav tab with full TV Guide grid verified on Android 7.0 API 24 emulator; includes 2.1.11 playlist URL sources. |
-| Windows desktop | 2.1.12 | `com.vistaar.desktop` | `npm run dist:win` NSIS 2.1.12 build produced; Guide-first top navigation and Quick Guide preview verified in Electron via CDP; includes 2.1.11 playlist sources. |
-| Android TV | 0.13.12 (code 26) | `com.vistaar.tv` | Debug APK built with same signing key; Guide-first shared UI, playlist URL sources and LocalProxy redirect/token header staged in Chrome 52-compatible bundle. |
+| Windows desktop | 2.1.12 | `com.lucifer.desktop` | `npm run dist:win` NSIS 2.1.12 build produced; Guide-first top navigation and Quick Guide preview verified in Electron via CDP; includes 2.1.11 playlist sources. |
+| Android TV | 0.13.12 (code 26) | `com.lucifer.tv` | Debug APK built with same signing key; Guide-first shared UI, playlist URL sources and LocalProxy redirect/token header staged in Chrome 52-compatible bundle. |
 | LG webOS | 0.13.12 | `com.luciferopensource.iptv.webos` | IPK built and validated with `ares-package`; real LG TV hardware verification not available in the latest cycle. |
 | Samsung Tizen | 0.13.12 | `LuciferOpenSrc.LuciferTV` | Unsigned WGT built; requires Samsung/Tizen signing and real-device verification. |
 
@@ -93,7 +93,7 @@ No repository evidence indicates an active unreleased feature branch.
 
 **Evidence:** the repository contains legacy or superseded trees alongside the active code:
 
-- root `android/` — early native upstream Android prototype (`com.vistaar.android`, 0.1.0) with its own nested Git history;
+- root `android/` — early native upstream Android prototype (`com.lucifer.android`, 0.1.0) with its own nested Git history;
 - `lucifer-astrax/web/` — legacy TypeScript web core (0.4.0) with vitest tests, not used by active build scripts;
 - `lucifer-astrax/{webos,tizen,installer,releases,webos-probe}/` — earlier upstream packaging helpers and binary release artefacts.
 

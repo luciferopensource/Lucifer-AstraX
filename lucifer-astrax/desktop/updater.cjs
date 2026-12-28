@@ -160,11 +160,11 @@ async function check({ manual = false } = {}) {
       if (autoInstallEnabled()) {
         const started = startDownload()
         if (started && started.ok) return { status: 'auto-installing', version: String(info.version), current: app.getVersion() }
-        send('vistaar:update-error', { message: (started && started.error) || 'Could not start automatic update' })
+        send('lucifer:update-error', { message: (started && started.error) || 'Could not start automatic update' })
         return { status: 'error', message: (started && started.error) || 'Could not start automatic update' }
       }
       const offer = publicInfo(info)
-      send('vistaar:update-available', offer)
+      send('lucifer:update-available', offer)
       return { status: 'available', version: String(info.version), current: app.getVersion() }
     }
     return { status: 'current', version: app.getVersion() }
@@ -189,7 +189,7 @@ async function downloadAndInstall(info) {
   const sha = String(info.sha256 || '').toLowerCase()
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error('Update manifest has no SHA-256')
   const out = path.join(app.getPath('temp'), `lucifer-desktop-update-${Date.now()}.exe`)
-  send('vistaar:update-progress', { phase: 'downloading', percent: 0, received: 0, total: Number(info.size) || 0 })
+  send('lucifer:update-progress', { phase: 'downloading', percent: 0, received: 0, total: Number(info.size) || 0 })
   try {
     const res = await fetch(url, {
       redirect: 'follow',
@@ -217,7 +217,7 @@ async function downloadAndInstall(info) {
         const now = Date.now()
         if (percent !== lastPct && (percent === 100 || now - lastSent >= 90)) {
           lastPct = percent; lastSent = now
-          send('vistaar:update-progress', { phase: 'downloading', percent, received, total })
+          send('lucifer:update-progress', { phase: 'downloading', percent, received, total })
         }
       }
     } finally {
@@ -226,14 +226,14 @@ async function downloadAndInstall(info) {
     if (Number(info.size) > 0 && received !== Number(info.size)) {
       throw new Error('Update size mismatch')
     }
-    send('vistaar:update-progress', { phase: 'verifying', percent: 100, received, total: received })
+    send('lucifer:update-progress', { phase: 'verifying', percent: 100, received, total: received })
     const got = hash.digest('hex')
     if (got !== sha) {
       throw new Error('Update verification failed (SHA-256 mismatch)')
     }
     const st = fs.statSync(out)
     if (!st.isFile() || st.size !== received) throw new Error('Update file could not be verified')
-    send('vistaar:update-progress', { phase: 'installing', percent: 100 })
+    send('lucifer:update-progress', { phase: 'installing', percent: 100 })
     launchSilentInstaller(out)
   } catch (e) {
     cleanTemp(out)
@@ -262,7 +262,7 @@ function launchSilentInstaller(installer) {
     })
     child.unref()
   } catch (e) {
-    send('vistaar:update-error', { message: 'Could not start the installer' })
+    send('lucifer:update-error', { message: 'Could not start the installer' })
     return
   }
   setTimeout(() => {
@@ -277,7 +277,7 @@ function startDownload() {
   downloading = true
   downloadAndInstall(info).catch((e) => {
     downloading = false
-    send('vistaar:update-error', { message: String((e && e.message) || e) })
+    send('lucifer:update-error', { message: String((e && e.message) || e) })
   }).then(() => {
     downloading = false
   })

@@ -260,7 +260,7 @@ Release: `updates-20261225-104200` — [GitHub release](https://github.com/lucif
 ### Added
 
 - **Playlist URL sources:** shared Windows/Android TV/LG webOS/Tizen source manager and native Android phone source manager now accept direct `http(s)` M3U/M3U8/PHP/STB/JSON playlist URLs alongside StreamBox links and 32-character tokens (add, rename, replace link, remove, merge and select).
-- **Premium PlugX JIO defaults:** PlugX JIO TV (OTT/NS), PlugX JIO TV (TiviMate), PlugX JIO STB (OTT/NS) and PlugX JIO TV+ STB (TiviMate) are built-in defaults on new installs and added once to existing source lists (`vistaar.desktop.sources.v5` / phone `sourcesPlugxV1`) without duplicating entries or removing custom sources.
+- **Premium PlugX JIO defaults:** PlugX JIO TV (OTT/NS), PlugX JIO TV (TiviMate), PlugX JIO STB (OTT/NS) and PlugX JIO TV+ STB (TiviMate) are built-in defaults on new installs and added once to existing source lists (`lucifer.desktop.sources.v5` / phone `sourcesPlugxV1`) without duplicating entries or removing custom sources.
 - **Playback plumbing:** M3U `#EXTHTTP` headers/cookies, ClearKey `KID:KEY` pairs and `inputstream.adaptive.manifest_type=mpd` are parsed; extensionless TiviMate `/stream` redirects resolve to the final manifest with `__hdnea__` token propagation on Windows, LG webOS, Android TV and phone.
 
 ### Verified
@@ -343,7 +343,7 @@ Release: `updates-20261224-182543` — [GitHub release](https://github.com/lucif
 
 ### Fixed
 
-- **StreamBox sources restored:** a one-time migration (`vistaar.desktop.sources.v4`) restores missing built-in default sources when a profile was stuck with only Main StreamBox, without duplicating links; existing main/custom entries are kept.
+- **StreamBox sources restored:** a one-time migration (`lucifer.desktop.sources.v4`) restores missing built-in default sources when a profile was stuck with only Main StreamBox, without duplicating links; existing main/custom entries are kept.
 - **New StreamBox link now appears as a source:** pasting a StreamBox link/token in Free TV & StreamBox adds it as a new StreamBox source (saved and loaded immediately) instead of only overwriting the Main source.
 - **Settings refresh no longer jumps upward:** Refresh StreamBox feed keeps the Settings scroll position and restores the focused row after the redraw (`vs-settings-rebuilt`).
 - **Home / UI performance:** cached channel metadata (`scBuildMetas` signature cache + `tpMetaMap` cache) and skipped Recents work when empty; measured renderer task time dropped ~14× and Home scroll works as soon as channels appear (~1 s on fresh profile).
@@ -457,7 +457,7 @@ Release: `updates-20261224-111843` — [GitHub release](https://github.com/lucif
 - **Home Recent channels bar:** added a Close (×) button so the bottom strip can be dismissed; Back/Escape closes the bar while focus is inside it, and closing it stays closed until reload or toggling the setting.
 - **See all / modal Back navigation:** closing a modal restores focus to the element that opened it (including the Recent channels See all button), so Back/Escape closes the dialog and the next Back closes the recents bar instead of leaving focus lost.
 - **Windows/TV controls:** TV & Desktop Controls on Windows now includes a **Recent channels strip** toggle.
-- **Branding:** completed the Lucifer AstraX rebrand across the shared TV/desktop web UI, About links, update check feed, install guides and root docs; source directory renamed from `vistaar-desktop` to `lucifer-astrax`.
+- **Branding:** completed the Lucifer AstraX rebrand across the shared TV/desktop web UI, About links, update check feed, install guides and root docs; source directory renamed from `lucifer-desktop` to `lucifer-astrax`.
 - Reminders on Android now enforce Parental Lock and Wi-Fi-only policies before opening a channel.
 - Choosing a reminder while already watching a channel now loads the requested channel in a fresh player instance instead of closing the player through `singleTop` reuse.
 - Reminder notifications no longer get consumed silently when notification permission is unavailable, are skipped for restricted channels or blocked mobile-data playback, and use private lock-screen visibility.
@@ -480,7 +480,7 @@ Release: `updates-20261224-091554` — [GitHub release](https://github.com/lucif
 
 - **Playback diagnostics (“Channel kyu nahi chal raha?”):**
   - Android phone: native diagnostics screen (`DiagnosticsActivity`) with network policy, HTTP status and hints, DNS lookup, TLS handshake and certificate details, HLS playlist summary, DRM/ClearKey detection and recent playback logs; copy the full report to the clipboard. Reachable from Settings → Diagnostics and the **Diagnose** button on the player error panel.
-  - Windows desktop: full Node.js checks through `vistaar:diagnose` (DNS, TLS, HTTP with redirects, HLS playlist analysis and DRM/ClearKey inspection) rendered in the shared diagnostics screen; **Copy logs** uses the new `vistaar:copy-text` clipboard bridge.
+  - Windows desktop: full Node.js checks through `lucifer:diagnose` (DNS, TLS, HTTP with redirects, HLS playlist analysis and DRM/ClearKey inspection) rendered in the shared diagnostics screen; **Copy logs** uses the new `lucifer:copy-text` clipboard bridge.
   - Android TV, LG webOS and Samsung Tizen: shared WebView diagnostics screen with HTTP/HLS/DRM checks and copyable logs (Android TV uses the new `AndroidTV.copyToClipboard` bridge).
 - **DVR recording and VOD downloads for clear/free streams only:**
   - Android phone: record clear live streams (direct or followed clear HLS; `.ts` or fMP4 → `.mp4`) and download VOD titles into `Movies/Lucifer AstraX/Recordings` and `Downloads`; new Recordings & Downloads manager with Play and Delete actions. ClearKey/DRM, licence-protected, DASH and encrypted HLS streams are refused with an explanation.

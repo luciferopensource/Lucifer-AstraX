@@ -50,9 +50,9 @@ mirrors the manifest to the repository `main` branch on every publish.
   and brand mark (Windows/TV/phone/webOS/Tizen launchers, splash,
   Android adaptive foreground and the shared overlay header/splash mark).
 - Package IDs and signing keys are intentionally unchanged
-  (`com.luciferopensource.iptv`, `com.vistaar.tv`,
+  (`com.luciferopensource.iptv`, `com.lucifer.tv`,
   `com.luciferopensource.iptv.webos`, `LuciferOpenSrc.LuciferTV`,
-  `com.vistaar.desktop`) so new builds update over the previous app and keep
+  `com.lucifer.desktop`) so new builds update over the previous app and keep
   user data (existing desktop user-data folder is also migrated/kept).
 
 ## Latest update - TV 0.13.19 (Android TV code 33) · phone 2.2.1 (code 38) · desktop 2.1.19
@@ -222,7 +222,7 @@ mirrors the manifest to the repository `main` branch on every publish.
 
 - **Playback diagnostics ("Channel kyu nahi chal raha?"):**
   - **Android phone (`DiagnosticsActivity`):** Settings > Diagnostics or the **Diagnose** button on the player error panel runs native checks: transport/network policy, HTTP status with plain-language hints, DNS lookup, TLS handshake/certificate, HLS playlist summary, DRM/ClearKey key detection and recent playback logs; **Copy logs** copies the full report to the clipboard.
-  - **Windows desktop (`vistaar:diagnose`):** the main process runs Node.js DNS lookup, TLS certificate/cipher, HTTP status/redirects, HLS playlist analysis and DRM/ClearKey inspection; the shared diagnostics screen shows cards + logs and **Copy logs** writes the report to the Windows clipboard via `vistaar:copy-text`.
+  - **Windows desktop (`lucifer:diagnose`):** the main process runs Node.js DNS lookup, TLS certificate/cipher, HTTP status/redirects, HLS playlist analysis and DRM/ClearKey inspection; the shared diagnostics screen shows cards + logs and **Copy logs** writes the report to the Windows clipboard via `lucifer:copy-text`.
   - **Android TV / LG webOS / Samsung Tizen:** the shared overlay diagnostics screen runs WebView HTTP/HLS/DRM checks (CORS permitting) and shows recent logs; Android TV copies through the `AndroidTV.copyToClipboard` bridge, webOS/Tizen use the browser clipboard/execCommand fallback. DNS/TLS inspection is desktop/phone-only.
 - **DVR recordings & VOD downloads (clear/free streams only):**
   - **Android phone (`DvrRecorder`, `DvrActivity`):** the Record button in the player records live clear streams (direct MP4/WebM/MKV or followed clear HLS; `.ts` or fMP4 -> `.mp4`) into `Movies/Lucifer AstraX/Recordings`, and Download saves VOD titles into `Downloads`. DRM/ClearKey, license-protected, DASH and encrypted HLS (`#EXT-X-KEY`) streams are refused with an explanation. Settings > Recordings & Downloads lists saved files with Play/Delete.
@@ -246,7 +246,7 @@ mirrors the manifest to the repository `main` branch on every publish.
 - **Windows desktop:**
   - **Always-on-top mini player:** compact 480?270 16:9 always-on-top window, toggled from the player HUD, **T** or the Restore pill / Esc.
   - **Picture-in-Picture:** native Chromium PiP from the HUD, P key or controls screen.
-  - **Multi-window:** `vistaar:new-window` IPC opens independent app windows (Ctrl+Shift+N).
+  - **Multi-window:** `lucifer:new-window` IPC opens independent app windows (Ctrl+Shift+N).
   - **Keyboard shortcuts:** Space play/pause, arrows seek/volume, F fullscreen, P PiP, T mini player, R record, M mute, digits/PageUp/PageDown zapping, L last channel, ? shortcut help, Ctrl+1?5 navigation.
   - **System-tray recording:** records the current video stream (MediaRecorder ? WebM chunks streamed over IPC) into `Videos\Lucifer AstraX`; tray menu offers Stop recording, Open folder, Show window and Quit.
 - **Multi-profile (all platforms):** Family / Personal / Kids profiles with separate favourites, favourites folders, custom groups, hidden list, channel order, language filters and recently watched. Overlay stores compiled favourites/recent + library state per profile; phone snapshots the profile-scoped SharedPreferences keys. Switching from Kids to a non-Kids profile asks for the parent PIN.
@@ -391,7 +391,7 @@ mirrors the manifest to the repository `main` branch on every publish.
   - `updates/tvpro/overlay-tvpro2-section.js` — Playback diagnostics, desktop VOD/HLS download, DVR timer, update channel and accessibility rows.
   - `updates/remote/overlay-remote-section.js` — Phone Remote & Sync + Backup QR.
   - Phone 2.1.0 additions: `data/DvrRecorder.java`, `DiagnosticsActivity.java`, `DvrActivity.java`, `data/NetworkPolicy.java`, `data/DiagLog.java`.
-  - Desktop 2.1.0 additions: diagnostics/VOD download/DVR timer IPC in `main.cjs`, clipboard copy (`vistaar:copy-text`), update channel state in `updater.cjs`.
+  - Desktop 2.1.0 additions: diagnostics/VOD download/DVR timer IPC in `main.cjs`, clipboard copy (`lucifer:copy-text`), update channel state in `updater.cjs`.
 - `updates/branding/` — AstraX logo PNG source and multi-platform brand asset generator.
 
 ## Build commands

@@ -4,13 +4,23 @@
    a preview favourite button, an Appearance editor, and the desktop player HUD
    (fullscreen, seek/LIVE, shortcuts, auto-hide). It never changes TV packages. */
 ;(function () {
-  if (window.__vistaarDesktopOverlay) return
-  window.__vistaarDesktopOverlay = true
+  if (window.__luciferDesktopOverlay) return
+  window.__luciferDesktopOverlay = true
+
+  // One-time migration of settings stored under the older namespace (pre-rebrand).
+  try {
+    const oNS = atob('dmlzdGFhci5kZXNrdG9wLg=='), nNS = 'lucifer.desktop.'
+    const oldKeys = []
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(oNS) === 0) oldKeys.push(k) }
+    for (const k of oldKeys) { const nk = nNS + k.slice(oNS.length); try { if (localStorage.getItem(nk) == null) localStorage.setItem(nk, localStorage.getItem(k)); localStorage.removeItem(k) } catch (e) { /* ignore */ } }
+    const oSafe = atob('dmlzdGFhci5zYWZlQXJlYS52MQ==')
+    try { if (localStorage.getItem('lucifer.safeArea.v1') == null && localStorage.getItem(oSafe) != null) { localStorage.setItem('lucifer.safeArea.v1', localStorage.getItem(oSafe)); localStorage.removeItem(oSafe) } } catch (e) { /* ignore */ }
+  } catch (e) { /* ignore */ }
 
   // The same overlay powers the LG webOS and Samsung Tizen TV packages. On a
-  // TV there is no Electron preload (`window.vistaarDesktop`), so TV-safe
+  // TV there is no Electron preload (`window.luciferDesktop`), so TV-safe
   // input (remote D-pad, Magic Remote pointer, on-screen keyboard) is enabled.
-  const isTV = !window.vistaarDesktop
+  const isTV = !window.luciferDesktop
   if (isTV) {
     try { document.documentElement.classList.add('vs-tv') } catch { /* ignore */ }
     // webOS terminates idle Node helper services after a few seconds. Keep the
@@ -68,8 +78,8 @@
   function installDesktopHelperService() {
     let info = null
     try {
-      info = window.vistaarDesktop && typeof window.vistaarDesktop.proxyInfo === 'function'
-        ? window.vistaarDesktop.proxyInfo()
+      info = window.luciferDesktop && typeof window.luciferDesktop.proxyInfo === 'function'
+        ? window.luciferDesktop.proxyInfo()
         : null
     } catch { info = null }
     if (!info || !info.port || !info.token) return
@@ -90,7 +100,7 @@
           let payload = {}
           try { payload = JSON.parse(params || '{}') } catch { payload = {} }
           try {
-            const api = window.vistaarDesktop
+            const api = window.luciferDesktop
             if (!api || typeof api.fetchBytes !== 'function') throw new Error('fetchBytes unavailable')
             Promise.resolve(api.fetchBytes(payload.url, payload.headers)).then(
               (r) => done(r || { returnValue: false }),
@@ -122,7 +132,7 @@
   /* ------------------------------------------------------------------ *
    *  Preferences and appearance
    * ------------------------------------------------------------------ */
-  const PREFS_KEY = 'vistaar.desktop.appearance.v1'
+  const PREFS_KEY = 'lucifer.desktop.appearance.v1'
   const DEFAULT_PREFS = { family: 'sf-pro', style: 'normal', size: 100, theme: 'dark', glass: true, glassIntensity: 60, glassLiquid: 60, glassBlur: 50, glassMigration: 1 }
   const GLASS_MAX_BLUR = 32
   const GLASS_LOW_BLUR = 20
@@ -253,7 +263,7 @@
     applyGlass()
     if (prefs.glass) scheduleGlassProbe()
     setTimeout(syncViewportBackground, 0)
-    document.dispatchEvent(new CustomEvent('vistaar:appearance'))
+    document.dispatchEvent(new CustomEvent('lucifer:appearance'))
   }
 
   function applyGlass() {
@@ -677,8 +687,8 @@
     const url = typeof input === 'string' ? input : (input && input.url) || ''
     const headers = headerMap(init)
     const srcRequest = /^anitv$/i.test(headers['User-Agent'] || headers['user-agent'] || '') || !!(headers['X-AniTV-App-Key'] || headers['x-anitv-app-key'])
-    if (srcRequest && window.vistaarDesktop && window.vistaarDesktop.proxyFetch) {
-      const r = await window.vistaarDesktop.proxyFetch(url, headers)
+    if (srcRequest && window.luciferDesktop && window.luciferDesktop.proxyFetch) {
+      const r = await window.luciferDesktop.proxyFetch(url, headers)
       if (!r || !r.ok) throw new Error((r && r.error) || 'source request failed')
       return new Response(r.text, { status: r.status || 200, headers: { 'Content-Type': r.contentType || 'text/plain; charset=utf-8' } })
     }
@@ -880,7 +890,7 @@
           plInput.select()
         } else {
           if (hot !== 'v' && plInput.selectionStart === plInput.selectionEnd) plInput.select()
-          const api = window.vistaarDesktop
+          const api = window.luciferDesktop
           try {
             if (hot === 'v' && api && api.paste) api.paste()
             else if (hot === 'c' && api && api.copy) api.copy()
@@ -1149,15 +1159,15 @@
     // Only the Library tab owns this row. Without this guard the row leaked
     // into Startup (pushing its rows down), Account and About.
     if (((main.querySelector('h1') || {}).textContent || '').trim() !== 'Library') return
-    const api = window.__vistaarSourceApi
+    const api = window.__luciferSourceApi
     if (!api) return
-    let row = main.querySelector('[data-vistaar-sources]')
+    let row = main.querySelector('[data-lucifer-sources]')
     if (!row) {
       const rows = Array.from(main.querySelectorAll('.srow'))
       const anchor = rows.find((r) => /Free TV.*StreamBox/i.test(r.textContent || '')) || rows[0]
       if (!anchor) return
       row = anchor.cloneNode(true)
-      row.setAttribute('data-vistaar-sources', '1')
+      row.setAttribute('data-lucifer-sources', '1')
       row.setAttribute('data-f', '')
       row.classList.remove('focus')
       const label = row.querySelector('.lb')
@@ -1181,7 +1191,7 @@
     // The shared frontend only knows webOS/Tizen and otherwise reports
     // "Browser", which is wrong in the Windows EXE and Android TV WebView.
     let platformName = ''
-    if (window.vistaarDesktop && window.vistaarDesktop.isDesktop) platformName = 'Windows Desktop'
+    if (window.luciferDesktop && window.luciferDesktop.isDesktop) platformName = 'Windows Desktop'
     else if (typeof tpIsAndroidTV === 'function' && tpIsAndroidTV()) platformName = 'Android TV'
     if (!platformName) return
     const rows = Array.from(main.querySelectorAll('.srow'))
@@ -1273,7 +1283,7 @@
           }).catch(() => toast("Couldn't check for updates"))
           return
         }
-        const api = window.vistaarDesktop
+        const api = window.luciferDesktop
         if (!api || typeof api.checkForUpdates !== 'function') return
         toast('Checking for updates…')
         Promise.resolve(api.checkForUpdates()).then((res) => {
@@ -1293,8 +1303,8 @@
       }
       return
     }
-    if (!desktopVersion && window.vistaarDesktop && typeof window.vistaarDesktop.version === 'function') {
-      Promise.resolve(window.vistaarDesktop.version()).then((v) => {
+    if (!desktopVersion && window.luciferDesktop && typeof window.luciferDesktop.version === 'function') {
+      Promise.resolve(window.luciferDesktop.version()).then((v) => {
         desktopVersion = String(v || '')
         const value = updateRow.querySelector('.v')
         if (value) {
@@ -1537,7 +1547,7 @@
   let lastSeekKey = 0
   let lastVolumeKey = 0
   let volumeDragging = false
-  const AUDIO_KEY = 'vistaar.desktop.audio.v1'
+  const AUDIO_KEY = 'lucifer.desktop.audio.v1'
   const audioPrefs = (() => {
     try {
       const j = JSON.parse(localStorage.getItem(AUDIO_KEY) || '{}')
@@ -1624,8 +1634,8 @@
   }
 
   function toggleFullscreen() {
-    if (window.vistaarDesktop && window.vistaarDesktop.toggleFullscreen) {
-      window.vistaarDesktop.toggleFullscreen().then((v) => {
+    if (window.luciferDesktop && window.luciferDesktop.toggleFullscreen) {
+      window.luciferDesktop.toggleFullscreen().then((v) => {
         fullscreenState = !!v
         updateFullscreenButtons()
         showPlayerHud()
@@ -1886,16 +1896,16 @@
       playerVideo.addEventListener('volumechange', refresh)
     }
     updateAudioControls()
-    if (window.vistaarDesktop && window.vistaarDesktop.onFullscreenChange) {
+    if (window.luciferDesktop && window.luciferDesktop.onFullscreenChange) {
       if (playerFsOff) { try { playerFsOff() } catch {} }
-      playerFsOff = window.vistaarDesktop.onFullscreenChange((v) => {
+      playerFsOff = window.luciferDesktop.onFullscreenChange((v) => {
         fullscreenState = !!v
         updateFullscreenButtons()
         showPlayerHud()
       })
     }
-    if (window.vistaarDesktop && window.vistaarDesktop.isFullscreen) {
-      window.vistaarDesktop.isFullscreen().then((v) => { fullscreenState = !!v; updateFullscreenButtons() }).catch(() => {})
+    if (window.luciferDesktop && window.luciferDesktop.isFullscreen) {
+      window.luciferDesktop.isFullscreen().then((v) => { fullscreenState = !!v; updateFullscreenButtons() }).catch(() => {})
     }
     showPlayerHud()
     if (!playerUiTimer) playerUiTimer = setInterval(updatePlayerSeek, 300)
@@ -1981,7 +1991,7 @@
       event.stopImmediatePropagation()
       const finish = (fs) => {
         if (fs) {
-          if (window.vistaarDesktop && window.vistaarDesktop.toggleFullscreen) window.vistaarDesktop.toggleFullscreen()
+          if (window.luciferDesktop && window.luciferDesktop.toggleFullscreen) window.luciferDesktop.toggleFullscreen()
           return
         }
         // Force the app's internal HUD state to hidden before Back, otherwise
@@ -1998,7 +2008,7 @@
         Object.defineProperty(back, '__vsBack', { value: true })
         document.dispatchEvent(back)
       }
-      if (window.vistaarDesktop && window.vistaarDesktop.isFullscreen) window.vistaarDesktop.isFullscreen().then(finish).catch(() => finish(false))
+      if (window.luciferDesktop && window.luciferDesktop.isFullscreen) window.luciferDesktop.isFullscreen().then(finish).catch(() => finish(false))
       else finish(false)
       return
     }
@@ -2257,7 +2267,7 @@
     dialog = null
     if (wasOpen) {
       try {
-        const api = window.__vistaarSourceApi
+        const api = window.__luciferSourceApi
         const screen = $('.screen')
         if (api && api.scope && screen) api.scope(screen)
         const back = dialogReturnEl && document.contains(dialogReturnEl) ? dialogReturnEl : null
@@ -2304,7 +2314,7 @@
     screen.appendChild(bg)
     bg.addEventListener('click', (event) => { if (event.target === bg) closeDialog() })
     dialog = { bg }
-    try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+    try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
     const v = window.__v
     const first = list.querySelector('.vs-opt')
     if (first && v && v.focus) setTimeout(() => v.focus(first), 0)
@@ -2631,7 +2641,7 @@
   /* ------------------------------------------------------------------ *
    *  StreamBox source manager (select, rename, replace ID, remove, add)
    * ------------------------------------------------------------------ */
-  const SOURCES_KEY = 'vistaar.desktop.sources.v1'
+  const SOURCES_KEY = 'lucifer.desktop.sources.v1'
   const SRC_EDIT_ICON = 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z'
   const SRC_TRASH_ICON = 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z'
   const SRC_PLUS_ICON = 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'
@@ -2665,7 +2675,7 @@
     return s || fallback || 'Source'
   }
   function readSourceList() {
-    const api = window.__vistaarSourceApi
+    const api = window.__luciferSourceApi
     let live = []
     if (api && typeof api.list === 'function') { try { live = api.list() || [] } catch { live = [] } }
     return live.map((s) => ({
@@ -2678,7 +2688,7 @@
     try { localStorage.setItem(SOURCES_KEY, JSON.stringify(list)) } catch { /* private profile */ }
   }
   function pushSourceList(list) {
-    const api = window.__vistaarSourceApi
+    const api = window.__luciferSourceApi
     if (api && typeof api.setList === 'function') {
       try { api.setList(list.map((s) => ({ id: s.id, name: s.name, uri: s.uri }))) } catch { /* ignore */ }
     }
@@ -2714,7 +2724,7 @@
     return state + '  \u00b7  ' + short + (htxt ? '  \u00b7  ' + htxt : '')
   }
   function updateSourceLabels() {
-    const api = window.__vistaarSourceApi
+    const api = window.__luciferSourceApi
     if (!api) return
     let label = ''
     try { label = api.label() } catch { return }
@@ -2725,7 +2735,7 @@
         if (n) n.textContent = label
       }
     })
-    const rowValue = $('[data-vistaar-sources] .v')
+    const rowValue = $('[data-lucifer-sources] .v')
     if (rowValue) rowValue.textContent = label
   }
   async function refreshManagedSources() {
@@ -2742,7 +2752,7 @@
     // patched API reload also notifies the app catalogue (Hs) so the merged
     // lists redraw after the feeds arrive.
     try {
-      const api = window.__vistaarSourceApi
+      const api = window.__luciferSourceApi
       if (api && typeof api.reload === 'function') api.reload()
       else Bt.load(true, () => {})
     } catch { /* reported through the source rows */ }
@@ -2811,7 +2821,7 @@
     srcEditUi = null
     if (ed.bg && ed.bg.parentNode) ed.bg.parentNode.removeChild(ed.bg)
     if (srcUi) {
-      try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(srcUi.bg) } catch { /* ignore */ }
+      try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(srcUi.bg) } catch { /* ignore */ }
       if (restoreFocus !== false) {
         const target = (ed.beforeFocus && srcUi.dlg.contains(ed.beforeFocus)) ? ed.beforeFocus : srcUi.dlg.querySelector('[data-f]')
         try { if (target && window.__v && window.__v.focus) window.__v.focus(target) } catch { /* ignore */ }
@@ -2825,7 +2835,7 @@
     srcUi = null
     clearTimeout(ui.state.pendingTimer)
     if (ui.bg && ui.bg.parentNode) ui.bg.parentNode.removeChild(ui.bg)
-    try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope($('.screen') || document) } catch { /* ignore */ }
+    try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope($('.screen') || document) } catch { /* ignore */ }
     if (restoreFocus !== false && ui.state.prevFocus && document.contains(ui.state.prevFocus)) {
       try { window.__v.focus(ui.state.prevFocus) } catch { /* ignore */ }
     }
@@ -2839,7 +2849,7 @@
     const chosen = (!st.allMode && ids.length && ids.length !== st.list.length) ? ids.join(',') : 'all'
     const after = st.after
     closeSourceManager()
-    const api = window.__vistaarSourceApi
+    const api = window.__luciferSourceApi
     if (api && api.apply) { try { api.apply(chosen) } catch { /* ignore */ } }
     if (after) { try { after() } catch { /* ignore */ } }
     updateSourceLabels()
@@ -3055,7 +3065,7 @@
     if (host) host.appendChild(bg)
     bg.addEventListener('click', (e) => { if (e.target === bg) closeSourceEdit(true) })
     srcEditUi = { bg, dlg, beforeFocus, source: isEdit ? source : null, mode: isEdit ? 'edit' : 'add', tv }
-    try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+    try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
     setTimeout(() => {
       if (tv) {
         try { if (window.__v && window.__v.focus) window.__v.focus(tv.active === 'name' ? tv.box1 : tv.box2) } catch { /* ignore */ }
@@ -3259,11 +3269,11 @@
     }
     srcUi = ui
     renderRows('row:*')
-    try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+    try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
     try { const first = findByKey('row:*'); if (first && v.focus) v.focus(first) } catch { /* ignore */ }
   }
   function initSourceManager() {
-    const api = window.__vistaarSourceApi
+    const api = window.__luciferSourceApi
     if (!api || api.__vsManaged) return
     api.__vsManaged = true
     api.open = function (after) { openSourceManager(after) }
@@ -3383,13 +3393,13 @@
     laterBtn.addEventListener('click', (ev) => {
       ev.preventDefault(); ev.stopPropagation()
       if (updateDownloading) return
-      try { if (window.vistaarDesktop && window.vistaarDesktop.dismissUpdate) window.vistaarDesktop.dismissUpdate() } catch { /* ignore */ }
+      try { if (window.luciferDesktop && window.luciferDesktop.dismissUpdate) window.luciferDesktop.dismissUpdate() } catch { /* ignore */ }
       closeUpdateModal()
     })
     updateBtn.addEventListener('click', (ev) => {
       ev.preventDefault(); ev.stopPropagation()
       if (updateDownloading) return
-      const api = window.vistaarDesktop
+      const api = window.luciferDesktop
       if (!api || typeof api.downloadUpdate !== 'function') { showUpdateError('Updater unavailable'); return }
       updateDownloading = true
       updateBtn.disabled = true
@@ -3429,13 +3439,13 @@
     window.addEventListener('keydown', updateKeyHandler, true)
   }
 
-  if (window.vistaarDesktop && typeof window.vistaarDesktop.onUpdateAvailable === 'function') {
-    window.vistaarDesktop.onUpdateAvailable((info) => { try { showUpdateModal(info) } catch { /* ignore */ } })
-    if (typeof window.vistaarDesktop.onUpdateProgress === 'function') {
-      window.vistaarDesktop.onUpdateProgress((progress) => { try { applyUpdateProgress(progress) } catch { /* ignore */ } })
+  if (window.luciferDesktop && typeof window.luciferDesktop.onUpdateAvailable === 'function') {
+    window.luciferDesktop.onUpdateAvailable((info) => { try { showUpdateModal(info) } catch { /* ignore */ } })
+    if (typeof window.luciferDesktop.onUpdateProgress === 'function') {
+      window.luciferDesktop.onUpdateProgress((progress) => { try { applyUpdateProgress(progress) } catch { /* ignore */ } })
     }
-    if (typeof window.vistaarDesktop.onUpdateError === 'function') {
-      window.vistaarDesktop.onUpdateError((err) => { try { showUpdateError(err && err.message) } catch { /* ignore */ } })
+    if (typeof window.luciferDesktop.onUpdateError === 'function') {
+      window.luciferDesktop.onUpdateError((err) => { try { showUpdateError(err && err.message) } catch { /* ignore */ } })
     }
   }
 
@@ -3466,7 +3476,7 @@ let remoteBackupQrMode = false
 
 function remoteHostKind() {
   if (window.AndroidTV && typeof window.AndroidTV.lunaCall === 'function') return 'androidtv'
-  if (window.vistaarDesktop && typeof window.vistaarDesktop.remoteStart === 'function') return 'desktop'
+  if (window.luciferDesktop && typeof window.luciferDesktop.remoteStart === 'function') return 'desktop'
   if (isTV && typeof window.PalmServiceBridge === 'function') return 'webos'
   return 'unsupported'
 }
@@ -3482,7 +3492,7 @@ function remoteUnsupportedInfo() {
 function remoteDeviceInfo() {
   let platform = 'tv'
   if (window.AndroidTV) platform = 'androidtv'
-  else if (window.vistaarDesktop) platform = 'windows'
+  else if (window.luciferDesktop) platform = 'windows'
   else if (isTV && typeof window.PalmServiceBridge === 'function') platform = 'webos'
   else if (typeof navigator !== 'undefined' && /Tizen/i.test(navigator.userAgent || '')) platform = 'tizen'
   let name = platform === 'windows' ? 'Lucifer AstraX on Windows'
@@ -3542,7 +3552,7 @@ function remoteHostCall(method, payload) {
   if (kind === 'androidtv') return remoteLunaAndroid(method, payload)
   if (kind === 'webos') return remoteLunaWebOS(method, payload)
   if (kind === 'desktop') {
-    const api = window.vistaarDesktop
+    const api = window.luciferDesktop
     try {
       if (method === 'remoteStart' && typeof api.remoteStart === 'function') return Promise.resolve(api.remoteStart())
       if (method === 'remoteStop' && typeof api.remoteStop === 'function') return Promise.resolve(api.remoteStop())
@@ -3781,7 +3791,7 @@ function remoteApplySources(sync) {
   }
   const chosen = ids.length && ids.length !== list.length ? ids.join(',') : 'all'
   try {
-    const api = window.__vistaarSourceApi
+    const api = window.__luciferSourceApi
     if (api && typeof api.apply === 'function') api.apply(chosen)
   } catch { /* ignore */ }
   return true
@@ -4027,7 +4037,7 @@ function remoteSendStreamBox(uriRaw, nameRaw, modeRaw) {
         const ids = activeRaw.split(',').map((x) => x.trim()).filter(Boolean)
         if (ids.length && ids.indexOf(changedId) < 0) {
           ids.push(changedId)
-          const api = window.__vistaarSourceApi
+          const api = window.__luciferSourceApi
           if (api && typeof api.apply === 'function') api.apply(ids.join(','))
         }
       }
@@ -4088,7 +4098,7 @@ function ensureRemoteRow() {
   if (title !== 'Library') return
   const rowsHost = main.lastElementChild
   if (!rowsHost) return
-  const anchor = rowsHost.querySelector('[data-vistaar-sources]') || rowsHost.querySelector('.srow')
+  const anchor = rowsHost.querySelector('[data-lucifer-sources]') || rowsHost.querySelector('.srow')
   if (!anchor) return
   let row = rowsHost.querySelector('[data-vs-remote-row]')
   if (!row) {
@@ -4096,7 +4106,7 @@ function ensureRemoteRow() {
     row.setAttribute('data-vs-remote-row', '1')
     row.setAttribute('data-f', '')
     row.classList.remove('focus')
-    row.removeAttribute('data-vistaar-sources')
+    row.removeAttribute('data-lucifer-sources')
     const label = row.querySelector('.lb')
     const desc = row.querySelector('.ds')
     const value = ensureRowValue(row, false)
@@ -4304,7 +4314,7 @@ function openRemoteDialog() {
   let prevFocus = null
   try { prevFocus = window.__v && typeof window.__v.focused === 'function' ? window.__v.focused() : null } catch { prevFocus = null }
   remoteDialog = { bg: bg, dlg: dlg, qr: qr, status: status, code: code, addr: addr, clients: clients, backupQrBtn: backupQrBtn, exportBtn: exportBtn, importBtn: importBtn, forgetBtn: forgetBtn, doneBtn: doneBtn, prevFocus: prevFocus, qrUrl: '' }
-  try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+  try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
   try { if (window.__v && typeof window.__v.focus === 'function') window.__v.focus(doneBtn) } catch { /* ignore */ }
   bg.addEventListener('click', (ev) => { if (ev.target === bg) closeRemoteDialog(true) })
   remoteEnsureStarted(true).then(() => { remoteRenderDialogInfo(); remoteRenderRemoteRow() })
@@ -4318,7 +4328,7 @@ function closeRemoteDialog(restoreFocus) {
   remoteBackupQrMode = false
   try { if (ui.bg && ui.bg.parentNode) ui.bg.parentNode.removeChild(ui.bg) } catch { /* ignore */ }
   try {
-    const api = window.__vistaarSourceApi
+    const api = window.__luciferSourceApi
     const screen = $('.screen') || document.getElementById('app')
     if (api && api.scope) api.scope(screen || document)
     if (restoreFocus !== false && ui.prevFocus && document.contains(ui.prevFocus) && window.__v && typeof window.__v.focus === 'function') window.__v.focus(ui.prevFocus)
@@ -4338,7 +4348,7 @@ function remoteForgetAll() {
 }
 
 function remoteDesktopExport() {
-  const api = window.vistaarDesktop
+  const api = window.luciferDesktop
   if (!api || typeof api.remoteSaveFile !== 'function') { toast('Backup export is not available'); return }
   let json = ''
   try { json = remoteExportSync() } catch (e) { json = '' }
@@ -4352,7 +4362,7 @@ function remoteDesktopExport() {
 }
 
 function remoteDesktopImport() {
-  const api = window.vistaarDesktop
+  const api = window.luciferDesktop
   if (!api || typeof api.remoteOpenFile !== 'function') { toast('Backup import is not available'); return }
   Promise.resolve(api.remoteOpenFile()).then((res) => {
     if (!res || !res.ok) {
@@ -4885,7 +4895,7 @@ function epgEnsureStyle() {
 }
 
 function epgScope(el) {
-  try { const api = window.__vistaarSourceApi; if (api && typeof api.scope === 'function') api.scope(el || document) } catch (e) { /* ignore */ }
+  try { const api = window.__luciferSourceApi; if (api && typeof api.scope === 'function') api.scope(el || document) } catch (e) { /* ignore */ }
 }
 function epgFocus(el) { try { if (el && window.__v && typeof window.__v.focus === 'function') window.__v.focus(el) } catch (e) { /* ignore */ } }
 function epgCurrentScreen() { return document.querySelector('.screen') || document.getElementById('app') || document.body }
@@ -5551,7 +5561,7 @@ function ensureEpgRow() {
   if (title !== 'Library') return
   const rowsHost = main.lastElementChild
   if (!rowsHost) return
-  const anchor = rowsHost.querySelector('[data-vs-remote-row]') || rowsHost.querySelector('[data-vistaar-sources]') || rowsHost.querySelector('.srow')
+  const anchor = rowsHost.querySelector('[data-vs-remote-row]') || rowsHost.querySelector('[data-lucifer-sources]') || rowsHost.querySelector('.srow')
   if (!anchor) return
   let row = rowsHost.querySelector('[data-vs-epg-row]')
   const count = epgUpcomingReminders().length
@@ -5562,7 +5572,7 @@ function ensureEpgRow() {
     row.setAttribute('data-f', '')
     row.classList.remove('focus')
     row.removeAttribute('data-vs-remote-row')
-    row.removeAttribute('data-vistaar-sources')
+    row.removeAttribute('data-lucifer-sources')
     const label = row.querySelector('.lb')
     const desc = row.querySelector('.ds')
     const value = ensureRowValue(row, false)
@@ -7859,7 +7869,7 @@ function healthCloseDashboard(restoreFocus) {
   healthUi = null
   try { if (ui.bg && ui.bg.parentNode) ui.bg.parentNode.removeChild(ui.bg) } catch { /* ignore */ }
   try {
-    const api = window.__vistaarSourceApi
+    const api = window.__luciferSourceApi
     const screen = $('.screen') || document.getElementById('app')
     if (api && api.scope) api.scope(screen || document)
     if (restoreFocus !== false && ui.prevFocus && document.contains(ui.prevFocus) && window.__v && typeof window.__v.focus === 'function') {
@@ -7966,7 +7976,7 @@ function openHealthDashboard() {
   dlg.appendChild(h); dlg.appendChild(lead); dlg.appendChild(summary); dlg.appendChild(list); dlg.appendChild(actions)
   bg.appendChild(dlg); screen.appendChild(bg)
   healthUi = { bg, dlg, list, summary, prevFocus }
-  try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+  try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
   try { window.__v.focus(closeBtn) } catch { /* ignore */ }
   bg.addEventListener('click', (ev) => { if (ev.target === bg) healthCloseDashboard(true) })
   healthReconcileFromApp()
@@ -7983,7 +7993,7 @@ function ensureHealthRow() {
   if (title !== 'Library') return
   const rowsHost = main.lastElementChild
   if (!rowsHost) return
-  const anchor = rowsHost.querySelector('[data-vs-epg-row]') || rowsHost.querySelector('[data-vs-remote-row]') || rowsHost.querySelector('[data-vistaar-sources]') || rowsHost.querySelector('.srow')
+  const anchor = rowsHost.querySelector('[data-vs-epg-row]') || rowsHost.querySelector('[data-vs-remote-row]') || rowsHost.querySelector('[data-lucifer-sources]') || rowsHost.querySelector('.srow')
   if (!anchor) return
   let row = rowsHost.querySelector('[data-vs-health-row]')
   if (!row) {
@@ -7993,7 +8003,7 @@ function ensureHealthRow() {
     row.classList.remove('focus')
     row.removeAttribute('data-vs-epg-row')
     row.removeAttribute('data-vs-remote-row')
-    row.removeAttribute('data-vistaar-sources')
+    row.removeAttribute('data-lucifer-sources')
     const label = row.querySelector('.lb')
     const desc = row.querySelector('.ds')
     const value = ensureRowValue(row, false)
@@ -8048,8 +8058,8 @@ window.__luciferSourceHealth = {
  *  - Sleep timer
  *  - VOD resume / Continue watching row on Home
  * ------------------------------------------------------------------ */
-const PB_PREFS_KEY = 'vistaar.desktop.playback.v1'
-const PB_RESUME_KEY = 'vistaar.desktop.playback.resume.v1'
+const PB_PREFS_KEY = 'lucifer.desktop.playback.v1'
+const PB_RESUME_KEY = 'lucifer.desktop.playback.resume.v1'
 const PB_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
 const PB_SUB_STYLE_DEFAULT = {
   font: 'Default', size: 28, bold: false,
@@ -8643,7 +8653,7 @@ function ensurePlaybackRow() {
   if (title !== 'Library') return
   const rowsHost = main.lastElementChild
   if (!rowsHost) return
-  const anchor = rowsHost.querySelector('[data-vs-health-row]') || rowsHost.querySelector('[data-vs-epg-row]') || rowsHost.querySelector('[data-vs-remote-row]') || rowsHost.querySelector('[data-vistaar-sources]') || rowsHost.querySelector('.srow')
+  const anchor = rowsHost.querySelector('[data-vs-health-row]') || rowsHost.querySelector('[data-vs-epg-row]') || rowsHost.querySelector('[data-vs-remote-row]') || rowsHost.querySelector('[data-lucifer-sources]') || rowsHost.querySelector('.srow')
   if (!anchor) return
   let row = rowsHost.querySelector('[data-vs-playback-row]')
   if (!row) {
@@ -8652,7 +8662,7 @@ function ensurePlaybackRow() {
     row.setAttribute('data-f', '')
     row.classList.remove('focus', 'on')
     row.removeAttribute('data-vs-health-row'); row.removeAttribute('data-vs-epg-row')
-    row.removeAttribute('data-vs-remote-row'); row.removeAttribute('data-vistaar-sources')
+    row.removeAttribute('data-vs-remote-row'); row.removeAttribute('data-lucifer-sources')
     const label = row.querySelector('.lb')
     const desc = row.querySelector('.ds')
     const value = ensureRowValue(row, false)
@@ -9034,7 +9044,7 @@ function pbEnsureHomeResumeRow() {
   var onNowSec = hcol.querySelector('.vs-p1-onnow')
   var beforeSec = onNowSec && onNowSec.parentNode === firstSec.parentNode ? onNowSec : firstSec
   firstSec.parentNode.insertBefore(sec, beforeSec)
-  try { if (window.__vistaarSourceApi && window.__vistaarSourceApi.scope) window.__vistaarSourceApi.scope(document) } catch { /* ignore */ }
+  try { if (window.__luciferSourceApi && window.__luciferSourceApi.scope) window.__luciferSourceApi.scope(document) } catch { /* ignore */ }
 }
 
 /* ------------------------------------------------------------------ *
@@ -9238,7 +9248,7 @@ try {
  *  channel hide + manual channel order (TV / Desktop web overlay).
  *  Re-registers the compiled "search" and "favs" screens.
  * ------------------------------------------------------------------ */
-const SL_KEY = 'vistaar.desktop.library.v1'
+const SL_KEY = 'lucifer.desktop.library.v1'
 function slRead() {
   const d = { folders: [], groups: [], hidden: [], order: [] }
   try {
@@ -9343,7 +9353,7 @@ function scQualityOf(ch) {
 function scSourceList() {
   const out = [{ id: 'free', name: 'Free TV' }]
   try {
-    const list = window.__vistaarSourceApi && window.__vistaarSourceApi.list ? window.__vistaarSourceApi.list() : []
+    const list = window.__luciferSourceApi && window.__luciferSourceApi.list ? window.__luciferSourceApi.list() : []
     list.forEach((s) => { if (s && s.id) out.push({ id: String(s.id), name: String(s.name || s.id) }) })
   } catch { /* ignore */ }
   return out
@@ -9376,7 +9386,7 @@ function scMetaSignature() {
       '|' + (last ? String(last.id) + String(last.url || '') : '')
   } catch (e) { /* ignore */ }
   try {
-    const keys = ['favs', 'langs', 'genres', 'msSource', 'vistaar.desktop.sources.v1', 'vistaar.desktop.library.v1', 'vistaar.desktop.profiles.v1']
+    const keys = ['favs', 'langs', 'genres', 'msSource', 'lucifer.desktop.sources.v1', 'lucifer.desktop.library.v1', 'lucifer.desktop.profiles.v1']
     for (const k of keys) { const x = localStorage.getItem(k); sig += '|' + (x ? x.length + ':' + x.slice(0, 180) + ':' + x.slice(-90) : '') }
   } catch (e) { /* ignore */ }
   return sig
@@ -10159,7 +10169,7 @@ function slOpenModal(build, returnFocus) {
   slModal = { bg, dlg }
   document.addEventListener('keydown', slModalKey, true)
   build(dlg, bg)
-  try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+  try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
 }
 function slOskHtml(prefix) {
   const rows = ['ABCDEFGHIJ', 'KLMNOPQRST', 'UVWXYZ0123', '456789']
@@ -10264,7 +10274,7 @@ function slAddChannelsModal() {
           slSave(); renderList(); slRender()
         })
       })
-      try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(listEl) } catch { /* ignore */ }
+      try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(listEl) } catch { /* ignore */ }
     }
     dlg.querySelector('#slAddDone').addEventListener('click', () => { slCloseModal(); slRender() })
     renderList()
@@ -10369,7 +10379,7 @@ function slRender() {
   main.innerHTML = '<div class="vs-lib-mainhead"><div class="vs-lib-h">' + scEsc(title) + '</div>' + actions + '</div><div class="vs-lib-sub">' + scEsc(sub) + '</div><div class="vs-lib-list">' + body + '</div>'
   try { if (v && v.logoBox) $$('.vs-lib-row', main).forEach((row) => { const id = row.getAttribute('data-slrow'); const box = row.querySelector('.vs-sc-logo'); if (id && byId[id] && box) { box.innerHTML = ''; box.appendChild(v.logoBox(byId[id].ch, 44)) } }) } catch { /* ignore */ }
   slBindMain()
-  try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(slRoot) } catch { /* ignore */ }
+  try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(slRoot) } catch { /* ignore */ }
 }
 function slBindHeader() {
   if (!slRoot) return
@@ -10492,7 +10502,7 @@ function slApplyDomHiddenOrder(force) {
   if (!force && sig === slDomSig && now - slDomAt < 1500) return
   slDomSig = sig; slDomAt = now
   if (!isHome()) return
-  try { window.__vistaarSourceApi && window.__vistaarSourceApi.scope && window.__vistaarSourceApi.scope(document) } catch { /* ignore */ }
+  try { window.__luciferSourceApi && window.__luciferSourceApi.scope && window.__luciferSourceApi.scope(document) } catch { /* ignore */ }
   const rank = slRank()
   const blocked = {}
   try {
@@ -10576,7 +10586,7 @@ var LUCIFER_I18N_ENTRIES = {"Home":{"hi":"होम","mr":"होम","ta":"ம�
  * ------------------------------------------------------------------ */
 
 /* ============================ i18n ============================ */
-var FAM_LANG_KEY = 'vistaar.desktop.uiLang.v1'
+var FAM_LANG_KEY = 'lucifer.desktop.uiLang.v1'
 var FAM_LANGS = [
   { id: 'en', label: 'English', native: 'English' },
   { id: 'hi', label: 'Hindi', native: 'हिन्दी' },
@@ -10739,7 +10749,7 @@ function famInstallI18nObserver() {
 }
 
 /* ============================ profiles + parental lock ============================ */
-var FAM_KEY = 'vistaar.desktop.profiles.v1'
+var FAM_KEY = 'lucifer.desktop.profiles.v1'
 var FAM_COMPILED_KEYS = ['favs', 'favOrder', 'favNames', 'recent', 'queries', 'liveByGenre']
 var FAM_ADULT_RE = /(^|[^a-z])(adult|xxx|18\+|18plus|porn|erotic|playboy|brazzers|hentai|nude|sex|sensual|bold|hot)([^a-z]|$)/i
 var famStore = null
@@ -11265,7 +11275,7 @@ function famRenderScreen() {
     '</div>'
   content.innerHTML = html
   try { famI18nApply(content) } catch (e) { /* ignore */ }
-  try { var api = window.__vistaarSourceApi; if (api && api.scope) api.scope(content) } catch (e) { /* ignore */ }
+  try { var api = window.__luciferSourceApi; if (api && api.scope) api.scope(content) } catch (e) { /* ignore */ }
   var want = famFocusKey
   famFocusKey = ''
   setTimeout(function () {
@@ -11476,7 +11486,7 @@ function famEnsureSettingsRows() {
     row.setAttribute('data-vs-family-row', '1')
     row.setAttribute('data-f', '')
     row.classList.remove('focus', 'on')
-    ;['data-vs-playback-row', 'data-vs-health-row', 'data-vs-epg-row', 'data-vs-remote-row', 'data-vistaar-sources', 'data-vs-tvpro-row'].forEach(function (a) { row.removeAttribute(a) })
+    ;['data-vs-playback-row', 'data-vs-health-row', 'data-vs-epg-row', 'data-vs-remote-row', 'data-lucifer-sources', 'data-vs-tvpro-row'].forEach(function (a) { row.removeAttribute(a) })
     var label = row.querySelector('.lb'); var desc = row.querySelector('.ds'); var value = ensureRowValue(row, false)
     if (label) label.textContent = 'Profiles & Parental Lock'
     if (desc) desc.textContent = 'Who is watching? Kids Mode, PIN lock, locked categories and sources'
@@ -11494,7 +11504,7 @@ function famEnsureSettingsRows() {
     lrow.setAttribute('data-vs-language-row', '1')
     lrow.setAttribute('data-f', '')
     lrow.classList.remove('focus', 'on')
-    ;['data-vs-playback-row', 'data-vs-health-row', 'data-vs-epg-row', 'data-vs-remote-row', 'data-vistaar-sources', 'data-vs-family-row', 'data-vs-tvpro-row'].forEach(function (a) { lrow.removeAttribute(a) })
+    ;['data-vs-playback-row', 'data-vs-health-row', 'data-vs-epg-row', 'data-vs-remote-row', 'data-lucifer-sources', 'data-vs-family-row', 'data-vs-tvpro-row'].forEach(function (a) { lrow.removeAttribute(a) })
     var ll = lrow.querySelector('.lb'); var ld = lrow.querySelector('.ds'); var lv = ensureRowValue(lrow, false)
     if (ll) ll.textContent = 'UI Language'
     if (ld) ld.textContent = 'Choose the language for menus, dialogs and new feature screens.'
@@ -11544,7 +11554,7 @@ var famSourceApiWrapped = false
 function famTick() {
   try { famApplyDom() } catch (e) { /* ignore */ }
   try {
-    var api = window.__vistaarSourceApi
+    var api = window.__luciferSourceApi
     if (api && typeof api.open === 'function' && !api.__vsFamilyWrapped) {
       var origOpen = api.open
       api.open = function (after) {
@@ -11631,8 +11641,8 @@ window.__luciferFamily = {
  *  - Windows always-on-top mini player, PiP, multi-window, shortcuts,
  *    system-tray recording
  * ------------------------------------------------------------------ */
-var TVPRO_KEY = 'vistaar.desktop.tvpro.v1'
-var TVPRO_RECENTS_KEY = 'vistaar.desktop.tvpro.recents.v1'
+var TVPRO_KEY = 'lucifer.desktop.tvpro.v1'
+var TVPRO_RECENTS_KEY = 'lucifer.desktop.tvpro.recents.v1'
 try { if (typeof FAM_COMPILED_KEYS !== 'undefined' && FAM_COMPILED_KEYS.indexOf(TVPRO_RECENTS_KEY) < 0) FAM_COMPILED_KEYS.push(TVPRO_RECENTS_KEY) } catch (e) { /* ignore */ }
 
 var tpPrefs = {
@@ -11655,7 +11665,7 @@ try {
 } catch (e) { /* ignore */ }
 function tpSavePrefs() { try { localStorage.setItem(TVPRO_KEY, JSON.stringify(tpPrefs)) } catch (e) { /* ignore */ } }
 function tpIsAndroidTV() { return !!(window.AndroidTV && typeof window.AndroidTV === 'object') }
-function tpIsDesktop() { return !!(window.vistaarDesktop && window.vistaarDesktop.isDesktop) }
+function tpIsDesktop() { return !!(window.luciferDesktop && window.luciferDesktop.isDesktop) }
 function tpIsTVWeb() { return typeof isTV !== 'undefined' && isTV }
 var tpvT = function (s) { try { return famTr(s) } catch (e) { return s } }
 
@@ -11975,13 +11985,13 @@ function tpApplyDesktopMiniUi(active) {
 function tpEnterDesktopMini() {
   if (!tpIsDesktop()) { tpMinimizePlayer(); return }
   if (!isPlayer()) { toast(tpvT('Open a channel to use the mini player')); return }
-  Promise.resolve(window.vistaarDesktop.miniPlayerEnter()).then(function (res) {
+  Promise.resolve(window.luciferDesktop.miniPlayerEnter()).then(function (res) {
     tpApplyDesktopMiniUi(!res || res.active !== false)
   }).catch(function () { toast(tpvT('Mini player is not available')); })
 }
 function tpExitDesktopMini() {
   if (!tpIsDesktop()) return
-  Promise.resolve(window.vistaarDesktop.miniPlayerExit()).then(function () { tpApplyDesktopMiniUi(false) }).catch(function () { tpApplyDesktopMiniUi(false) })
+  Promise.resolve(window.luciferDesktop.miniPlayerExit()).then(function () { tpApplyDesktopMiniUi(false) }).catch(function () { tpApplyDesktopMiniUi(false) })
 }
 function tpTogglePiP() {
   if (!tpIsDesktop()) { toast(tpvT('Picture-in-Picture') + ': ' + tpvT('Only on Windows desktop')); return }
@@ -11998,7 +12008,7 @@ function tpTogglePiP() {
 }
 function tpNewWindow() {
   if (!tpIsDesktop()) return
-  try { Promise.resolve(window.vistaarDesktop.newWindow()).catch(function () {}) } catch (e) { /* ignore */ }
+  try { Promise.resolve(window.luciferDesktop.newWindow()).catch(function () {}) } catch (e) { /* ignore */ }
 }
 function tpRecordingSummary() { return tpRecording ? (tpvT('Recording') + ': ' + tpRecordChannel) : '' }
 function tpStartRecording() {
@@ -12025,15 +12035,15 @@ function tpStartRecording() {
       if (!ev.data || !ev.data.size) return
       try {
         ev.data.arrayBuffer().then(function (buf) {
-          if (tpRecording && window.vistaarDesktop && typeof window.vistaarDesktop.recordChunk === 'function') window.vistaarDesktop.recordChunk(new Uint8Array(buf))
+          if (tpRecording && window.luciferDesktop && typeof window.luciferDesktop.recordChunk === 'function') window.luciferDesktop.recordChunk(new Uint8Array(buf))
         }).catch(function () {})
       } catch (e) { /* ignore */ }
     }
     rec.onerror = function () { tpStopRecording(); toast(tpvT('Recording failed')) }
     rec.onstop = function () {
-      try { if (window.vistaarDesktop && typeof window.vistaarDesktop.recordStop === 'function') Promise.resolve(window.vistaarDesktop.recordStop()).then(function (r) { if (r && r.path) toast(tpvT('Recording saved') + ': ' + String(r.path).split(/[\\/]/).pop()) }).catch(function () {}) } catch (e) { /* ignore */ }
+      try { if (window.luciferDesktop && typeof window.luciferDesktop.recordStop === 'function') Promise.resolve(window.luciferDesktop.recordStop()).then(function (r) { if (r && r.path) toast(tpvT('Recording saved') + ': ' + String(r.path).split(/[\\/]/).pop()) }).catch(function () {}) } catch (e) { /* ignore */ }
     }
-    var pr = window.vistaarDesktop.recordStart({ name: name, mime: mime || 'video/webm' })
+    var pr = window.luciferDesktop.recordStart({ name: name, mime: mime || 'video/webm' })
     Promise.resolve(pr).then(function (res) {
       if (!res || !res.ok) { try { rec.stop() } catch (e) { /* ignore */ } toast(tpvT('Recording failed') + (res && res.error ? ': ' + res.error : '')); return }
       tpRecording = true; started = true
@@ -12195,7 +12205,7 @@ function tpEnsureRecentsStrip() {
       var meta = tpFindMeta(id); if (meta) tpTune(meta, 'recent')
     })
   })
-  try { var api = window.__vistaarSourceApi; if (api && api.scope) api.scope(document) } catch (e) { /* ignore */ }
+  try { var api = window.__luciferSourceApi; if (api && api.scope) api.scope(document) } catch (e) { /* ignore */ }
 }
 
 /* ---------------- Watch Next / Android TV ---------------- */
@@ -12361,7 +12371,7 @@ function tpHandleKeydown(ev) {
       }
       if (key === 'f' || key === 'F' || code === 70) {
         ev.preventDefault(); ev.stopImmediatePropagation()
-        try { window.vistaarDesktop.toggleFullscreen() } catch (e) { /* ignore */ }
+        try { window.luciferDesktop.toggleFullscreen() } catch (e) { /* ignore */ }
         return
       }
       if (key === 'p' || key === 'P' || code === 80) { ev.preventDefault(); ev.stopImmediatePropagation(); tpTogglePiP(); return }
@@ -12534,7 +12544,7 @@ function tpRenderScreen() {
     rows.push(row('quickZap', 'Quick channel zapping', 'Ch+ / Ch− switches channels; type a channel number for direct tuning; press L / Backspace / Recall for the last channel.', null, tpPrefs.quickZap))
   }
   host.innerHTML = '<div class="vs-fam-sec" style="margin-top:0"><h2>' + scEsc(tpvT('TV & Desktop Controls')) + '</h2><div class="vs-fam-desc">' + scEsc(tpvT('Tune the features for this device. Android TV decoder and Watch Next options are stored with this installation.')) + '</div>' + rows.join('') + '</div>'
-  try { var api = window.__vistaarSourceApi; if (api && api.scope) api.scope(host) } catch (e) { /* ignore */ }
+  try { var api = window.__luciferSourceApi; if (api && api.scope) api.scope(host) } catch (e) { /* ignore */ }
   try { famI18nApply(host) } catch (e) { /* ignore */ }
   var want = tpFocusKey; tpFocusKey = ''
   setTimeout(function () {
@@ -12551,7 +12561,7 @@ function tpRunRowAction(key) {
   if (key === 'pip') { tpTogglePiP(); return }
   if (key === 'showShortcuts') { tpShowShortcuts(); return }
   if (key === 'openVideos') {
-    if (tpIsDesktop() && window.vistaarDesktop.openVideosFolder) { Promise.resolve(window.vistaarDesktop.openVideosFolder()).catch(function () {}) }
+    if (tpIsDesktop() && window.luciferDesktop.openVideosFolder) { Promise.resolve(window.luciferDesktop.openVideosFolder()).catch(function () {}) }
     return
   }
   if (key === 'syncWatchNext') { tpSyncWatchNext(true); toast(tpvT('Watch Next on Android TV home') + ': ' + tpvT('Saved')); return }
@@ -12603,7 +12613,7 @@ function tpEnsureSettingsRows() {
   if (!row) {
     row = anchor.cloneNode(true)
     row.setAttribute('data-vs-tprow', '1')
-    row.removeAttribute('data-vs-tvpro-row'); row.removeAttribute('data-vs-language-row'); row.removeAttribute('data-vs-family-row'); row.removeAttribute('data-vs-playback-row'); row.removeAttribute('data-vs-health-row'); row.removeAttribute('data-vs-epg-row'); row.removeAttribute('data-vs-remote-row'); row.removeAttribute('data-vistaar-sources')
+    row.removeAttribute('data-vs-tvpro-row'); row.removeAttribute('data-vs-language-row'); row.removeAttribute('data-vs-family-row'); row.removeAttribute('data-vs-playback-row'); row.removeAttribute('data-vs-health-row'); row.removeAttribute('data-vs-epg-row'); row.removeAttribute('data-vs-remote-row'); row.removeAttribute('data-lucifer-sources')
     row.setAttribute('data-f', ''); row.classList.remove('focus', 'on')
     var label = row.querySelector('.lb'); var desc = row.querySelector('.ds'); var value = ensureRowValue(row, false)
     if (label) label.textContent = 'TV & Desktop Controls'
@@ -12626,14 +12636,14 @@ function tpInstallDesktopListeners() {
   if (tpDesktopListeners || !tpIsDesktop()) return
   tpDesktopListeners = true
   try {
-    if (typeof window.vistaarDesktop.onMiniPlayerChange === 'function') {
-      window.vistaarDesktop.onMiniPlayerChange(function (st) { tpApplyDesktopMiniUi(st && st.active); tpRefreshHudLabels() })
+    if (typeof window.luciferDesktop.onMiniPlayerChange === 'function') {
+      window.luciferDesktop.onMiniPlayerChange(function (st) { tpApplyDesktopMiniUi(st && st.active); tpRefreshHudLabels() })
     }
-    if (typeof window.vistaarDesktop.onRecordCommand === 'function') {
-      window.vistaarDesktop.onRecordCommand(function (cmd) { if (cmd === 'stop') tpStopRecording(true) })
+    if (typeof window.luciferDesktop.onRecordCommand === 'function') {
+      window.luciferDesktop.onRecordCommand(function (cmd) { if (cmd === 'stop') tpStopRecording(true) })
     }
-    if (typeof window.vistaarDesktop.onShortcut === 'function') {
-      window.vistaarDesktop.onShortcut(function (name) { tpRunGlobalShortcut(name) })
+    if (typeof window.luciferDesktop.onShortcut === 'function') {
+      window.luciferDesktop.onShortcut(function (name) { tpRunGlobalShortcut(name) })
     }
   } catch (e) { /* ignore */ }
 }
@@ -12807,7 +12817,7 @@ function tp2SetUpdateChannel(ch) {
     localStorage.setItem(TP2_UPD_KEY, tpPrefs.updateChannel)
     localStorage.removeItem(TP2_LAST_UPDATE_KEY)
   } catch (e) { /* ignore */ }
-  try { if (tpIsDesktop() && window.vistaarDesktop && window.vistaarDesktop.setUpdateChannel) Promise.resolve(window.vistaarDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }
+  try { if (tpIsDesktop() && window.luciferDesktop && window.luciferDesktop.setUpdateChannel) Promise.resolve(window.luciferDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }
   return tpPrefs.updateChannel
 }
 function tp2UpdateChannelLabel() { return tpPrefs.updateChannel === 'beta' ? famTr('Beta') : famTr('Stable') }
@@ -12988,8 +12998,8 @@ function tp2JsDiagnose(payload) {
 function tp2RunDiagnostics(meta) {
   var payload = tp2SourcePayload(meta)
   tp2Log('diagnostics', 'Checking ' + payload.channelName + ' · ' + payload.source + ' · ' + (payload.url ? (function () { try { return new URL(payload.url).host } catch (e) { return 'invalid URL' } })() : 'no URL'))
-  if (tpIsDesktop() && window.vistaarDesktop && typeof window.vistaarDesktop.diagnose === 'function') {
-    return Promise.resolve(window.vistaarDesktop.diagnose(payload)).then(function (res) {
+  if (tpIsDesktop() && window.luciferDesktop && typeof window.luciferDesktop.diagnose === 'function') {
+    return Promise.resolve(window.luciferDesktop.diagnose(payload)).then(function (res) {
       if (res && Array.isArray(res.checks) && res.checks.length) return res.checks
       return tp2JsDiagnose(payload)
     }).catch(function () { return tp2JsDiagnose(payload) })
@@ -13006,8 +13016,8 @@ function tp2CopyText(text) {
       }
     } catch (e) { /* ignore */ }
     try {
-      if (window.vistaarDesktop && typeof window.vistaarDesktop.copyText === 'function') {
-        Promise.resolve(window.vistaarDesktop.copyText(String(text || ''))).then(function (ok) { resolve(!!ok) }).catch(function () { resolve(tp2CopyFallback(text)) })
+      if (window.luciferDesktop && typeof window.luciferDesktop.copyText === 'function') {
+        Promise.resolve(window.luciferDesktop.copyText(String(text || ''))).then(function (ok) { resolve(!!ok) }).catch(function () { resolve(tp2CopyFallback(text)) })
         return
       }
     } catch (e) { /* ignore */ }
@@ -13169,9 +13179,9 @@ function tp2ApplyDownloadFolderInfo(r) {
   tp2DownloadFolder.loaded = true
 }
 function tp2LoadDownloadFolder() {
-  if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.getDownloadFolder) return
+  if (!tpIsDesktop() || !window.luciferDesktop || !window.luciferDesktop.getDownloadFolder) return
   try {
-    Promise.resolve(window.vistaarDesktop.getDownloadFolder()).then(function (r) {
+    Promise.resolve(window.luciferDesktop.getDownloadFolder()).then(function (r) {
       if (!r || !r.path) return
       var wasLoaded = tp2DownloadFolder.loaded
       tp2ApplyDownloadFolderInfo(r)
@@ -13200,7 +13210,7 @@ function tp2OnDownloadEvent(ev) {
 function tpDownloadVod() {
   if (!tpIsDesktop()) { toast(famTr('VOD download is available on Windows desktop (use phone Downloads for VOD)')); return }
   if (tpDownload.active) {
-    try { window.vistaarDesktop.downloadCancel(tpDownload.id) } catch (e) { /* ignore */ }
+    try { window.luciferDesktop.downloadCancel(tpDownload.id) } catch (e) { /* ignore */ }
     toast(famTr('Cancelling download…'))
     return
   }
@@ -13211,7 +13221,7 @@ function tpDownloadVod() {
   if (why) { tp2Log('download', 'Refused: ' + why); toast(famTr(why)); return }
   tp2Log('download', 'Start VOD download: ' + meta.name + ' host=' + (function () { try { return new URL(p.url).host } catch (e) { return '?' } })())
   try {
-    Promise.resolve(window.vistaarDesktop.downloadStart({ url: p.url, name: meta.name, headers: p.headers, clearKeys: p.clearKeys, licenseUrl: p.licenseUrl, dash: p.dash })).then(function (res) {
+    Promise.resolve(window.luciferDesktop.downloadStart({ url: p.url, name: meta.name, headers: p.headers, clearKeys: p.clearKeys, licenseUrl: p.licenseUrl, dash: p.dash })).then(function (res) {
       if (!res || !res.ok) { toast(famTr('Download failed') + ': ' + ((res && res.error) || '')); return }
       tpDownload.active = true; tpDownload.id = res.id; tpDownload.name = meta.name; tpDownload.percent = 0
       toast(famTr('Download started') + ': ' + meta.name)
@@ -13318,9 +13328,9 @@ tpRunRowAction = function (key) {
     return
   }
   if (key === 'downloadFolder') {
-    if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.chooseDownloadFolder) return
+    if (!tpIsDesktop() || !window.luciferDesktop || !window.luciferDesktop.chooseDownloadFolder) return
     try {
-      Promise.resolve(window.vistaarDesktop.chooseDownloadFolder()).then(function (res) {
+      Promise.resolve(window.luciferDesktop.chooseDownloadFolder()).then(function (res) {
         if (!res || res.canceled) return
         if (!res.ok) { toast(famTr('Could not set download folder') + (res.error ? ': ' + res.error : '')); return }
         tp2ApplyDownloadFolderInfo(res)
@@ -13332,9 +13342,9 @@ tpRunRowAction = function (key) {
     return
   }
   if (key === 'resetDownloadFolder') {
-    if (!tpIsDesktop() || !window.vistaarDesktop || !window.vistaarDesktop.resetDownloadFolder) return
+    if (!tpIsDesktop() || !window.luciferDesktop || !window.luciferDesktop.resetDownloadFolder) return
     try {
-      Promise.resolve(window.vistaarDesktop.resetDownloadFolder()).then(function (res) {
+      Promise.resolve(window.luciferDesktop.resetDownloadFolder()).then(function (res) {
         if (!res || !res.ok) { toast(famTr('Could not reset download folder')); return }
         tp2ApplyDownloadFolderInfo(res)
         tpFocusKey = 'downloadFolder'
@@ -13345,7 +13355,7 @@ tpRunRowAction = function (key) {
     return
   }
   if (key === 'openDownloads') {
-    if (tpIsDesktop() && window.vistaarDesktop && window.vistaarDesktop.openDownloadsFolder) Promise.resolve(window.vistaarDesktop.openDownloadsFolder()).catch(function () {})
+    if (tpIsDesktop() && window.luciferDesktop && window.luciferDesktop.openDownloadsFolder) Promise.resolve(window.luciferDesktop.openDownloadsFolder()).catch(function () {})
     return
   }
   if (key === 'diagnose') { tp2OpenDiagnostics(null); return }
@@ -13417,9 +13427,9 @@ function tp2Init() {
   tp2ApplyAccess()
   tp2LoadDownloadFolder()
   try { localStorage.setItem(TP2_UPD_KEY, tpPrefs.updateChannel) } catch (e) { /* ignore */ }
-  if (tpIsDesktop() && window.vistaarDesktop) {
-    try { if (window.vistaarDesktop.setUpdateChannel) Promise.resolve(window.vistaarDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }
-    try { if (window.vistaarDesktop.onDownloadEvent) window.vistaarDesktop.onDownloadEvent(tp2OnDownloadEvent) } catch (e) { /* ignore */ }
+  if (tpIsDesktop() && window.luciferDesktop) {
+    try { if (window.luciferDesktop.setUpdateChannel) Promise.resolve(window.luciferDesktop.setUpdateChannel(tpPrefs.updateChannel)).catch(function () {}) } catch (e) { /* ignore */ }
+    try { if (window.luciferDesktop.onDownloadEvent) window.luciferDesktop.onDownloadEvent(tp2OnDownloadEvent) } catch (e) { /* ignore */ }
   }
   try {
     whenApp(function () {
@@ -13533,7 +13543,7 @@ tp2Init()
         try { window.dispatchEvent(new CustomEvent('vs-sources-refreshed')) } catch (e) { /* ignore */ }
       }
       try {
-        const api = window.__vistaarSourceApi
+        const api = window.__luciferSourceApi
         if (api && typeof api.reload === 'function') api.reload(finish)
         else Bt.load(true, finish)
       } catch (e) { launchSourceRefresh.error = String((e && e.message) || e); launchSourceRefresh.done = true }
@@ -14358,7 +14368,7 @@ tp2Init()
     try {
       var sid = ch.__srcCurrent || ''
       if (sid) {
-        var list = (window.__vistaarSourceApi && typeof window.__vistaarSourceApi.list === 'function') ? window.__vistaarSourceApi.list() : []
+        var list = (window.__luciferSourceApi && typeof window.__luciferSourceApi.list === 'function') ? window.__luciferSourceApi.list() : []
         for (var i = 0; i < list.length; i++) if (String(list[i].id) === String(sid)) return String(list[i].name || sid)
         try { if (window.__MS_SOURCES) for (var j = 0; j < window.__MS_SOURCES.length; j++) if (String(window.__MS_SOURCES[j].id) === String(sid)) return String(window.__MS_SOURCES[j].name || sid) } catch (e) { /* ignore */ }
       }
@@ -14391,9 +14401,9 @@ tp2Init()
     var hasAuth = Object.keys(headers).length > 0 || (ch.clearKeys && Object.keys(ch.clearKeys).length > 0) || !!String(url).match(/[?&](token|__hdnea__|hdnea|auth)=/i)
     var title = ch.name || 'Lucifer AstraX'
 
-    if (!isTV && window.vistaarDesktop && typeof window.vistaarDesktop.openExternalPlayer === 'function') {
+    if (!isTV && window.luciferDesktop && typeof window.luciferDesktop.openExternalPlayer === 'function') {
       apFlashStatus('Opening external player…')
-      Promise.resolve(window.vistaarDesktop.openExternalPlayer({ url: url, title: title, headers: headers })).then(function (res) {
+      Promise.resolve(window.luciferDesktop.openExternalPlayer({ url: url, title: title, headers: headers })).then(function (res) {
         if (res && res.ok) {
           apFlashStatus(res.player ? ('Opened in ' + res.player + (hasAuth ? ' (headers may not transfer)' : '')) : 'Opened external player', 2600)
         } else {
@@ -14425,8 +14435,8 @@ tp2Init()
   function apTogglePip() {
     function miniFallback() {
       try {
-        if (window.vistaarDesktop && typeof window.vistaarDesktop.miniPlayerEnter === 'function') {
-          Promise.resolve(window.vistaarDesktop.miniPlayerEnter()).then(function (res) {
+        if (window.luciferDesktop && typeof window.luciferDesktop.miniPlayerEnter === 'function') {
+          Promise.resolve(window.luciferDesktop.miniPlayerEnter()).then(function (res) {
             if (!res || res.active !== false) { apFlashStatus('Floating mini player on (always-on-top)'); try { if (typeof tpApplyDesktopMiniUi === 'function') tpApplyDesktopMiniUi(true) } catch (e) { /* ignore */ } }
             else apFlashStatus('Picture-in-Picture is not available on this device', 2600)
           }).catch(function () { apFlashStatus('Picture-in-Picture is not available on this device', 2600) })
@@ -14534,7 +14544,7 @@ tp2Init()
     if (ap.actions) {
       ap.actions.party.classList.toggle('is-active', ap.panel === 'party')
       // Surface platform capability state for external/PiP actions.
-      var extOk = (!isTV && window.vistaarDesktop && typeof window.vistaarDesktop.openExternalPlayer === 'function') || !!(window.AndroidTV && typeof window.AndroidTV.openExternalPlayer === 'function')
+      var extOk = (!isTV && window.luciferDesktop && typeof window.luciferDesktop.openExternalPlayer === 'function') || !!(window.AndroidTV && typeof window.AndroidTV.openExternalPlayer === 'function')
       var pipOk = (!isTV) || !!(window.AndroidTV && typeof window.AndroidTV.enterPictureInPicture === 'function')
       ap.actions.external.classList.toggle('is-disabled', !extOk)
       ap.actions.external.title = extOk ? 'Open in external player' : 'External player is not supported on this device'
@@ -15127,7 +15137,7 @@ tp2Init()
   /* ---------------- Sources panel ---------------- */
   function apSourceCatalog() {
     var list = []
-    try { if (window.__vistaarSourceApi && typeof window.__vistaarSourceApi.list === 'function') list = window.__vistaarSourceApi.list() || [] } catch (e) { list = [] }
+    try { if (window.__luciferSourceApi && typeof window.__luciferSourceApi.list === 'function') list = window.__luciferSourceApi.list() || [] } catch (e) { list = [] }
     if (!list.length) { try { if (window.__MS_SOURCES) list = window.__MS_SOURCES.map(function (s) { return { id: s.id, name: s.name, uri: s.uri } }) } catch (e) { /* ignore */ } }
     return list || []
   }
@@ -15470,7 +15480,7 @@ tp2Init()
   }
   function apPartyHostApi() {
     try {
-      if (window.vistaarDesktop && typeof window.vistaarDesktop.partyHost === 'function') return window.vistaarDesktop
+      if (window.luciferDesktop && typeof window.luciferDesktop.partyHost === 'function') return window.luciferDesktop
     } catch (e) { /* ignore */ }
     return null
   }
@@ -16002,8 +16012,8 @@ tp2Init()
    *  - Screen fit (overscan) calibration + first-run TV prompt
    *  - Settings search + Playback group (aspect, buffer, reconnect, EPG...)
    * ------------------------------------------------------------------ */
-  const P1_SAFE_KEY = 'vistaar.safeArea.v1'
-  const P1_WHOGATE_KEY = 'vistaar.desktop.whoGate.v1'
+  const P1_SAFE_KEY = 'lucifer.safeArea.v1'
+  const P1_WHOGATE_KEY = 'lucifer.desktop.whoGate.v1'
   const P1_WHO_SESSION = 'vs.p1.who.selected'
   const P1_SAFE_PROMPTED = 'vs.p1.safePrompted'
   const P1_SAFE_MIN = 0.8
@@ -16588,7 +16598,7 @@ tp2Init()
   }
   function p1RetrySources() {
     try {
-      const api = window.__vistaarSourceApi
+      const api = window.__luciferSourceApi
       if (api && typeof api.reload === 'function') { api.reload(); toast('Retrying sources\u2026'); return }
       const B = window.__v && window.__v.Free
       if (B && typeof B.load === 'function') { B.load(true, function () { /* done */ }); toast('Retrying sources\u2026') }
@@ -16618,7 +16628,7 @@ tp2Init()
   let p1ErrDismissed = ''
   function p1SourceNameById(id) {
     try {
-      const api = window.__vistaarSourceApi
+      const api = window.__luciferSourceApi
       if (api && typeof api.list === 'function') {
         const l = api.list() || []
         for (let i = 0; i < l.length; i++) if (l[i].id === id) return l[i].name || id
@@ -16635,7 +16645,7 @@ tp2Init()
       if (B.error) { out.push({ id: 'all', name: 'Playlist', error: String(B.error) }); seen.all = 1 }
       let configured = []
       try {
-        const api = window.__vistaarSourceApi
+        const api = window.__luciferSourceApi
         if (api && typeof api.list === 'function') configured = (api.list() || []).map(function (s) { return { id: String((s && s.id) || ''), name: String((s && s.name) || (s && s.id) || '') } })
       } catch (e) { configured = [] }
       let health = null
@@ -17239,7 +17249,7 @@ tp2Init()
         if (ch) {
           const sid = ch.__srcCurrent || ''
           if (sid) {
-            const list = (window.__vistaarSourceApi && typeof window.__vistaarSourceApi.list === 'function') ? (window.__vistaarSourceApi.list() || []) : []
+            const list = (window.__luciferSourceApi && typeof window.__luciferSourceApi.list === 'function') ? (window.__luciferSourceApi.list() || []) : []
             for (let i = 0; i < list.length; i++) if (String(list[i].id) === String(sid)) { sn = String(list[i].name || sid); break }
           }
           if (!sn && ch.url) sn = 'Free TV'
@@ -17540,4 +17550,24 @@ try {
       }
     } catch (e) { /* ignore */ }
   }, 650)
+} catch (e) { /* ignore */ }
+
+/* Phase 4: media session metadata so Picture-in-Picture and Windows media controls show the channel + Lucifer AstraX. */
+try {
+  setInterval(function () {
+    try {
+      if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return
+      let ch = null
+      try { const br = window.__luciferPlayerBridge; if (br && typeof br.current === 'function') ch = br.current() } catch (e) { /* ignore */ }
+      if (!ch) ch = window.__luciferAstraApChannel
+      let name = ''
+      if (typeof ch === 'string') name = ch
+      else if (ch && typeof ch === 'object') name = String(ch.name || ch.title || '')
+      if (!name) { const el = document.querySelector('.screen.player .vs-ap-topname, .screen.player .pname, .screen.player .title'); if (el) name = String(el.textContent || '').trim() }
+      if (!name) return
+      const ms = navigator.mediaSession
+      if (ms.metadata && ms.metadata.title === name && ms.metadata.artist === 'Lucifer AstraX') return
+      ms.metadata = new MediaMetadata({ title: name, artist: 'Lucifer AstraX', album: 'Lucifer AstraX' })
+    } catch (e) { /* ignore */ }
+  }, 1200)
 } catch (e) { /* ignore */ }
