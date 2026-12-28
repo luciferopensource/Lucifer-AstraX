@@ -24,6 +24,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.luciferopensource.iptv.data.Channel;
 import com.luciferopensource.iptv.data.DvrRecorder;
 import com.luciferopensource.iptv.data.EpgRepository;
+import com.luciferopensource.iptv.data.MultiviewStore;
 import com.luciferopensource.iptv.data.StreamRef;
 import com.luciferopensource.iptv.data.RemindersStore;
 import com.luciferopensource.iptv.ui.Dialogs;
@@ -146,6 +147,16 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         reminders.setBackground(Ui.tap(this, Ui.surface(this, Ui.dp(this, 14)), Ui.dp(this, 14)));
         reminders.setOnClickListener(v -> openRemindersDialog());
         header.addView(reminders);
+        TextView sportsHub = Ui.text(this, "\uD83C\uDFC6 Sports", 12, ui.text);
+        sportsHub.setTypeface(sportsHub.getTypeface(), Typeface.BOLD);
+        sportsHub.setGravity(Gravity.CENTER);
+        sportsHub.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        sportsHub.setBackground(Ui.tap(this, Ui.surface(this, Ui.dp(this, 14)), Ui.dp(this, 14)));
+        sportsHub.setContentDescription("Sports Hub and Multiview");
+        sportsHub.setOnClickListener(v -> { try { startActivity(new Intent(this, SportsHubActivity.class)); } catch (Exception e) { Ui.toast(this, "Could not open Sports Hub"); } });
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.setMargins(Ui.dp(this, 6), 0, 0, 0);
+        header.addView(sportsHub, hlp);
         ImageView search = Ui.icon(this, R.drawable.ic_search, ui.text, 22);
         search.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         search.setBackground(Ui.selectable(this));
@@ -519,6 +530,16 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         remindersBtn.setBackground(Ui.tap(this, Ui.surface(this, Ui.dp(this, 14)), Ui.dp(this, 14)));
         remindersBtn.setOnClickListener(v -> openRemindersDialog());
         header.addView(remindersBtn);
+        TextView sportsHub2 = Ui.text(this, "\uD83C\uDFC6 Sports", 12, ui.text);
+        sportsHub2.setTypeface(sportsHub2.getTypeface(), Typeface.BOLD);
+        sportsHub2.setGravity(Gravity.CENTER);
+        sportsHub2.setPadding(Ui.dp(this, 9), Ui.dp(this, 8), Ui.dp(this, 9), Ui.dp(this, 8));
+        sportsHub2.setBackground(Ui.tap(this, Ui.surface(this, Ui.dp(this, 14)), Ui.dp(this, 14)));
+        sportsHub2.setContentDescription("Sports Hub and Multiview");
+        sportsHub2.setOnClickListener(v -> { try { startActivity(new Intent(this, SportsHubActivity.class)); } catch (Exception e) { Ui.toast(this, "Could not open Sports Hub"); } });
+        LinearLayout.LayoutParams hlp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp2.setMargins(Ui.dp(this, 6), 0, 0, 0);
+        header.addView(sportsHub2, hlp2);
 
         ImageView search = Ui.icon(this, R.drawable.ic_search, ui.text, 22);
         search.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
@@ -1027,6 +1048,14 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
             addAction(box, remind);
         }
 
+        TextView addMv = actionButton("Add to Multiview", false);
+        addMv.setContentDescription("Add " + channel.name + " to Multiview");
+        addMv.setOnClickListener(v -> {
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
+            addChannelToMultiview(channel);
+        });
+        addAction(box, addMv);
+
         String catchupUrl = EpgRepository.catchupUrl(channel, program);
         if (!catchupUrl.isEmpty()) {
             TextView cu = actionButton("Play catch-up", false);
@@ -1072,6 +1101,17 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
             Ui.applyTypography(dlg.getWindow().getDecorView());
         });
         dlg.show();
+    }
+
+    private void addChannelToMultiview(final Channel channel) {
+        if (channel == null) return;
+        if (prefs.isChannelBlocked(channel)) { Ui.toast(this, "Blocked by Parental Lock \u2014 open the channel with the parent PIN first"); return; }
+        int res = MultiviewStore.add(this, channel);
+        if (res == -1) { Ui.toast(this, "Phone Multiview holds 2 channels \u2014 remove one in Sports Hub first"); return; }
+        if (res == 0) Ui.toast(this, channel.name + " is already in Multiview");
+        else Ui.toast(this, "Added " + channel.name + " to Multiview");
+        try { startActivity(new Intent(this, MultiviewActivity.class)); }
+        catch (Exception e) { Ui.toast(this, "Could not open Multiview"); }
     }
 
     /** Phase 4: saves a catch-up episode into the Downloads folder via DvrRecorder (HLS or direct HTTP). */

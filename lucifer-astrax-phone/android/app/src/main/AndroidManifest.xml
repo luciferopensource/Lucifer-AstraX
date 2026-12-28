@@ -88,6 +88,13 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".MultiviewActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
+        <activity
+            android:name=".SportsHubActivity"
+            android:exported="false" />
+        <activity
             android:name=".remote.RemoteActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

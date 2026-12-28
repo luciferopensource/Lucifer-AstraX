@@ -156,6 +156,11 @@ app = replaceOnce(app,
   'S.streaming={lowLatencyMode:false,bufferingGoal:30,rebufferingGoal:3,bufferBehind:30}',
   'S.streaming={lowLatencyMode:false,bufferingGoal:(window.__luciferDashBufferSec?window.__luciferDashBufferSec():30),rebufferingGoal:2,bufferBehind:(window.__luciferDashBufferSec?window.__luciferDashBufferSec():30)}',
   'dash buffer config')
+// Multiview: expose the bundled player engine + stream resolver so up to four tiles can play at once.
+app = replaceOnce(app,
+  'async function Ys(h){',
+  'window.__luciferMvCreate=function(v){try{return new ko(v,false)}catch(e){return null}};window.__luciferMvResolve=function(h){return Ys(h)};async function Ys(h){',
+  'multiview player bridge')
 app = replaceOnce(app,
   'return ms(u),{el:_n,mount(){p.style.objectFit=H[O][0]},unmount(){T++,c.stop(),clearTimeout(M),clearInterval(b)},onBack(){return X?(cn(),!0):E?(f(),!0):oe()?(clearTimeout(M),it(),!0):(f(),!0)}',
   'window.__luciferPlayerBridge={video:p,tech:c,screen:_n,current:function(){return o[u]},channels:function(){return o},index:function(){return u},reload:function(){ms(u)},setErrorText:function(t){bi.textContent=String(t||"").slice(0,90)}};return ms(u),{el:_n,mount(){p.style.objectFit=H[O][0]},unmount(){if(window.__luciferPlayerBridge&&window.__luciferPlayerBridge.screen===_n)window.__luciferPlayerBridge=null;T++,c.stop(),clearTimeout(M),clearInterval(b)},onBack(){return X?(cn(),!0):E?(f(),!0):oe()?(clearTimeout(M),it(),!0):(f(),!0)}',

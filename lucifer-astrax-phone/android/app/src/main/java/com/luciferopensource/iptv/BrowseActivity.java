@@ -217,6 +217,13 @@ public class BrowseActivity extends BaseActivity implements ChannelGridAdapter.L
         search.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
         bar.addView(search);
 
+        TextView hubBtn = Ui.text(this, "\uD83C\uDFC6", 20, ui.accent);
+        hubBtn.setGravity(Gravity.CENTER);
+        hubBtn.setContentDescription("Sports Hub and Multiview");
+        hubBtn.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        hubBtn.setOnClickListener(v -> { try { startActivity(new Intent(this, SportsHubActivity.class)); } catch (Exception e) { Ui.toast(this, "Could not open Sports Hub"); } });
+        bar.addView(hubBtn);
+
         ImageView settings = Ui.icon(this, R.drawable.ic_settings, ui.text2, 24);
         settings.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         settings.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
