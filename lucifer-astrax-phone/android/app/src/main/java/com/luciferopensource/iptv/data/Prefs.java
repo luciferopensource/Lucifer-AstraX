@@ -688,6 +688,33 @@ public final class Prefs {
         plain.edit().putString("theme", "light".equals(theme) ? "light" : "dark").apply();
     }
 
+    // ---- Chameleon Glass theme packs (per-profile: stored in PROFILE_STATE_KEYS) ----
+    private static final String[] THEME_PACKS = {"classic", "chameleon", "auto", "winter", "spring", "monsoon", "festive", "summer", "kids"};
+
+    /** Raw theme pack choice for the active profile (default Chameleon Live: the player follows the channel logo). */
+    public String themePack() {
+        String v = plain.getString("themePack", "chameleon");
+        for (String k : THEME_PACKS) if (k.equals(v)) return v;
+        return "chameleon";
+    }
+
+    public void setThemePack(String pack) {
+        String v = "chameleon";
+        if (pack != null) for (String k : THEME_PACKS) if (k.equals(pack)) v = k;
+        plain.edit().putString("themePack", v).apply();
+    }
+
+    /** Resolves Auto seasonal to the current month's pack (winter / spring / monsoon / festive). */
+    public String effectiveThemePack() {
+        String v = themePack();
+        if (!"auto".equals(v)) return v;
+        int m = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH);
+        if (m >= 2 && m <= 4) return "spring";
+        if (m >= 5 && m <= 8) return "monsoon";
+        if (m == 9 || m == 10) return "festive";
+        return "winter";
+    }
+
     // ---- Phase 3: Material 3 Expressive touch & feel ----
 
     /** Wallpaper-based accent colours on Android 8.1+ (default ON, falls back to the brand accent). */
@@ -1202,7 +1229,7 @@ public final class Prefs {
     private static final String ACTIVE_PROFILE_KEY = "activeProfile";
     private static final String[] PROFILE_STATE_KEYS = {
             "favourites", FOLDERS_KEY, GROUPS_KEY, HIDDEN_KEY, ORDER_KEY, "recents", VOD_KEY,
-            "languages", "activeSources", "activeSource", "browseCategory", "startup"
+            "languages", "activeSources", "activeSource", "browseCategory", "startup", "themePack"
     };
     private static final String[] UI_LANGS = {"en", "hi", "mr", "ta", "te", "bn"};
     private static final Pattern ADULT_RE = Pattern.compile(

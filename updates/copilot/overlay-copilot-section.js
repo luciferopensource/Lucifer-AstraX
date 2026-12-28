@@ -193,7 +193,9 @@
     var m, w
     // "9:30 pm", "21:00", "9.30"
     m = /(^|\s)(\d{1,2})[:.](\d{2})(?:\s*(am|pm))?(?=\s|$)/.exec(q)
-    if (m) { hour = Number(m[2]); minute = Number(m[3]); if (m[4]) { explicitPeriod = true; if (m[4] === 'pm') pm = true; else { am = true; pm = false } } }
+    // cpNorm already stripped the colon: "22:27 baje" arrives as "22 27 baje"; accept that form too when a unit follows.
+    if (!m) m = /(^|\s)(\d{1,2})\s+(\d{2})\s*(am|pm|baje|bje|oclock|o'clock|clock)(?=\s|$)/.exec(q)
+    if (m) { hour = Number(m[2]); minute = Number(m[3]); if (m[4]) { if (m[4] === 'pm') { pm = true; explicitPeriod = true } else if (m[4] === 'am') { am = true; explicitPeriod = true; pm = false } } }
     // "saade 9", "sava 9", "paune 9", "9:30" around baje
     if (hour == null) {
       m = /\b(saade|sade|sava|sawa|paune|pone)\s+([a-z]+|\d{1,2})\b/.exec(q)

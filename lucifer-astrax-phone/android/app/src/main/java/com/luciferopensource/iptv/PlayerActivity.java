@@ -71,6 +71,7 @@ import com.luciferopensource.iptv.player.SubtitleStyle;
 import com.luciferopensource.iptv.player.PartyHost;
 import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.ReminderUi;
+import com.luciferopensource.iptv.ui.Chameleon;
 import com.luciferopensource.iptv.ui.Ui;
 
 import java.io.IOException;
@@ -118,6 +119,8 @@ public class PlayerActivity extends BaseActivity {
     private TextView title, meta, current, duration, liveBadge, errorText, epgNowNext, sleepChip;
     private TextView reconnectBanner, gestureBubble, tapIndicator;
     private ImageView logo, playPause, mute, favIcon, watchLaterIcon;
+    private int chamAccent;
+    private String chamKey = "";
     private SeekBar seekBar;
     private ProgressBar loading;
     private LinearLayout errorBox;
@@ -1075,6 +1078,53 @@ public class PlayerActivity extends BaseActivity {
         return errorBox;
     }
 
+    // ---- Chameleon Glass: the player picks up live accent colours from the channel logo ----
+    private void applyChameleon(Channel c) {
+        if (c == null) return;
+        String pack = prefs.effectiveThemePack();
+        boolean followLogo = "chameleon".equals(pack) || "classic".equals(pack);
+        String key = (followLogo ? "logo:" : "pack:" + pack + ":") + (c.logo == null ? "" : c.logo) + "|" + c.name;
+        if (key.equals(chamKey)) return;
+        chamKey = key;
+        if (!followLogo) { chamAccent = ui.accent; applyChamTints(chamAccent); return; }
+        final String want = key;
+        Chameleon.accentFor(this, c.logo, c.name, (accent, accent2) -> {
+            if (isFinishing() || !want.equals(chamKey)) return;
+            chamAccent = accent;
+            applyChamTints(accent);
+        });
+    }
+
+    private void applyChamTints(int accent) {
+        if (accent == 0) return;
+        try { if (seekBar != null) seekBar.setProgressTintList(Ui.tint(accent)); } catch (Throwable ignored) { }
+        try { if (seekIndicatorBar != null) seekIndicatorBar.setProgressTintList(Ui.tint(accent)); } catch (Throwable ignored) { }
+        try { if (volumePopupBar != null) volumePopupBar.setProgressTintList(Ui.tint(accent)); } catch (Throwable ignored) { }
+        try { if (volumeSlider != null) volumeSlider.setProgressTintList(Ui.tint(accent)); } catch (Throwable ignored) { }
+        try { if (epgProgress != null) { epgProgress.setProgressTintList(Ui.tint(accent)); epgProgress.setProgressBackgroundTintList(Ui.tint((accent & 0x00FFFFFF) | 0x33000000)); } } catch (Throwable ignored) { }
+        try { if (epgNowNext != null) epgNowNext.setTextColor(accent); } catch (Throwable ignored) { }
+        try { if (playBigBtn != null) playBigBtn.setBackground(oval(accent, 0)); } catch (Throwable ignored) { }
+        try {
+            if (liveBadge != null) {
+                liveBadge.setBackground(Ui.rounded(accent, Ui.dp(this, 8)));
+                liveBadge.setTextColor(luma(accent) > 0.62 ? 0xFF0A0D12 : Color.WHITE);
+            }
+        } catch (Throwable ignored) { }
+        try { if (bottomBar != null) bottomBar.setBackground(chamGradient(false, accent)); } catch (Throwable ignored) { }
+        try { if (topBar != null) topBar.setBackground(chamGradient(true, accent)); } catch (Throwable ignored) { }
+    }
+
+    private static float luma(int color) {
+        return (0.2126f * Color.red(color) + 0.7152f * Color.green(color) + 0.0722f * Color.blue(color)) / 255f;
+    }
+
+    private GradientDrawable chamGradient(boolean top, int accent) {
+        int base = Ui.blend(0xFF07080A, accent, 0.36f);
+        int solid = (base & 0x00FFFFFF) | (top ? 0xE6000000 : 0xF2000000);
+        int clear = (base & 0x00FFFFFF);
+        return new GradientDrawable(top ? GradientDrawable.Orientation.TOP_BOTTOM : GradientDrawable.Orientation.BOTTOM_TOP, new int[]{solid, clear});
+    }
+
     private GradientDrawable gradient(boolean top) {
         return new GradientDrawable(top ? GradientDrawable.Orientation.TOP_BOTTOM
                 : GradientDrawable.Orientation.BOTTOM_TOP,
@@ -1110,6 +1160,7 @@ public class PlayerActivity extends BaseActivity {
         Glide.with(this).load(channel.logo.isEmpty() ? null : channel.logo)
                 .placeholder(R.drawable.logo_placeholder).error(R.drawable.logo_placeholder)
                 .fitCenter().into(logo);
+        applyChameleon(channel);
         loadEpgStrip(true);
         updateTransferControls();
         updateCenterButtons();
@@ -3267,6 +3318,7 @@ public class PlayerActivity extends BaseActivity {
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         lastLiveState = null;
         if (channel != null) setChannelUi();
+        if (chamAccent != 0) applyChamTints(chamAccent);
         updateProgress();
         updateAudioUi();
         if (wasShown) showControls();

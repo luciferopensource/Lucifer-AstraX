@@ -87,6 +87,8 @@ public final class Ui {
                     0xFFF2F2F2, 0xFFCFCFCF, 0xFFFFE600, 0xFF00E5FF, 0xFFFF453A,
                     0xFFFFD60A, 0x66FFFFFF);
         }
+        Palette pk = themePackPalette(p, p.effectiveThemePack(), p.isLight());
+        if (pk != null) return pk;
         int dynA = dynamicAccent(context, p.isLight(), false);
         int dynB = dynamicAccent(context, p.isLight(), true);
         if (p.isLight()) {
@@ -97,6 +99,38 @@ public final class Ui {
         return new Palette(0xFF07080A, 0xFF12141A, 0xFF1A1D24, 0xFFF4F4F5,
                 0xFFA1A1AA, 0xFF71717A, dynA != 0 ? dynA : 0xFF7C5CFF, dynB != 0 ? dynB : 0xFF38E8FF, 0xFFE11D48,
                 0xFFF5B83D, 0x22FFFFFF);
+    }
+
+    // ---- Chameleon Glass theme packs (seasonal + Kids + per-profile via Prefs) ----
+    /** Returns the theme-pack palette, or null for Classic / Chameleon Live (which keep the base + wallpaper palette). */
+    private static Palette themePackPalette(Prefs p, String pack, boolean light) {
+        if (pack == null || "classic".equals(pack) || "chameleon".equals(pack)) return null;
+        if ("kids".equals(pack)) {
+            // Kids Sunny pack: can also be chosen on any profile; Kids profiles get the Kids Zone palette above.
+            if (light) return new Palette(0xFFFFF8E7, 0xFFFFFFFF, 0xFFFFEFC7, 0xFF2A1B04, 0xFF5A4218, 0xFF7A6538, 0xFFD98F00, 0xFF0E9E8A, 0xFFC81E3A, 0xFFB57A00, 0x22FFB300);
+            return new Palette(0xFF160F26, 0xFF211838, 0xFF2E2350, 0xFFFFFFFF, 0xFFF0E7FF, 0xFFBDAEE0, 0xFFFFC638, 0xFF38D6BE, 0xFFFF5A67, 0xFFFFD23F, 0x33FFFFFF);
+        }
+        int bg, sf, sf2, c1, c2;
+        if (light) {
+            switch (pack) {
+                case "winter": bg = 0xFFEEF4FB; sf = 0xFFFFFFFF; sf2 = 0xFFDDE9F7; c1 = 0xFF1F6FD0; c2 = 0xFF5A4FD8; break;
+                case "spring": bg = 0xFFFFF2F7; sf = 0xFFFFFFFF; sf2 = 0xFFFFE0EC; c1 = 0xFFD6336C; c2 = 0xFF1F9D6B; break;
+                case "monsoon": bg = 0xFFEEF6FA; sf = 0xFFFFFFFF; sf2 = 0xFFDDEDF5; c1 = 0xFF0E7C9E; c2 = 0xFF2F5FD8; break;
+                case "festive": bg = 0xFFFFF5EA; sf = 0xFFFFFFFF; sf2 = 0xFFFFE6CC; c1 = 0xFFB36A00; c2 = 0xFFD12A6A; break;
+                case "summer": bg = 0xFFFFF3EC; sf = 0xFFFFFFFF; sf2 = 0xFFFFE0D0; c1 = 0xFFC2481A; c2 = 0xFFD62F7A; break;
+                default: return null;
+            }
+            return new Palette(bg, sf, sf2, 0xFF11151D, 0xFF4C5666, 0xFF6B7280, c1, c2, 0xFFC81E3A, 0xFFA66A00, 0x22111A28);
+        }
+        switch (pack) {
+            case "winter": bg = 0xFF070B14; sf = 0xFF101A2A; sf2 = 0xFF17263D; c1 = 0xFF7CC4FF; c2 = 0xFF968CFF; break;
+            case "spring": bg = 0xFF120A10; sf = 0xFF1E1019; sf2 = 0xFF2A1624; c1 = 0xFFFF80B2; c2 = 0xFF68E2A8; break;
+            case "monsoon": bg = 0xFF060C12; sf = 0xFF0D1820; sf2 = 0xFF12242F; c1 = 0xFF40C4E8; c2 = 0xFF4684FF; break;
+            case "festive": bg = 0xFF120B07; sf = 0xFF1E120B; sf2 = 0xFF2A1A10; c1 = 0xFFFFA840; c2 = 0xFFF0508E; break;
+            case "summer": bg = 0xFF120A08; sf = 0xFF1E110D; sf2 = 0xFF2A1712; c1 = 0xFFFF7640; c2 = 0xFFFF54A4; break;
+            default: return null;
+        }
+        return new Palette(bg, sf, sf2, 0xFFF4F4F5, 0xFFA1A1AA, 0xFF71717A, c1, c2, 0xFFE11D48, 0xFFF5B83D, 0x22FFFFFF);
     }
 
     // ---- Material You / dynamic colour (wallpaper accent) ----

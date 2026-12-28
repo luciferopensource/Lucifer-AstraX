@@ -43,6 +43,9 @@ public class AppearanceActivity extends BaseActivity {
     private static final String[] STYLE_KEYS = {"normal", "semibold", "bold", "italic"};
     private static final String[] STYLE_LABELS = {"Normal", "SemiBold", "Bold", "Italic"};
     private static final int[] SIZES = {85, 90, 95, 100, 105, 110, 115};
+    private static final String[] PACK_KEYS = {"chameleon", "classic", "auto", "winter", "spring", "monsoon", "festive", "summer", "kids"};
+    private static final String[] PACK_LABELS = {"Chameleon Live", "Classic", "Auto seasonal", "Winter Frost", "Spring Bloom", "Monsoon Mist", "Festive Diya", "Summer Sunset", "Kids Sunny"};
+    private static final String[] PACK_OPTIONS = {"Chameleon Live - player follows the channel logo", "Classic - original brand palette", "Auto seasonal - picks the current season", "Winter Frost", "Spring Bloom", "Monsoon Mist", "Festive Diya", "Summer Sunset", "Kids Sunny - playful sunshine theme"};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,7 +67,7 @@ public class AppearanceActivity extends BaseActivity {
         texts.setOrientation(LinearLayout.VERTICAL);
         TextView title = Ui.text(this, "Appearance", 22, ui.text);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
-        TextView sub = Ui.text(this, "Typography, theme and liquid glass", 11, ui.muted);
+        TextView sub = Ui.text(this, "Typography, theme packs, Chameleon and liquid glass", 11, ui.muted);
         texts.addView(title);
         texts.addView(sub);
         texts.setPadding(Ui.dp(this, 6), 0, 0, 0);
@@ -115,6 +118,13 @@ public class AppearanceActivity extends BaseActivity {
                             prefs.setTheme(i == 1 ? "light" : "dark");
                             recreate();
                         }));
+
+        addSection("Theme packs");
+        addRow("Theme pack", "Chameleon Live follows the playing channel logo; seasonal packs recolour every screen", packLabel(prefs.themePack()),
+                v -> Dialogs.options(this, "Theme pack", PACK_OPTIONS, packIndex(prefs.themePack()), i -> {
+                    prefs.setThemePack(PACK_KEYS[i]);
+                    recreate();
+                }));
 
         addSection("Touch & motion");
         addRow("Dynamic colour", "Wallpaper-based accent palette (Android 8.1+)", prefs.dynamicColor() ? "On" : "Off", v -> {
@@ -416,6 +426,15 @@ public class AppearanceActivity extends BaseActivity {
     private int styleIndex() {
         for (int i = 0; i < STYLE_KEYS.length; i++) if (STYLE_KEYS[i].equals(prefs.fontStyle())) return i;
         return 0;
+    }
+
+    private int packIndex(String key) {
+        for (int i = 0; i < PACK_KEYS.length; i++) if (PACK_KEYS[i].equals(key)) return i;
+        return 0;
+    }
+
+    private String packLabel(String key) {
+        return PACK_LABELS[packIndex(key)];
     }
 
     private void addSection(String label) {
