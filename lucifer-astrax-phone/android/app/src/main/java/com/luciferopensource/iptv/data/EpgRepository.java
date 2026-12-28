@@ -288,6 +288,12 @@ public final class EpgRepository {
         return lists.get(idx);
     }
 
+    /** Full free/JioTV schedule list for a channel (copilot, reminders, "on TV at 9 pm" queries). */
+    public static List<Program> freePrograms(Channel c) {
+        String key = freeKey(c);
+        return key.isEmpty() ? Collections.emptyList() : freeList(key);
+    }
+
     /** Current programme from the compact free/JioTV index (never triggers a per-card network call). */
     public static Program freeNow(Channel c) {
         String key = freeKey(c);

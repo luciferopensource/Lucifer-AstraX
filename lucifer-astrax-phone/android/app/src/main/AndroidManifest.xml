@@ -84,6 +84,10 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".CopilotActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".remote.RemoteActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

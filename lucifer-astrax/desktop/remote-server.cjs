@@ -577,6 +577,12 @@ function createRemoteServer(options) {
         jsonBody(res, 200, { ok: true })
         return
       }
+      if (path === '/api/copilot') {
+        const query = String(body.query == null ? body.query : body.query).replace(/\s+/g, ' ').trim().slice(0, 140)
+        pushCommand({ type: 'copilot', text: query, from: client.name, at: Date.now() })
+        jsonBody(res, 200, { ok: true })
+        return
+      }
       if (path === '/api/streambox') {
         const uri = normalizeUri(body.uri)
         if (!uri) { jsonBody(res, 400, { ok: false, error: 'invalid_link' }); return }

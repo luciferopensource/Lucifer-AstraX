@@ -54,6 +54,7 @@ public class RemoteActivity extends BaseActivity {
     private static final int REQ_IMPORT = 903;
     private static final int REQ_SCAN_BACKUP = 904;
     private static final int REQ_VOICE_REMOTE = 905;
+    private static final int REQ_VOICE_COPILOT = 906;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -66,6 +67,7 @@ public class RemoteActivity extends BaseActivity {
     private TextView modeBtn;
     private boolean addMode = false;
     private boolean busy = false;
+    private boolean voiceCopilot = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -436,7 +438,11 @@ public class RemoteActivity extends BaseActivity {
         sendBtn.setContentDescription("Send the search to the TV");
         searchBtns.addView(sendBtn, slp);
         search.addView(searchBtns, rowLp());
-        TextView voiceHint = Ui.text(this, "Tap Speak and talk \u2014 the phone mic turns your voice into a search and sends it to the TV search screen.", 11, ui.muted);
+        LinearLayout copilotBtns = row();
+        addRowButton(copilotBtns, button("\u2726 Ask Copilot on TV", false, v -> sendCopilot()), 0);
+        addRowButton(copilotBtns, button("\uD83C\uDFA4 Copilot voice", true, v -> startVoiceRemote(true)), 8);
+        search.addView(copilotBtns, rowLp());
+        TextView voiceHint = Ui.text(this, "Tap Speak and talk \u2014 the phone mic turns your voice into a search and sends it to the TV search screen. Copilot buttons above ask the TV Copilot in natural language (e.g. \u201ccricket lagao\u201d, \u201caaj raat 9 baje movie\u201d) \u2014 free and on-device.", 11, ui.muted);
         voiceHint.setPadding(0, dp(8), 0, 0);
         search.addView(voiceHint);
         content.addView(search);
@@ -557,14 +563,18 @@ public class RemoteActivity extends BaseActivity {
         });
     }
 
-    private void startVoiceRemote() {
+    private void startVoiceRemote() { startVoiceRemote(false); }
+
+    private void startVoiceRemote(boolean copilot) {
+        voiceCopilot = copilot;
         try {
             Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak a channel, movie or show name for the TV");
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, copilot ? "Speak to TV Copilot - e.g. cricket lagao, aaj raat 9 baje movie" : "Speak a channel, movie or show name for the TV");
             i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
             startActivityForResult(i, REQ_VOICE_REMOTE);
         } catch (Exception e) {
+            voiceCopilot = false;
             Ui.toast(this, "Voice input is not available on this phone \u2014 type the name instead");
         }
     }
@@ -599,6 +609,25 @@ public class RemoteActivity extends BaseActivity {
                 authLost();
             } catch (final Exception e) {
                 main.post(() -> Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not send search" : e.getMessage()));
+            }
+        });
+    }
+
+    private void sendCopilot() {
+        final RemoteDevice d = current;
+        if (d == null) return;
+        final String q = searchInput == null ? "" : searchInput.getText().toString().trim();
+        io.execute(() -> {
+            try {
+                RemoteTvClient.copilot(d, q);
+                main.post(() -> {
+                    Ui.toast(RemoteActivity.this, q.isEmpty() ? "Copilot opened on TV" : "Copilot sent to TV: " + q);
+                    setStatus("Copilot sent");
+                });
+            } catch (RemoteTvClient.AuthException ae) {
+                authLost();
+            } catch (final Exception e) {
+                main.post(() -> Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not send to Copilot" : e.getMessage()));
             }
         });
     }
@@ -783,9 +812,10 @@ public class RemoteActivity extends BaseActivity {
                     if (!text.isEmpty()) {
                         searchInput.setText(text);
                         searchInput.setSelection(searchInput.getText().length());
+                        boolean cop = voiceCopilot; voiceCopilot = false;
                         setStatus("Voice: " + text);
-                        Ui.toast(this, "Voice: " + text + " \u00b7 searching on TV");
-                        sendSearch();
+                        Ui.toast(this, "Voice: " + text + (cop ? " \u00b7 asking TV Copilot" : " \u00b7 searching on TV"));
+                        if (cop) sendCopilot(); else sendSearch();
                     }
                 }
             }

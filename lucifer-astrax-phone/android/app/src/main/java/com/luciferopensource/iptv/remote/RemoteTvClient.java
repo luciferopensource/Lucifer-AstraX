@@ -127,6 +127,12 @@ public final class RemoteTvClient {
         return callRaw(base(d), d.token, "POST", "/api/search", b);
     }
 
+    public static JSONObject copilot(RemoteDevice d, String query) throws IOException {
+        JSONObject b = new JSONObject();
+        try { b.put("query", query == null ? "" : query); } catch (Exception ignored) { }
+        return callRaw(base(d), d.token, "POST", "/api/copilot", b);
+    }
+
     public static JSONObject sendStreamBox(RemoteDevice d, String uri, String name, String mode) throws IOException {
         JSONObject b = new JSONObject();
         try {

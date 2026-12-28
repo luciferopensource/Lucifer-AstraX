@@ -111,6 +111,14 @@ public class SearchActivity extends BaseActivity implements ChannelGridAdapter.L
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f);
         ilp.setMargins(Ui.dp(this, 4), 0, 0, 0);
         bar.addView(input, ilp);
+        TextView copilotBtn = Ui.text(this, "\u2726", 20, ui.accent);
+        copilotBtn.setGravity(Gravity.CENTER);
+        copilotBtn.setContentDescription("Ask Lucifer Copilot");
+        copilotBtn.setBackground(Ui.tap(this, Ui.surface(this, Ui.dp(this, 14)), Ui.dp(this, 14)));
+        copilotBtn.setOnClickListener(v -> { Ui.hapticTap(v); startActivity(new Intent(this, CopilotActivity.class)); });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
+        clp.setMargins(Ui.dp(this, 6), 0, 0, 0);
+        bar.addView(copilotBtn, clp);
         ImageView voice = Ui.icon(this, R.drawable.ic_mic, ui.accent, 24);
         voice.setContentDescription("Voice search - speak a channel, movie or show");
         voice.setBackground(Ui.tap(this, Ui.surface(this, Ui.dp(this, 14)), Ui.dp(this, 14)));
