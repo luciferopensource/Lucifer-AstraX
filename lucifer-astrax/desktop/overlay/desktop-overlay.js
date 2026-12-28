@@ -10138,6 +10138,13 @@ function slCloseModal(restore) {
   slModal = null
   try { if (m.bg && m.bg.parentNode) m.bg.parentNode.removeChild(m.bg) } catch { /* ignore */ }
   try { if (document.removeEventListener) document.removeEventListener('keydown', slModalKey, true) } catch { /* ignore */ }
+  // slOpenModal scopes TV D-pad focus to the dialog; restore it to the active screen on close,
+  // otherwise the focus engine keeps searching inside the removed dialog and D-pad stops working.
+  try {
+    const api = window.__luciferSourceApi
+    const screen = document.querySelector('.screen') || document.getElementById('app')
+    if (api && typeof api.scope === 'function' && screen) api.scope(screen)
+  } catch { /* ignore */ }
   if (restore !== false) {
     try {
       const f = (slRoot && slRoot.querySelector('.vs-lib-side-item.on')) || returnFocus
@@ -17570,4 +17577,65 @@ try {
       ms.metadata = new MediaMetadata({ title: name, artist: 'Lucifer AstraX', album: 'Lucifer AstraX' })
     } catch (e) { /* ignore */ }
   }, 1200)
+} catch (e) { /* ignore */ }
+
+/* TV / keyboard focus scrolling: keep the focused element visible inside its scroll panel when navigating with a TV remote D-pad or keyboard. */
+try {
+  document.addEventListener('vfocus', function (ev) {
+    try {
+      var t = ev && ev.target
+      if (!t || !t.getBoundingClientRect || !t.parentElement) return
+      var box = t.parentElement
+      while (box && box !== document.body && box !== document.documentElement) {
+        var cs = window.getComputedStyle(box)
+        var oy = (cs.overflowY || cs.overflow || '') + ''
+        if (box.scrollHeight > box.clientHeight + 2 && /(auto|scroll|hidden|overlay)/.test(oy)) break
+        box = box.parentElement
+      }
+      if (!box || box === document.body || box === document.documentElement) return
+      var beforeTop = box.scrollTop
+      var firstRow = box.querySelector('.srow')
+      if (firstRow && (firstRow === t || firstRow.contains(t)) && beforeTop > 0) {
+        // Returning to the first row should bring the panel back to its heading, not push it under the top edge.
+        box.scrollTop = 0
+      } else {
+        var br = box.getBoundingClientRect(), tr = t.getBoundingClientRect()
+        if (!br.height || !tr.height) return
+        var scale = box.offsetHeight ? (br.height / box.offsetHeight) : 1
+        if (!scale || scale < 0.2) scale = 1
+        var topGap = Math.min(22, br.height * 0.06), bottomGap = topGap + 4
+        if (tr.top >= br.top + topGap && tr.bottom <= br.bottom - bottomGap) return
+        if (tr.height >= br.height - topGap - bottomGap) {
+          box.scrollTop = Math.max(0, box.scrollTop + ((tr.top - (br.top + topGap)) / scale))
+        } else if (tr.top < br.top + topGap) {
+          box.scrollTop = Math.max(0, box.scrollTop - ((br.top + topGap - tr.top) / scale))
+        } else if (tr.bottom > br.bottom - bottomGap) {
+          box.scrollTop = box.scrollTop + ((tr.bottom - (br.bottom - bottomGap)) / scale)
+        }
+      }
+      if (box.scrollTop !== beforeTop) {
+        // Tell scroll-position trackers (Settings restores scrollTop on re-render) about the new position
+        // before their next mutation pass can overwrite it with the stale value.
+        try { box.dispatchEvent(new Event('scroll')) } catch (e) { /* ignore */ }
+      }
+    } catch (e) { /* ignore */ }
+  }, true)
+} catch (e) { /* ignore */ }
+
+/* Serialize EME setMediaKeys() calls per media element. Shaka replaces media keys while starting/stopping a
+   stream; Chromium rejects a second call while the first is still pending ("Another request is in progress"),
+   which surfaced as an uncaught InvalidStateError whenever the player was closed. */
+try {
+  if (window.HTMLMediaElement && HTMLMediaElement.prototype && typeof HTMLMediaElement.prototype.setMediaKeys === 'function' && !HTMLMediaElement.prototype.__luciferSetMediaKeys) {
+    var __origSetMediaKeys = HTMLMediaElement.prototype.setMediaKeys
+    var __mkChains = new WeakMap()
+    HTMLMediaElement.prototype.setMediaKeys = function (keys) {
+      var el = this
+      var prev = __mkChains.get(el) || Promise.resolve()
+      var run = prev.then(function () { return __origSetMediaKeys.call(el, keys) }, function () { return __origSetMediaKeys.call(el, keys) })
+      __mkChains.set(el, run.catch(function () { /* ignore */ }))
+      return run
+    }
+    HTMLMediaElement.prototype.__luciferSetMediaKeys = true
+  }
 } catch (e) { /* ignore */ }
