@@ -688,6 +688,15 @@ public final class Prefs {
         plain.edit().putString("theme", "light".equals(theme) ? "light" : "dark").apply();
     }
 
+    /** Last channel/video played on this phone, used by the "Continue on TV" handoff card. */
+    public String lastPlayed() {
+        return plain.getString("lastPlayed", "");
+    }
+
+    public void setLastPlayed(String json) {
+        plain.edit().putString("lastPlayed", json == null ? "" : json).apply();
+    }
+
     // ---- Chameleon Glass theme packs (per-profile: stored in PROFILE_STATE_KEYS) ----
     private static final String[] THEME_PACKS = {"classic", "chameleon", "auto", "winter", "spring", "monsoon", "festive", "summer", "kids"};
 

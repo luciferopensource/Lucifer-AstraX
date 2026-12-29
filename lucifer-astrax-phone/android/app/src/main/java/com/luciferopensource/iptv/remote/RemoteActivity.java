@@ -55,6 +55,7 @@ public class RemoteActivity extends BaseActivity {
     private static final int REQ_SCAN_BACKUP = 904;
     private static final int REQ_VOICE_REMOTE = 905;
     private static final int REQ_VOICE_COPILOT = 906;
+    private static final int REQ_CAST_PICK = 907;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -63,8 +64,10 @@ public class RemoteActivity extends BaseActivity {
     private LinearLayout content;
     private TextView statusLine;
     private EditText hostInput, codeInput;
-    private EditText searchInput, linkInput, nameInput;
-    private TextView modeBtn;
+    private EditText searchInput, linkInput, nameInput, playLinkInput;
+    private NestedScrollView rootScroll;
+    private TextView modeBtn, castStatus, castStopBtn;
+    private LanCastServer castServer;
     private boolean addMode = false;
     private boolean busy = false;
     private boolean voiceCopilot = false;
@@ -77,6 +80,14 @@ public class RemoteActivity extends BaseActivity {
         buildRoot();
         render();
         if (current != null) verifySaved(current);
+        handleShareIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShareIntent(intent);
     }
 
     private void buildRoot() {
@@ -89,12 +100,13 @@ public class RemoteActivity extends BaseActivity {
         header.setPadding(dp(16), dp(14), dp(16), dp(8));
         TextView title = Ui.text(this, "Phone remote & sync", 26, ui.text);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
-        TextView sub = Ui.text(this, "Scan TV QR, control TV, send StreamBox links and sync", 12, ui.muted);
+        TextView sub = Ui.text(this, "Scan QR to pair, remote, play links, continue on TV & cast", 12, ui.muted);
         header.addView(title);
         header.addView(sub);
         root.addView(header);
 
         NestedScrollView scroll = new NestedScrollView(this);
+        rootScroll = scroll;
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(12), 0, dp(12), dp(84));
@@ -109,8 +121,10 @@ public class RemoteActivity extends BaseActivity {
     private void render() {
         if (content == null) return;
         content.removeAllViews();
-        hostInput = codeInput = searchInput = linkInput = nameInput = null;
+        hostInput = codeInput = searchInput = linkInput = nameInput = playLinkInput = null;
         modeBtn = null;
+        castStatus = null;
+        castStopBtn = null;
         if (current == null) renderPairing();
         else renderRemote();
         Ui.applyTypography(content);
@@ -195,7 +209,7 @@ public class RemoteActivity extends BaseActivity {
     private void renderPairing() {
         LinearLayout c = card();
         c.addView(heading("Pair with your TV"));
-        c.addView(desc("On the TV open Settings → Phone Remote & Sync, then scan the QR with this phone. Both devices must be on the same Wi-Fi."));
+        c.addView(desc("On the TV tap the cast icon in the header (or Settings → Phone Remote & Sync) to show the QR, then scan it with this phone. Both devices must be on the same Wi-Fi. Pairs in about 2 seconds — no IP typing."));
         TextView scan = button("Scan TV QR", true, v -> startActivityForResult(new Intent(this, QrScanActivity.class), REQ_SCAN));
         c.addView(scan, rowLp());
         content.addView(c);
@@ -272,6 +286,7 @@ public class RemoteActivity extends BaseActivity {
                     store.saveDevice(d);
                     current = d;
                     render();
+                    if (rootScroll != null) rootScroll.scrollTo(0, 0);
                     Ui.toast(RemoteActivity.this, "Paired with " + d.tvName);
                 });
             } catch (final Exception e) {
@@ -385,6 +400,25 @@ public class RemoteActivity extends BaseActivity {
         top.addView(switchBtn, rowLp());
         content.addView(top);
 
+        // Continue on TV (phone -> TV handoff)
+        LinearLayout hand = card();
+        hand.addView(heading("Continue on TV"));
+        JSONObject lastJ = null;
+        try { String lps = prefs.lastPlayed(); if (lps != null && !lps.isEmpty()) lastJ = new JSONObject(lps); } catch (Exception ignored) { }
+        if (lastJ != null && System.currentTimeMillis() - lastJ.optLong("at", 0L) < 48L * 3600L * 1000L) {
+            final JSONObject last = lastJ;
+            String nm = last.optString("name", "Last channel");
+            boolean live = last.optBoolean("live", true);
+            long posMs = last.optLong("pos", 0L);
+            hand.addView(desc("Phone par chal raha tha: " + nm + (live || posMs < 5000L ? "" : "  ·  " + fmtPos(posMs)) + "\nTV par usi channel" + (live ? "" : " aur position") + " se continue karo."));
+            TextView cont = button("\u25B6 Continue on TV — " + nm, true, v -> sendHandoff(last));
+            cont.setContentDescription("Continue on TV: " + nm);
+            hand.addView(cont, rowLp());
+        } else {
+            hand.addView(desc("Play a channel or video on this phone, then come back here and tap Continue on TV — the TV resumes the same channel/position."));
+        }
+        content.addView(hand);
+
         // D-pad
         LinearLayout padCard = card();
         padCard.addView(heading("Remote"));
@@ -448,6 +482,34 @@ public class RemoteActivity extends BaseActivity {
         content.addView(search);
 
         addRemoteLegend();
+
+        // Play a link on TV
+        LinearLayout pl = card();
+        pl.addView(heading("Play a link on TV"));
+        pl.addView(desc("Paste any direct video or stream link (mp4, m3u8, webm, mp3…) — the TV starts playing it immediately."));
+        playLinkInput = field("https://… video or stream link", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pl.addView(playLinkInput, rowLp());
+        TextView playBtn = button("\u25B6 Play on TV", true, v -> sendPlayLink());
+        playBtn.setContentDescription("Play the pasted link on TV");
+        pl.addView(playBtn, rowLp());
+        content.addView(pl);
+
+        // Cast phone audio / video over Wi-Fi
+        LinearLayout cast = card();
+        cast.addView(heading("Cast phone audio / video"));
+        cast.addView(desc("Pick a video or song on this phone — it streams over your Wi-Fi to the TV. Keep this screen open (you can switch apps) while casting."));
+        TextView pickCast = button("\uD83D\uDCFA Choose video / audio to cast", true, v -> pickCastMedia());
+        pickCast.setContentDescription("Choose phone audio or video to cast to TV");
+        cast.addView(pickCast, rowLp());
+        castStatus = Ui.text(this, "", 12, ui.muted);
+        castStatus.setPadding(0, dp(8), 0, 0);
+        cast.addView(castStatus);
+        if (castServer != null && castServer.isRunning()) {
+            castStopBtn = button("Stop casting", false, v -> stopCasting());
+            cast.addView(castStopBtn, rowLp());
+        } else castStopBtn = null;
+        updateCastUi();
+        content.addView(cast);
 
         // StreamBox send
         LinearLayout sb = card();
@@ -539,6 +601,168 @@ public class RemoteActivity extends BaseActivity {
         lp.setMargins(dp(2), dp(2), dp(2), dp(2));
         b.setLayoutParams(lp);
         pad.addView(b);
+    }
+
+    // ---- Play link, Continue on TV handoff and LAN casting ----
+    private static String titleFromUrl(String url) {
+        try {
+            String p = Uri.parse(url).getPath();
+            if (p == null) return "Phone link";
+            int slash = p.lastIndexOf('/');
+            String last = slash >= 0 ? p.substring(slash + 1) : p;
+            last = URLDecoder.decode(last, "UTF-8").replace('_', ' ').trim();
+            if (last.length() > 60) last = last.substring(0, 60);
+            return last.isEmpty() ? "Phone link" : last;
+        } catch (Exception e) { return "Phone link"; }
+    }
+
+    private static String fmtPos(long ms) {
+        long s = Math.max(0, ms / 1000L);
+        long h = s / 3600, m = (s % 3600) / 60, sec = s % 60;
+        return (h > 0 ? h + ":" + String.format(Locale.ROOT, "%02d", m) : String.valueOf(m)) + ":" + String.format(Locale.ROOT, "%02d", sec);
+    }
+
+    private void sendPlayLink() {
+        final RemoteDevice d = current;
+        if (d == null || busy) return;
+        final String url = playLinkInput == null ? "" : playLinkInput.getText().toString().trim();
+        if (!(url.startsWith("http://") || url.startsWith("https://")) || url.length() > 2048 || url.contains(" ")) {
+            Ui.toast(this, "Paste a valid http(s) video or stream link");
+            return;
+        }
+        final String title = titleFromUrl(url);
+        busy = true;
+        setStatus("Sending link to TV…");
+        io.execute(() -> {
+            try {
+                RemoteTvClient.playLink(d, url, title, 0);
+                main.post(() -> {
+                    busy = false;
+                    setStatus("Playing on TV: " + title);
+                    Ui.toast(RemoteActivity.this, "\u25B6 Playing on TV: " + title);
+                });
+            } catch (RemoteTvClient.AuthException ae) {
+                busy = false;
+                authLost();
+            } catch (final Exception e) {
+                main.post(() -> {
+                    busy = false;
+                    setStatus("Send failed");
+                    Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not send link" : e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void sendHandoff(final JSONObject last) {
+        final RemoteDevice d = current;
+        if (d == null || busy || last == null) return;
+        final JSONObject p = new JSONObject();
+        try {
+            p.put("channelId", last.optString("id", ""));
+            p.put("name", last.optString("name", ""));
+            p.put("url", last.optString("url", ""));
+            p.put("logo", last.optString("logo", ""));
+            p.put("positionSec", last.optLong("pos", 0L) / 1000.0);
+            p.put("durationSec", last.optLong("dur", 0L) / 1000.0);
+            p.put("live", last.optBoolean("live", true));
+        } catch (Exception ignored) { }
+        busy = true;
+        setStatus("Continuing on TV…");
+        io.execute(() -> {
+            try {
+                RemoteTvClient.handoff(d, p);
+                main.post(() -> {
+                    busy = false;
+                    setStatus("Continued on TV");
+                    Ui.toast(RemoteActivity.this, "\u25B6 Continued on " + d.tvName + ": " + last.optString("name", ""));
+                });
+            } catch (RemoteTvClient.AuthException ae) {
+                busy = false;
+                authLost();
+            } catch (final Exception e) {
+                main.post(() -> {
+                    busy = false;
+                    setStatus("Handoff failed");
+                    Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not continue on TV" : e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void pickCastMedia() {
+        if (current == null) { Ui.toast(this, "Pair a TV first"); return; }
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "audio/*"});
+        try { startActivityForResult(i, REQ_CAST_PICK); }
+        catch (Exception e) { Ui.toast(this, "No file picker available on this phone"); }
+    }
+
+    private void startCast(final Uri uri) {
+        final RemoteDevice d = current;
+        if (d == null || uri == null) return;
+        final String name = LanCastServer.displayName(this, uri);
+        final String title = name == null || name.isEmpty() ? "Phone media" : name;
+        String mt = null;
+        try { mt = getContentResolver().getType(uri); } catch (Exception ignored) { }
+        final String mime = LanCastServer.guessMime(title, mt);
+        setStatus("Starting cast…");
+        io.execute(() -> {
+            try {
+                if (castServer != null) { try { castServer.stop(); } catch (Exception ignored) { } }
+                final LanCastServer srv = new LanCastServer(RemoteActivity.this, uri, mime, title);
+                final String url = srv.start();
+                castServer = srv;
+                RemoteTvClient.cast(d, url, title, mime);
+                main.post(() -> {
+                    setStatus("Casting: " + title);
+                    Ui.toast(RemoteActivity.this, "Casting to " + d.tvName + ": " + title);
+                    if (current != null) render();
+                });
+            } catch (RemoteTvClient.AuthException ae) {
+                main.post(this::authLost);
+            } catch (final Exception e) {
+                main.post(() -> {
+                    setStatus("Cast failed");
+                    Ui.toast(RemoteActivity.this, e.getMessage() == null ? "Could not start casting" : e.getMessage());
+                    if (current != null) render();
+                });
+            }
+        });
+    }
+
+    private void stopCasting() {
+        final RemoteDevice d = current;
+        final LanCastServer srv = castServer;
+        castServer = null;
+        if (srv != null) { try { srv.stop(); } catch (Exception ignored) { } }
+        if (d != null) io.execute(() -> { try { RemoteTvClient.stopCast(d); } catch (Exception ignored) { } });
+        Ui.toast(this, "Casting stopped");
+        setStatus("Casting stopped");
+        render();
+    }
+
+    private void updateCastUi() {
+        if (castStatus == null) return;
+        if (castServer != null && castServer.isRunning()) castStatus.setText("Casting: " + castServer.title() + "  ·  " + castServer.url());
+        else castStatus.setText("Not casting");
+    }
+
+    private void handleShareIntent(Intent intent) {
+        if (intent == null) return;
+        try {
+            if (!Intent.ACTION_SEND.equals(intent.getAction())) return;
+            String type = intent.getType() == null ? "" : intent.getType();
+            if (!(type.startsWith("audio/") || type.startsWith("video/"))) return;
+            Uri stream = null;
+            try { stream = intent.getParcelableExtra(Intent.EXTRA_STREAM); } catch (Exception ignored) { }
+            if (stream == null) stream = intent.getData();
+            if (stream == null) return;
+            if (current == null) { Ui.toast(this, "Pair a TV first, then share the video/song again"); return; }
+            startCast(stream);
+        } catch (Exception ignored) { }
     }
 
     private void updateModeLabel() {
@@ -847,6 +1071,10 @@ public class RemoteActivity extends BaseActivity {
             return;
         }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (requestCode == REQ_CAST_PICK) {
+            startCast(data.getData());
+            return;
+        }
         if (requestCode == REQ_EXPORT) {
             final Uri uri = data.getData();
             io.execute(() -> {
@@ -898,6 +1126,7 @@ public class RemoteActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
+        if (castServer != null && isFinishing()) { try { castServer.stop(); } catch (Exception ignored) { } castServer = null; }
         try { io.shutdownNow(); } catch (Exception ignored) { }
         super.onDestroy();
     }

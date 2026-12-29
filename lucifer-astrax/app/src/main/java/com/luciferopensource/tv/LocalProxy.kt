@@ -344,9 +344,11 @@ class LocalProxy(context: Context) {
             val scheme = u.protocol.lowercase(Locale.ROOT)
             if (scheme != "http" && scheme != "https") return false
             val host = (u.host ?: "").lowercase(Locale.ROOT).trim('[', ']')
-            if (host.isEmpty() || host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
+            if (host.isEmpty() || host == "localhost" || host.endsWith(".localhost")) return false
             if (host == "::1" || host == "0.0.0.0") return false
-            if (Regex("^(127|0|10)\\.|^192\\.168\\.|^169\\.254\\.|^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(host)) return false
+            // Loopback, "this network" and link-local (metadata) stay blocked; private home-LAN hosts are
+            // allowed so phone link-play and "Cast phone audio/video" over Wi-Fi work on Android TV.
+            if (Regex("^(127|0)\\.|^169\\.254\\.").containsMatchIn(host)) return false
             if (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80")) return false
             true
         } catch (e: Exception) { false }

@@ -125,6 +125,33 @@ function cleanName(raw, fallback) {
   return fallback === undefined || fallback === null ? 'Phone' : String(fallback).slice(0, 48)
 }
 
+function cleanHttpUrl(raw) {
+  const s = String(raw == null ? '' : raw).trim()
+  if (!s || s.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(s)) return ''
+  try {
+    const u = new URL(s)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
+    if (!u.hostname) return ''
+    return u.href
+  } catch (e) { return '' }
+}
+
+function cleanTitle(raw, fallback) {
+  let s = String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+  if (!s) s = fallback === undefined || fallback === null ? '' : String(fallback).slice(0, 80)
+  return s
+}
+
+function titleFallback(url) {
+  try { return new URL(url).pathname.split('/').filter(Boolean).pop() || '' } catch (e) { return '' }
+}
+
+function clampSec(raw) {
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  return Math.round(Math.min(86400, n) * 10) / 10
+}
+
 function cleanToken(raw) {
   const s = String(raw == null ? '' : raw).trim().toLowerCase()
   return HKDF.test(s) ? s : ''
@@ -590,6 +617,44 @@ function createRemoteServer(options) {
         const mode = body.mode === 'add' ? 'add' : 'replace-main'
         pushCommand({ type: 'streambox', uri, name, mode, from: client.name, at: Date.now() })
         jsonBody(res, 200, { ok: true, uri })
+        return
+      }
+      if (path === '/api/play') {
+        const url = cleanHttpUrl(body.url)
+        if (!url) { jsonBody(res, 400, { ok: false, error: 'invalid_url' }); return }
+        const title = cleanTitle(body.title, 'Phone link')
+        const positionSec = clampSec(body.positionSec)
+        pushCommand({ type: 'play', url, title, positionSec, from: client.name, at: Date.now() })
+        jsonBody(res, 200, { ok: true, kind: 'play', title })
+        return
+      }
+      if (path === '/api/handoff') {
+        const channelId = cleanTitle(body.channelId, '').slice(0, 80)
+        const name = cleanTitle(body.name, '')
+        const url = cleanHttpUrl(body.url)
+        const logo = cleanHttpUrl(body.logo)
+        if (!name && !url && !channelId) { jsonBody(res, 400, { ok: false, error: 'bad_handoff' }); return }
+        const cmd = {
+          type: 'handoff', channelId, name, url, logo,
+          positionSec: clampSec(body.positionSec), durationSec: clampSec(body.durationSec),
+          live: body.live !== false, from: client.name, at: Date.now(),
+        }
+        pushCommand(cmd)
+        jsonBody(res, 200, { ok: true, kind: 'handoff', channel: name || titleFallback(url) || channelId })
+        return
+      }
+      if (path === '/api/cast') {
+        const url = cleanHttpUrl(body.url)
+        if (!url) { jsonBody(res, 400, { ok: false, error: 'invalid_url' }); return }
+        const title = cleanTitle(body.title, 'Phone media')
+        const mime = cleanTitle(body.mime, '').slice(0, 60)
+        pushCommand({ type: 'cast', url, title, mime, from: client.name, at: Date.now() })
+        jsonBody(res, 200, { ok: true, kind: 'cast', title })
+        return
+      }
+      if (path === '/api/stopcast') {
+        pushCommand({ type: 'stopcast', from: client.name, at: Date.now() })
+        jsonBody(res, 200, { ok: true })
         return
       }
       if (path === '/api/sync/import') {

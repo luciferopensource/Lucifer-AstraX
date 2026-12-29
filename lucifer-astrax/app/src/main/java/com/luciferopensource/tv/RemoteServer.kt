@@ -131,6 +131,27 @@ object RemoteServer {
         return if (m != null) "streambox://open/" + m.groupValues[1].lowercase(Locale.ROOT) else ""
     }
 
+    private fun cleanHttpUrl(raw: String?): String {
+        val s = (raw ?: "").trim()
+        if (s.isEmpty() || s.length > 2048 || s.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7f }) return ""
+        return try {
+            val u = java.net.URI(s)
+            val scheme = (u.scheme ?: "").lowercase(Locale.ROOT)
+            if (scheme != "http" && scheme != "https") "" else if (u.host.isNullOrEmpty()) "" else u.toASCIIString()
+        } catch (e: Exception) { "" }
+    }
+
+    private fun cleanTitle(raw: String?, fallback: String): String {
+        var s = (raw ?: "").replace(Regex("[\\u0000-\\u001f\\u007f]+"), " ").replace(Regex("\\s+"), " ").trim()
+        if (s.length > 80) s = s.substring(0, 80)
+        return if (s.isNotEmpty()) s else fallback.take(80)
+    }
+
+    private fun clampSec(v: Double): Double {
+        if (v.isNaN() || v <= 0.0) return 0.0
+        return Math.round(Math.min(86400.0, v) * 10.0) / 10.0
+    }
+
     private fun newToken(): String {
         val b = ByteArray(16); rng.nextBytes(b)
         return b.joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -443,6 +464,37 @@ object RemoteServer {
                                     val mode = if (body.optString("mode", "") == "add") "add" else "replace-main"
                                     routeCommand(JSONObject().put("type", "streambox").put("uri", uri).put("name", name).put("mode", mode).put("from", client.name))
                                     json(sock, 200, JSONObject().put("ok", true).put("uri", uri))
+                                }
+                                "/api/play" -> {
+                                    val url = cleanHttpUrl(body.optString("url", ""))
+                                    if (url.isEmpty()) { json(sock, 400, JSONObject().put("ok", false).put("error", "invalid_url")); return }
+                                    val title = cleanTitle(body.optString("title", ""), "Phone link")
+                                    routeCommand(JSONObject().put("type", "play").put("url", url).put("title", title)
+                                            .put("positionSec", clampSec(body.optDouble("positionSec", 0.0))).put("from", client.name))
+                                    json(sock, 200, JSONObject().put("ok", true).put("kind", "play").put("title", title))
+                                }
+                                "/api/handoff" -> {
+                                    val channelId = cleanTitle(body.optString("channelId", ""), "").take(80)
+                                    val name = cleanTitle(body.optString("name", ""), "")
+                                    val url = cleanHttpUrl(body.optString("url", ""))
+                                    val logo = cleanHttpUrl(body.optString("logo", ""))
+                                    if (name.isEmpty() && url.isEmpty() && channelId.isEmpty()) { json(sock, 400, JSONObject().put("ok", false).put("error", "bad_handoff")); return }
+                                    routeCommand(JSONObject().put("type", "handoff").put("channelId", channelId).put("name", name).put("url", url).put("logo", logo)
+                                            .put("positionSec", clampSec(body.optDouble("positionSec", 0.0))).put("durationSec", clampSec(body.optDouble("durationSec", 0.0)))
+                                            .put("live", body.optBoolean("live", true)).put("from", client.name))
+                                    json(sock, 200, JSONObject().put("ok", true).put("kind", "handoff"))
+                                }
+                                "/api/cast" -> {
+                                    val url = cleanHttpUrl(body.optString("url", ""))
+                                    if (url.isEmpty()) { json(sock, 400, JSONObject().put("ok", false).put("error", "invalid_url")); return }
+                                    val title = cleanTitle(body.optString("title", ""), "Phone media")
+                                    routeCommand(JSONObject().put("type", "cast").put("url", url).put("title", title)
+                                            .put("mime", cleanTitle(body.optString("mime", ""), "").take(60)).put("from", client.name))
+                                    json(sock, 200, JSONObject().put("ok", true).put("kind", "cast").put("title", title))
+                                }
+                                "/api/stopcast" -> {
+                                    routeCommand(JSONObject().put("type", "stopcast").put("from", client.name))
+                                    json(sock, 200, JSONObject().put("ok", true))
                                 }
                                 "/api/sync/import" -> {
                                     val sync = body.optJSONObject("sync")

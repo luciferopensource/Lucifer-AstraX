@@ -1332,6 +1332,7 @@
     try { ensureSettingsExtras() } catch { /* not Settings */ }
     try { ensureAboutDevice() } catch { /* not Settings/About */ }
     try { ensureRemoteRow() } catch { /* not Settings */ }
+    try { if (window.__luciferRemote && typeof window.__luciferRemote.ensureHeaderPill === 'function') window.__luciferRemote.ensureHeaderPill() } catch { /* header pill */ }
     try { ensureEpgRow() } catch { /* not Settings */ }
     try { if (typeof ensurePlaybackRow === 'function') ensurePlaybackRow() } catch { /* not Settings */ }
     try { if (typeof ensureHealthRow === 'function') ensureHealthRow() } catch { /* not Settings */ }
@@ -3894,14 +3895,18 @@ function remoteImportSync(input) {
 }
 
 function remoteGetState() {
-  let screen = ''
-  let playing = false
+  let screen = '', title = '', channelName = '', playing = false
   try {
     if (window.__v && window.__v.App && window.__v.App.name) screen = String(window.__v.App.name)
     const vid = document.querySelector('.screen.player video')
     playing = !!(vid && !vid.paused)
+    const bar = document.querySelector('.screen.player .vs-ap-barname')
+    const chEl = document.querySelector('.screen.player .hud .chn')
+    channelName = String((bar && bar.textContent) || (chEl && chEl.textContent) || '').trim()
+    const tEl = document.querySelector('.screen.player .vs-ap-title')
+    title = String((tEl && tEl.textContent) || channelName || '').trim()
   } catch { /* ignore */ }
-  return { screen: screen, title: '', channel: '', playing: playing }
+  return { screen: screen, title: title, channel: channelName, playing: playing, remote: remoteSynthetic ? { kind: remoteSynthetic.kind, title: remoteSynthetic.title, id: remoteSynthetic.id } : null }
 }
 
 /* ------------------------------------------------------------------ *
@@ -3989,17 +3994,22 @@ function remoteTypeSearchQuery(q) {
 function remoteSearch(text) {
   const v = window.__v
   if (!v || !v.App || typeof v.App.go !== 'function') return false
+  const q = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 80)
   try {
     if (srcEditUi) closeSourceEdit(false)
     if (srcUi) closeSourceManager(false)
-    v.App.go('search')
+    // The search screen accepts { q }: opens with the phone query already typed and results loading.
+    if (q) v.App.go('search', { q: q }); else v.App.go('search')
   } catch (e) { return false }
-  const q = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 60)
   if (q) {
-    setTimeout(() => { remoteTypeSearchQuery(q); toast('Search from phone: ' + q) }, 260)
-  } else {
-    toast('Search opened from phone')
-  }
+    setTimeout(() => {
+      try {
+        const inp = document.querySelector('.screen input')
+        if (inp && inp.value !== q) { inp.value = q; inp.dispatchEvent(new Event('input', { bubbles: true })) }
+      } catch (e) { /* ignore */ }
+      toast('Search from phone: ' + q)
+    }, 140)
+  } else toast('Search opened from phone')
   return true
 }
 
@@ -4052,11 +4062,207 @@ function remoteHandleText(text) {
   if (!q) return false
   try {
     if (window.__v && window.__v.App && window.__v.App.name === 'search') {
+      const inp = document.querySelector('.screen input')
+      if (inp) { inp.value = q; inp.focus(); inp.dispatchEvent(new Event('input', { bubbles: true })); return true }
       remoteTypeSearchQuery(q)
       return true
     }
   } catch { /* ignore */ }
   return remoteSearch(q)
+}
+
+/* ---------- Phone-to-TV handoff, link play and LAN casting (commands from the paired phone) ---------- */
+let remoteSynthetic = null
+let remoteResumeTimer = 0
+
+function remoteFmtSec(sec) {
+  sec = Math.max(0, Math.floor(Number(sec) || 0))
+  const m = Math.floor(sec / 60), s = sec % 60
+  return (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0')
+}
+
+function remoteCleanHttpUrl(raw) {
+  const s = String(raw == null ? '' : raw).trim()
+  if (!s || s.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(s)) return ''
+  try {
+    const u = new URL(s)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
+    if (!u.hostname) return ''
+    return u.href
+  } catch (e) { return '' }
+}
+
+function remoteCleanTitle(raw, fallback) {
+  let s = String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+  if (!s) s = fallback === undefined || fallback === null ? '' : String(fallback).slice(0, 80)
+  return s
+}
+
+function remoteNormText(s) {
+  return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9\u0900-\u097F]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function remoteCloseOverlaysForPlayback() {
+  try { if (window.__luciferChameleon && typeof window.__luciferChameleon.closeNowPlaying === 'function') window.__luciferChameleon.closeNowPlaying(true) } catch (e) { }
+  try { if (window.__luciferChameleon && typeof window.__luciferChameleon.stopAmbient === 'function') window.__luciferChameleon.stopAmbient(false) } catch (e) { }
+  try { if (window.__luciferMultiview && typeof window.__luciferMultiview.isOpen === 'function' && window.__luciferMultiview.isOpen()) window.__luciferMultiview.close() } catch (e) { }
+  try { if (window.__luciferCopilot && typeof window.__luciferCopilot.isOpen === 'function' && window.__luciferCopilot.isOpen()) window.__luciferCopilot.close(true) } catch (e) { }
+  try { if (window.__luciferQuickGuide && typeof window.__luciferQuickGuide.isOpen === 'function' && window.__luciferQuickGuide.isOpen()) window.__luciferQuickGuide.close({ navigating: true }) } catch (e) { }
+  try { if (remoteDialog) closeRemoteDialog(false) } catch (e) { }
+  try {
+    if (!document.querySelector('.dlg-bg') && !document.querySelector('.screen.vs-ch-screen')) return
+    const st = document.querySelector('.screen.vs-ch-screen')
+    if (st) return
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true }))
+  } catch (e) { }
+}
+
+function remoteSeekWhenReady(sec, label) {
+  try { if (remoteResumeTimer) clearInterval(remoteResumeTimer) } catch (e) { }
+  remoteResumeTimer = 0
+  sec = Math.max(5, Math.min(6 * 3600, Number(sec) || 0))
+  const started = Date.now()
+  remoteResumeTimer = setInterval(() => {
+    if (Date.now() - started > 24000) { clearInterval(remoteResumeTimer); remoteResumeTimer = 0; return }
+    const v = document.querySelector('.screen.player video')
+    if (!v || v.readyState < 1) return
+    const dur = Number(v.duration)
+    if (!isFinite(dur) || dur < 5) return
+    if (sec >= dur - 4) { clearInterval(remoteResumeTimer); remoteResumeTimer = 0; return }
+    try {
+      v.currentTime = sec
+      clearInterval(remoteResumeTimer); remoteResumeTimer = 0
+      toast((label || 'Resumed') + ' at ' + remoteFmtSec(sec))
+    } catch (e) { /* retry next tick */ }
+  }, 400)
+}
+
+function remotePlayTarget(rawUrl, rawTitle, opts) {
+  opts = opts || {}
+  const url = remoteCleanHttpUrl(rawUrl)
+  if (!url) { toast('Phone sent an unsupported link - use a direct http(s) video or stream link'); return { ok: false, error: 'invalid_url' } }
+  const title = remoteCleanTitle(rawTitle, opts.kind === 'cast' ? 'Phone cast' : 'Phone link')
+  const name = opts.kind === 'handoff' ? (remoteCleanTitle(opts.handoffName, '') || title) : title
+  const logo = remoteCleanHttpUrl(opts.logo || '')
+  const kind = opts.kind || 'play'
+  remoteCloseOverlaysForPlayback()
+  const id = '__remote_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+  const ch = { id: id, name: name, order: 0, lang: -1, hd: /(^|\W)(hd|4k|1080p?)(\W|$)/i.test(name), logo: logo, url: url, ua: '', ref: '', cat: 0, premium: false }
+  remoteSynthetic = { id: id, kind: kind, title: name, url: url }
+  try {
+    if (!window.__v || !window.__v.App || typeof window.__v.App.go !== 'function') throw new Error('app not ready')
+    window.__v.App.go('player', { id: id, chs: [ch], from: { name: 'home' } })
+  } catch (e) { remoteSynthetic = null; toast('Could not open the player'); return { ok: false, error: 'player_failed' } }
+  const pos = Number(opts.positionSec) || 0
+  if (pos > 5) remoteSeekWhenReady(pos, kind === 'handoff' ? 'Resumed from phone' : 'Resumed')
+  toast(kind === 'cast' ? ('Casting from phone: ' + name) : kind === 'handoff' ? ('Continued from phone: ' + name) : ('Playing link from phone: ' + name))
+  return { ok: true, id: id, url: url, title: name, kind: kind }
+}
+
+function remoteCatalogRecords() {
+  const out = [], seen = {}
+  const add = (list) => {
+    if (!Array.isArray(list)) return
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i]
+      if (!c || !c.id || seen[String(c.id)]) continue
+      seen[String(c.id)] = 1
+      const nm = String(c.name || c.id)
+      out.push({ id: String(c.id), name: nm, norm: remoteNormText(nm), compact: remoteNormText(nm).replace(/ /g, ''), ch: c })
+    }
+  }
+  try {
+    const C = window.__v && window.__v.Catalog
+    if (C) {
+      add(C.favourites ? C.favourites() : [])
+      add(C.recents ? C.recents() : [])
+      add(C.playableChannels ? C.playableChannels() : [])
+      add(C.freeChannels ? C.freeChannels() : [])
+    }
+  } catch (e) { /* ignore */ }
+  try { if (window.__v && window.__v.Free && Array.isArray(window.__v.Free.channels)) add(window.__v.Free.channels) } catch (e) { /* ignore */ }
+  return out
+}
+
+function remoteFindChannel(cmd) {
+  const list = remoteCatalogRecords()
+  const want = remoteNormText(cmd.name || ''), wantCompact = want.replace(/ /g, '')
+  let best = null, bestScore = 0
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i]
+    let sc = 0
+    if (cmd.channelId && r.id === String(cmd.channelId)) sc = 130
+    else if (want && r.norm === want) sc = 120
+    else if (wantCompact && r.compact === wantCompact) sc = 110
+    else if (wantCompact.length >= 5 && r.compact.indexOf(wantCompact) >= 0) sc = 80
+    else if (want.length >= 4 && r.norm.indexOf(want) >= 0) sc = 70
+    if (sc > bestScore) { bestScore = sc; best = r }
+  }
+  return bestScore >= 70 ? best : null
+}
+
+function remoteHandoff(cmd) {
+  cmd = cmd || {}
+  const name = remoteCleanTitle(cmd.name, '')
+  const url = remoteCleanHttpUrl(cmd.url)
+  const positionSec = Number(cmd.positionSec) || 0
+  const live = cmd.live !== false
+  const rec = remoteFindChannel(cmd)
+  if (rec) {
+    remoteCloseOverlaysForPlayback()
+    remoteSynthetic = { id: rec.id, kind: 'handoff', title: rec.name, url: rec.ch.url || '', channel: true }
+    try {
+      const C = window.__v.Catalog
+      let pool = []
+      try { pool = (C.freeChannels() || []).slice() } catch (e) { pool = [] }
+      if (!pool.some((c) => c && String(c.id) === rec.id)) pool.unshift(rec.ch)
+      window.__v.App.go('player', { id: rec.id, chs: pool, from: { name: 'home' } })
+    } catch (e) { remoteSynthetic = null; return { ok: false, error: 'player_failed' } }
+    if (!live && positionSec > 5) remoteSeekWhenReady(positionSec, 'Resumed from phone')
+    toast('Continued from phone: ' + rec.name + (!live && positionSec > 5 ? ' · ' + remoteFmtSec(positionSec) : ''))
+    return { ok: true, via: 'channel', id: rec.id, name: rec.name }
+  }
+  if (url) {
+    const r = remotePlayTarget(url, name || 'Phone handoff', { kind: 'handoff', handoffName: name, logo: cmd.logo, positionSec: live ? 0 : positionSec })
+    if (r && r.ok) return { ok: true, via: 'url', id: r.id, name: r.title }
+    return r
+  }
+  toast('Phone handoff: channel not found on TV' + (name ? ' (' + name + ')' : ''))
+  return { ok: false, error: 'channel_not_found' }
+}
+
+function remoteStopCast() {
+  try {
+    if (remoteSynthetic && remoteSynthetic.kind === 'cast') {
+      const onPlayer = window.__v && window.__v.App && window.__v.App.name === 'player' && !!document.querySelector('.screen.player')
+      const bar = document.querySelector('.screen.player .vs-ap-barname') || document.querySelector('.screen.player .hud .chn')
+      const showing = bar && remoteNormText(bar.textContent || '') === remoteNormText(remoteSynthetic.title)
+      if (onPlayer && showing) {
+        try { window.__v.App.go('home') } catch (e) { /* ignore */ }
+        toast('Stopped casting from phone')
+      }
+      remoteSynthetic = null
+      return { ok: true, stopped: !!(onPlayer && showing) }
+    }
+  } catch (e) { /* ignore */ }
+  return { ok: true, stopped: false }
+}
+
+function remoteEnsureHeaderPill() {
+  try {
+    const nav = document.querySelector('.header .nav')
+    if (!nav || nav.querySelector('.vs-phone-navpill')) return
+    const pill = document.createElement('div')
+    pill.className = 'pill icon vs-phone-navpill'
+    pill.setAttribute('data-f', '')
+    pill.setAttribute('role', 'button')
+    pill.setAttribute('title', 'Pair phone, handoff & cast (QR)')
+    pill.setAttribute('aria-label', 'Pair phone and cast')
+    pill.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11zm20-7H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V3c0-1.1-.9-2-2-2z"/></svg>'
+    pill.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); openRemoteDialog() })
+    const anchor = nav.querySelector('.vs-ch-navpill') || nav.querySelector('.vs-mv-navpill') || nav.querySelector('.vs-cp-navpill') || nav.querySelector('[data-tab="search"]')
+    if (anchor && anchor.parentNode === nav) nav.insertBefore(pill, anchor.nextSibling); else nav.appendChild(pill)
+  } catch (e) { /* ignore */ }
 }
 
 function remoteReceive(cmd) {
@@ -4068,6 +4274,10 @@ function remoteReceive(cmd) {
   if (type === 'streambox') return remoteSendStreamBox(cmd.uri, cmd.name, cmd.mode)
   if (type === 'sync') return remoteImportSync(cmd.sync)
   if (type === 'copilot') return { ok: !!(window.__luciferCopilot && typeof window.__luciferCopilot.askFromRemote === 'function' && window.__luciferCopilot.askFromRemote(cmd.text || '')) }
+  if (type === 'play') return remotePlayTarget(cmd.url, cmd.title, { kind: 'play', positionSec: cmd.positionSec })
+  if (type === 'handoff') return remoteHandoff(cmd)
+  if (type === 'cast') return remotePlayTarget(cmd.url, cmd.title, { kind: 'cast', mime: cmd.mime })
+  if (type === 'stopcast') return remoteStopCast()
   return { ok: false, error: 'unknown_command' }
 }
 
@@ -4089,6 +4299,7 @@ function remoteStatusLabel() {
 
 function remoteRenderRemoteRow() {
   try { ensureRemoteRow() } catch { /* ignore */ }
+  try { remoteEnsureHeaderPill() } catch { /* ignore */ }
 }
 
 function ensureRemoteRow() {
@@ -4146,6 +4357,7 @@ function remoteEnsureStyle() {
     '.vs-remote-actions{display:flex;justify-content:flex-end;gap:14px;flex-wrap:wrap}',
     '.vs-remote-actions .btn{flex:0 0 auto!important;margin-left:0!important;min-width:150px;padding-left:24px!important;padding-right:24px!important;font-size:20px!important;min-height:58px}',
     'html.vs-tv .vs-remote-actions .btn{font-size:22px!important}',
+    '.vs-phone-navpill{cursor:pointer}',
   ].join('\n')
   document.head.appendChild(st)
 }
@@ -4275,7 +4487,7 @@ function openRemoteDialog() {
   dlg.className = 'dlg vs-remote-dlg'
   const h = document.createElement('h3'); h.textContent = 'Phone Remote & Sync'
   const lead = document.createElement('p'); lead.className = 'vs-remote-lead'
-  lead.textContent = 'Scan this QR with the Lucifer AstraX phone app on the same Wi-Fi. Use the phone as a remote (D-pad, volume, channels, search), send StreamBox IDs/links without TV typing, and sync sources, favourites and settings between devices.'
+  lead.textContent = 'Scan this QR with the Lucifer AstraX phone app on the same Wi-Fi to pair in a second - no IP typing. Use the phone as a remote (D-pad, volume, channels, keyboard + mic search), paste a video link to play it on TV instantly, continue phone playback on TV, cast phone audio/video over Wi-Fi, send StreamBox IDs/links and sync sources, favourites and settings between devices.'
   const grid = document.createElement('div'); grid.className = 'vs-remote-grid'
   const qr = document.createElement('div'); qr.className = 'vs-remote-qr'
   const info = document.createElement('div'); info.className = 'vs-remote-info'
@@ -4320,6 +4532,7 @@ function openRemoteDialog() {
   bg.addEventListener('click', (ev) => { if (ev.target === bg) closeRemoteDialog(true) })
   remoteEnsureStarted(true).then(() => { remoteRenderDialogInfo(); remoteRenderRemoteRow() })
   remoteRenderDialogInfo()
+  remoteEnsureHeaderPill()
 }
 
 function closeRemoteDialog(restoreFocus) {
@@ -4384,10 +4597,13 @@ window.__luciferRemote = {
   open: openRemoteDialog,
   close: closeRemoteDialog,
   forgetAll: remoteForgetAll,
+  ensureHeaderPill: remoteEnsureHeaderPill,
   _test: {
     key: remoteHandleKey, search: remoteSearch, streamBox: remoteSendStreamBox, sync: remoteImportSync,
     poll: remotePollOnce, exportSync: remoteExportSync, qrSvg: remoteQrSvg, hostKind: remoteHostKind,
     backupCode: remoteBackupCode, setBackupMode: (v) => { remoteBackupQrMode = !!v; if (remoteDialog) remoteDialog.qrUrl = ''; remoteRenderDialogInfo() },
+    play: remotePlayTarget, handoff: remoteHandoff, cast: (u, t, m) => remotePlayTarget(u, t, { kind: 'cast', mime: m }), stopCast: remoteStopCast,
+    findChannel: remoteFindChannel, synthetic: () => remoteSynthetic,
   },
 }
 

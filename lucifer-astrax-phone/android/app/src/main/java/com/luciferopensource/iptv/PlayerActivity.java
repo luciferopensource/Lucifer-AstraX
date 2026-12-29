@@ -121,6 +121,8 @@ public class PlayerActivity extends BaseActivity {
     private ImageView logo, playPause, mute, favIcon, watchLaterIcon;
     private int chamAccent;
     private String chamKey = "";
+    private ImageView topCastBtn;
+    private long lastPlayedSaveAt;
     private SeekBar seekBar;
     private ProgressBar loading;
     private LinearLayout errorBox;
@@ -759,6 +761,10 @@ public class PlayerActivity extends BaseActivity {
         favIcon.setContentDescription("Favourite");
         favIcon.setOnClickListener(v -> toggleFavourite());
         topBar.addView(favIcon, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
+        ImageView legacyCast = iconOnly(R.drawable.ic_cast, Color.WHITE);
+        legacyCast.setContentDescription("Play on TV");
+        legacyCast.setOnClickListener(v -> playOnTv());
+        topBar.addView(legacyCast, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
         return topBar;
     }
 
@@ -1125,6 +1131,79 @@ public class PlayerActivity extends BaseActivity {
         return new GradientDrawable(top ? GradientDrawable.Orientation.TOP_BOTTOM : GradientDrawable.Orientation.BOTTOM_TOP, new int[]{solid, clear});
     }
 
+    // ---- Phone-to-TV handoff ("Continue on TV") + last-played tracking for the remote's handoff card ----
+    private String channelFirstHttpUrl(Channel ch) {
+        if (ch == null || ch.streams == null) return "";
+        try {
+            for (StreamRef r : ch.streams.values()) {
+                if (r != null && r.url != null && r.url.startsWith("http")) return r.url;
+            }
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    private void saveLastPlayed(boolean force) {
+        if (channel == null) return;
+        long now = System.currentTimeMillis();
+        if (!force && now - lastPlayedSaveAt < 4000L) return;
+        lastPlayedSaveAt = now;
+        try {
+            boolean vod = isVodPlayback();
+            long dur = engine != null ? engine.getDuration() : 0L;
+            long pos = engine != null ? engine.getPosition() : 0L;
+            boolean live = !vod || dur <= 60000L;
+            if (live) { pos = 0; dur = 0; }
+            else if (dur > 0 && pos >= dur - 20000L) { pos = 0; }
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("id", channel.id == null ? "" : channel.id);
+            o.put("name", channel.name == null ? "" : channel.name);
+            o.put("url", channelFirstHttpUrl(channel));
+            o.put("logo", channel.logo == null ? "" : channel.logo);
+            o.put("pos", Math.max(0L, pos));
+            o.put("dur", Math.max(0L, dur));
+            o.put("live", live);
+            o.put("at", now);
+            prefs.setLastPlayed(o.toString());
+        } catch (Exception ignored) { }
+    }
+
+    /** Sends this channel (and VOD position) to the paired TV so playback continues there. */
+    private void playOnTv() {
+        final Channel ch = channel;
+        if (ch == null) return;
+        final com.luciferopensource.iptv.remote.RemoteDevice d = new com.luciferopensource.iptv.remote.RemoteStore(this).active();
+        if (d == null) {
+            Ui.toast(this, "Pair a TV first: Phone remote & sync \u2192 Scan TV QR");
+            try { startActivity(new Intent(this, com.luciferopensource.iptv.remote.RemoteActivity.class)); } catch (Exception ignored) { }
+            return;
+        }
+        final org.json.JSONObject payload = new org.json.JSONObject();
+        try {
+            boolean vod = isVodPlayback();
+            long dur = engine != null ? engine.getDuration() : 0L;
+            long pos = engine != null ? engine.getPosition() : 0L;
+            boolean live = !vod || dur <= 60000L;
+            payload.put("channelId", ch.id == null ? "" : ch.id);
+            payload.put("name", ch.name == null ? "" : ch.name);
+            payload.put("url", channelFirstHttpUrl(ch));
+            payload.put("logo", ch.logo == null ? "" : ch.logo);
+            payload.put("live", live);
+            payload.put("positionSec", (!live && dur > 0) ? pos / 1000.0 : 0.0);
+            payload.put("durationSec", (!live && dur > 0) ? dur / 1000.0 : 0.0);
+        } catch (Exception ignored) { }
+        Ui.toast(this, "Sending to " + d.tvName + "\u2026");
+        final long posNow = engine != null ? engine.getPosition() : 0L;
+        final boolean vodNow = isVodPlayback();
+        new Thread(() -> {
+            try {
+                com.luciferopensource.iptv.remote.RemoteTvClient.handoff(d, payload);
+                runOnUiThread(() -> Ui.toast(PlayerActivity.this, "\u25B6 Continuing on " + d.tvName + (vodNow ? " from " + fmt(posNow) : "")));
+            } catch (final Exception e) {
+                runOnUiThread(() -> Ui.toast(PlayerActivity.this, e.getMessage() == null ? "TV not reachable on this Wi-Fi" : e.getMessage()));
+            }
+        }, "lucifer-handoff").start();
+    }
+
     private GradientDrawable gradient(boolean top) {
         return new GradientDrawable(top ? GradientDrawable.Orientation.TOP_BOTTOM
                 : GradientDrawable.Orientation.BOTTOM_TOP,
@@ -1161,6 +1240,8 @@ public class PlayerActivity extends BaseActivity {
                 .placeholder(R.drawable.logo_placeholder).error(R.drawable.logo_placeholder)
                 .fitCenter().into(logo);
         applyChameleon(channel);
+        lastPlayedSaveAt = 0;
+        saveLastPlayed(true);
         loadEpgStrip(true);
         updateTransferControls();
         updateCenterButtons();
@@ -2215,6 +2296,7 @@ public class PlayerActivity extends BaseActivity {
         if (c == null) return;
         if (dvrRecorder != null) { if (vodDownloading) detachDownload(); else stopActiveTransfer(); }
         saveVodProgress(true);
+        saveLastPlayed(true);
         resetReconnectAttempts();
         index = next;
         channel = c;
@@ -2738,6 +2820,7 @@ public class PlayerActivity extends BaseActivity {
         tickSleep(now);
         tickStall(now);
         if (engine != null && engine.isPlaying()) saveVodProgress(false);
+        if (engine != null && engine.isPlaying()) saveLastPlayed(false);
         if (partyHost != null && partyHost.isRunning() && now - lastPartyHostSyncAt >= 400L) {
             lastPartyHostSyncAt = now;
             partyHostSyncTick();
@@ -3346,6 +3429,7 @@ public class PlayerActivity extends BaseActivity {
     protected void onStop() {
         super.onStop();
         saveVodProgress(true);
+        saveLastPlayed(true);
         if (!inPip && engine != null) engine.pause();
         handler.removeCallbacks(hide);
     }
@@ -3449,9 +3533,10 @@ public class PlayerActivity extends BaseActivity {
         topPartyBtn = topAction(R.drawable.ic_group, "Watch Together", this::showPartyPanel);
         topExternalBtn = topAction(R.drawable.ic_open_external, "Open in external player", this::openExternalPlayer);
         topPipBtn = topAction(R.drawable.ic_pip, "Picture-in-Picture", this::enterPipIfPossible);
+        topCastBtn = topAction(R.drawable.ic_cast, "Play on TV", this::playOnTv);
         topFullBtn = topAction(fullscreen ? R.drawable.ic_fullscreen_exit : R.drawable.ic_fullscreen, "Fullscreen", this::toggleFullscreen);
         topCloseBtn = topAction(R.drawable.ic_close, "Close player", this::onBackPressed);
-        topBar.addView(topPartyBtn); topBar.addView(topExternalBtn); topBar.addView(topPipBtn); topBar.addView(topFullBtn); topBar.addView(topCloseBtn);
+        topBar.addView(topPartyBtn); topBar.addView(topExternalBtn); topBar.addView(topPipBtn); topBar.addView(topCastBtn); topBar.addView(topFullBtn); topBar.addView(topCloseBtn);
         return topBar;
     }
 

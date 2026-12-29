@@ -84,6 +84,8 @@ public final class RemoteTvClient {
         if ("locked".equals(err)) return "Too many wrong attempts. Wait a minute and try again.";
         if ("too_many_clients".equals(err)) return "This TV already has the maximum number of paired phones.";
         if ("invalid_link".equals(err)) return "Enter a valid streambox://open/ link or 32-character token.";
+        if ("invalid_url".equals(err)) return "Enter a valid http(s) video or stream link.";
+        if ("bad_handoff".equals(err)) return "Nothing to continue on the TV.";
         if ("sync_not_ready".equals(err)) return "TV is not ready to share settings yet. Try again in a second.";
         if ("lan_only".equals(err)) return "The TV only accepts connections from the home network.";
         return "TV error: " + err + " (HTTP " + code + ")";
@@ -141,6 +143,34 @@ public final class RemoteTvClient {
             b.put("mode", "add".equals(mode) ? "add" : "replace-main");
         } catch (Exception ignored) { }
         return callRaw(base(d), d.token, "POST", "/api/streambox", b);
+    }
+
+    public static JSONObject playLink(RemoteDevice d, String url, String title, double positionSec) throws IOException {
+        JSONObject b = new JSONObject();
+        try {
+            b.put("url", url == null ? "" : url.trim());
+            b.put("title", title == null ? "" : title.trim());
+            if (positionSec > 0) b.put("positionSec", positionSec);
+        } catch (Exception ignored) { }
+        return callRaw(base(d), d.token, "POST", "/api/play", b);
+    }
+
+    public static JSONObject handoff(RemoteDevice d, JSONObject payload) throws IOException {
+        return callRaw(base(d), d.token, "POST", "/api/handoff", payload == null ? new JSONObject() : payload);
+    }
+
+    public static JSONObject cast(RemoteDevice d, String url, String title, String mime) throws IOException {
+        JSONObject b = new JSONObject();
+        try {
+            b.put("url", url == null ? "" : url.trim());
+            b.put("title", title == null ? "" : title.trim());
+            b.put("mime", mime == null ? "" : mime.trim());
+        } catch (Exception ignored) { }
+        return callRaw(base(d), d.token, "POST", "/api/cast", b);
+    }
+
+    public static JSONObject stopCast(RemoteDevice d) throws IOException {
+        return callRaw(base(d), d.token, "POST", "/api/stopcast", new JSONObject());
     }
 
     public static JSONObject exportSync(RemoteDevice d) throws IOException {

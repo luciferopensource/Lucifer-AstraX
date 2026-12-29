@@ -459,8 +459,9 @@ function playbackHostAllowed (rawUrl) {
     const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase()
     if (!host) return false
     if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '::') return false
-    if (/^(127|0|10)\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return false
-    if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false
+    // Loopback, "this network" and link-local (cloud metadata) stay blocked; private home-LAN hosts are
+    // allowed so phone link-play / "Cast phone audio-video" (http://192.168.x.x / 10.x / 172.16-31.x) work.
+    if (/^(127|0)\./.test(host) || /^169\.254\./.test(host)) return false
     if (/^(fc|fd|fe80):/i.test(host)) return false
     return true
   } catch { return false }
