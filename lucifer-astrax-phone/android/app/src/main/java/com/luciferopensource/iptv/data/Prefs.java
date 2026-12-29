@@ -693,6 +693,9 @@ public final class Prefs {
         return plain.getString("lastPlayed", "");
     }
 
+    public String doctorLast() { return plain.getString("doctorLast", ""); }
+    public void setDoctorLast(String msg) { plain.edit().putString("doctorLast", msg == null ? "" : msg).apply(); }
+
     public void setLastPlayed(String json) {
         plain.edit().putString("lastPlayed", json == null ? "" : json).apply();
     }

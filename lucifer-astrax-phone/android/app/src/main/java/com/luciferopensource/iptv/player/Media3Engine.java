@@ -47,6 +47,7 @@ import androidx.media3.ui.SubtitleView;
 
 import com.luciferopensource.iptv.player.ClearKey;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -80,6 +81,48 @@ public final class Media3Engine implements PlaybackEngine {
     private SubtitleStyle subtitleStyle = new SubtitleStyle();
     private Runnable pendingCueApply;
     private String pendingCueText = "";
+    private volatile long measuredSpeedBps = 0L;
+
+    private static final class MeteringDataSource implements DataSource {
+        private final DataSource up;
+        private final Media3Engine eng;
+        private long windowStartMs;
+        private long windowBytes;
+        MeteringDataSource(DataSource up, Media3Engine eng) { this.up = up; this.eng = eng; }
+        @Override public void addTransferListener(androidx.media3.datasource.TransferListener transferListener) { up.addTransferListener(transferListener); }
+        @Override public long open(DataSpec dataSpec) throws IOException {
+            long len = up.open(dataSpec);
+            windowStartMs = android.os.SystemClock.elapsedRealtime();
+            windowBytes = 0L;
+            return len;
+        }
+        @Override public int read(byte[] buffer, int offset, int length) throws IOException {
+            int n = up.read(buffer, offset, length);
+            if (n > 0) {
+                windowBytes += n;
+                long now = android.os.SystemClock.elapsedRealtime();
+                long dt = now - windowStartMs;
+                if (dt >= 400L) {
+                    long inst = windowBytes * 8000L / Math.max(1L, dt);
+                    long prev = eng.measuredSpeedBps;
+                    eng.measuredSpeedBps = prev <= 0 ? inst : (prev * 3 + inst) / 4;
+                    windowBytes = 0L;
+                    windowStartMs = now;
+                }
+            }
+            return n;
+        }
+        @Override public Uri getUri() { return up.getUri(); }
+        @Override public Map<String, List<String>> getResponseHeaders() { return up.getResponseHeaders(); }
+        @Override public void close() throws IOException { up.close(); }
+    }
+
+    private static final class MeteringFactory implements DataSource.Factory {
+        private final DataSource.Factory base;
+        private final Media3Engine eng;
+        MeteringFactory(DataSource.Factory base, Media3Engine eng) { this.base = base; this.eng = eng; }
+        @Override public DataSource createDataSource() { return new MeteringDataSource(base.createDataSource(), eng); }
+    }
 
     public Media3Engine(Context context) {
         appContext = context.getApplicationContext();
@@ -316,6 +359,8 @@ public final class Media3Engine implements PlaybackEngine {
             });
         }
 
+        measuredSpeedBps = 0L;
+        upstream = new MeteringFactory(upstream, this);
         DefaultMediaSourceFactory sources = new DefaultMediaSourceFactory(upstream);
         if (req.dash && req.clearKeys != null && !req.clearKeys.isEmpty()) {
             try {
@@ -438,6 +483,18 @@ public final class Media3Engine implements PlaybackEngine {
     public boolean isBuffering() {
         return player != null && player.getPlaybackState() == Player.STATE_BUFFERING;
     }
+
+    @Override
+    public long bufferAheadMs() {
+        try {
+            if (player == null) return -1L;
+            long ahead = player.getBufferedPosition() - player.getCurrentPosition();
+            return ahead < 0 ? 0L : ahead;
+        } catch (Exception e) { return -1L; }
+    }
+
+    @Override
+    public long bandwidthEstimateBps() { return measuredSpeedBps; }
 
     @Override
     public boolean isEnded() {

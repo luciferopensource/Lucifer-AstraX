@@ -1531,7 +1531,7 @@
   /* ---------------- Sources panel ---------------- */
   function apSourceCatalog() {
     var list = []
-    try { if (window.__vistaarSourceApi && typeof window.__vistaarSourceApi.list === 'function') list = window.__vistaarSourceApi.list() || [] } catch (e) { list = [] }
+    try { var srcApi = window.__vistaarSourceApi || window.__luciferSourceApi; if (srcApi && typeof srcApi.list === 'function') list = srcApi.list() || [] } catch (e) { list = [] }
     if (!list.length) { try { if (window.__MS_SOURCES) list = window.__MS_SOURCES.map(function (s) { return { id: s.id, name: s.name, uri: s.uri } }) } catch (e) { /* ignore */ } }
     return list || []
   }
@@ -2365,6 +2365,25 @@
     var vals = ap.panelHost.querySelectorAll('.vs-ap-kv')
     if (!vals || !vals.length) return
     // We rebuild panel only on explicit refresh (re-open); update nothing destructive here.
+  }
+
+  /* Shared API for overlay modules (Stream Doctor / Tuner). */
+  window.__luciferAstraPlayer = {
+    channelSources: apChannelSources,
+    switchSource: apSwitchSource,
+    flash: apFlashStatus,
+    openPanel: apOpenPanel,
+    closePanel: apClosePanel,
+    showHud: apShowHud,
+    hideHud: apHideHud,
+    state: function () {
+      return {
+        panel: ap.panel,
+        shell: !!(ap.shell && document.contains(ap.shell)),
+        hudShown: !!(ap.hud && ap.hud.classList.contains('vs-show') && !ap.hud.classList.contains('hide')),
+        switching: !!ap.switcher,
+      }
+    },
   }
 
   apEnsureCss()

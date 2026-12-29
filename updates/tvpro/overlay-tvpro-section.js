@@ -12,7 +12,7 @@ try { if (typeof FAM_COMPILED_KEYS !== 'undefined' && FAM_COMPILED_KEYS.indexOf(
 
 var tpPrefs = {
   quickZap: true, recents: true, voice: true, watchNext: true,
-  decoder: 'auto', tunneled: false, shortcuts: true, mini: true, recordTray: true,
+  decoder: 'auto', tunneled: false, shortcuts: true, mini: true, recordTray: true, tuner: true,
 }
 try {
   var tpRaw = JSON.parse(localStorage.getItem(TVPRO_KEY) || '{}')
@@ -26,6 +26,7 @@ try {
     if (typeof tpRaw.shortcuts === 'boolean') tpPrefs.shortcuts = tpRaw.shortcuts
     if (typeof tpRaw.mini === 'boolean') tpPrefs.mini = tpRaw.mini
     if (typeof tpRaw.recordTray === 'boolean') tpPrefs.recordTray = tpRaw.recordTray
+    if (typeof tpRaw.tuner === 'boolean') tpPrefs.tuner = tpRaw.tuner
   }
 } catch (e) { /* ignore */ }
 function tpSavePrefs() { try { localStorage.setItem(TVPRO_KEY, JSON.stringify(tpPrefs)) } catch (e) { /* ignore */ } }
@@ -83,7 +84,35 @@ var tpOsdTimer = 0
 var tpOsdEl = null
 var tpTrackSig = ''
 
-function tpLiveMetas() {
+/* Stable TV tuner channel table: the first time a channel is seen it takes the next
+   tuner number (1, 2, 3 ...) and keeps it across reloads and late-loading sources. */
+var TP_TUNER_KEY = 'lucifer.desktop.tvpro.tuner.v1'
+var tpTunerTable = null
+function tpTunerTableLoad() {
+  if (tpTunerTable) return tpTunerTable
+  tpTunerTable = { ids: [] }
+  try {
+    var j = JSON.parse(localStorage.getItem(TP_TUNER_KEY) || 'null')
+    if (j && Array.isArray(j.ids)) {
+      var seen = {}
+      for (var i = 0; i < j.ids.length; i++) { var id = String(j.ids[i] || ''); if (id && !seen[id]) { seen[id] = 1; tpTunerTable.ids.push(id) } }
+    }
+  } catch (e) { /* ignore */ }
+  return tpTunerTable
+}
+function tpTunerTableSave() { try { localStorage.setItem(TP_TUNER_KEY, JSON.stringify({ v: 1, ids: tpTunerTable ? tpTunerTable.ids : [] })) } catch (e) { /* ignore */ } }
+function tpTunerTableSize() { return tpTunerTableLoad().ids.length }
+function tpTunerAt(n) {
+  n = Number(n)
+  if (!n || n < 1) return null
+  var tbl = tpTunerTableLoad()
+  var id = tbl.ids[n - 1]
+  if (!id) return null
+  var m = tpFindMeta(id)
+  if (!m || m.hidden || m.blocked || m.vod) return null
+  return m
+}
+function tpLiveMetasRaw() {
   var d
   try { d = scBuildMetas() } catch (e) { return [] }
   var byId = {}
@@ -92,6 +121,22 @@ function tpLiveMetas() {
   try { ids = slSortIds(ids) } catch (e) { /* ignore */ }
   var out = []
   ids.forEach(function (id) { if (byId[id]) out.push(byId[id]) })
+  return out
+}
+function tpLiveMetas() {
+  var raw = tpLiveMetasRaw()
+  var tbl = tpTunerTableLoad()
+  var rawById = {}, have = {}, changed = false
+  raw.forEach(function (m) { rawById[m.id] = m })
+  tbl.ids.forEach(function (id) { have[id] = 1 })
+  if (!tbl.ids.length) {
+    raw.forEach(function (m) { if (!have[m.id]) { tbl.ids.push(m.id); have[m.id] = 1; changed = true } })
+  } else {
+    raw.forEach(function (m) { if (!have[m.id]) { tbl.ids.push(m.id); have[m.id] = 1; changed = true } })
+  }
+  if (changed) tpTunerTableSave()
+  var out = []
+  for (var i = 0; i < tbl.ids.length; i++) { var m = rawById[tbl.ids[i]]; if (m) out.push(m) }
   return out
 }
 function tpFindMeta(id) {
@@ -151,27 +196,66 @@ function tpCommitNumber() {
   var raw = tpNumBuffer; tpNumBuffer = ''
   if (!raw) return
   var n = Number(raw)
-  var list = tpLiveMetas()
-  if (!n || n < 1 || n > list.length) {
-    tpShowOsdText(raw, tpvT('No channel at this number'), list.length + ' ' + tpvT('channels'))
+  var meta = tpTunerAt(n)
+  if (!meta) {
+    tpShowOsdText(raw, tpvT('No channel at this number'), tpTunerTableSize() + ' ' + tpvT('channels'))
     tpOsdTimer = setTimeout(tpHideOsd, 1800)
     return
   }
-  tpTune(list[n - 1], 'number')
+  tpTune(meta, 'number')
 }
 function tpDigit(d) {
   if (tpNumBuffer.length >= 4) tpNumBuffer = ''
   tpNumBuffer += String(d)
   clearTimeout(tpNumTimer)
   var preview = ''
-  var n = Number(tpNumBuffer)
-  var list = tpLiveMetas()
-  if (n >= 1 && n <= list.length) preview = list[n - 1].name
-  tpShowOsdText(tpNumBuffer, preview || tpvT('Channel number'), preview ? tpvT('OK to tune') : (list.length ? tpvT('No channel at this number') : ''))
+  var meta = tpTunerAt(Number(tpNumBuffer))
+  if (meta) preview = meta.name
+  var prog = meta && tpPrefs.tuner ? tpTunerProgLine(meta) : ''
+  var pos = meta ? tpNumBuffer + ' / ' + tpTunerTableSize() : ''
+  tpShowOsdText(tpNumBuffer, preview || tpvT('Channel number'), preview ? tpvT('OK to tune') : (tpTunerTableSize() ? tpvT('No channel at this number') : ''), '', prog, pos)
   tpNumTimer = setTimeout(tpCommitNumber, 1500)
+  if (tpKeypad && tpKeypad.open) tpKeypadRefresh()
 }
 
-/* ---------------- zapping OSD ---------------- */
+/* ---------------- TV Tuner Mode helpers ---------------- */
+function tpTunerFmtTime(ms) {
+  try {
+    var d = new Date(ms)
+    var h = d.getHours(), m = d.getMinutes()
+    var ap = h >= 12 ? 'pm' : 'am'
+    h = h % 12; if (h === 0) h = 12
+    return h + ':' + (m < 10 ? '0' + m : m) + ' ' + ap
+  } catch (e) { return '' }
+}
+function tpTunerEpg(meta) {
+  var out = { now: null, next: null }
+  if (!meta) return out
+  try {
+    var epg = window.__luciferFreeEpg
+    if (!epg || typeof epg.keyFor !== 'function' || typeof epg.now !== 'function') return out
+    var key = epg.keyFor(meta.ch || {})
+    if (!key) return out
+    out.now = epg.now(key) || null
+    if (typeof epg.next === 'function') out.next = epg.next(key) || null
+  } catch (e) { /* ignore */ }
+  return out
+}
+function tpTunerProgLine(meta) {
+  var info = tpTunerEpg(meta)
+  if (info.now && info.now.title) return 'Now: ' + info.now.title + '  \u00b7  ' + tpTunerFmtTime(info.now.start) + ' \u2013 ' + tpTunerFmtTime(info.now.end)
+  if (info.next && info.next.title) return 'Next: ' + info.next.title + '  \u00b7  ' + tpTunerFmtTime(info.next.start)
+  return ''
+}
+function tpTunerNumberOf(meta) {
+  if (!meta) return 0
+  var tbl = tpTunerTableLoad()
+  var idx = tbl.ids.indexOf(String(meta.id))
+  if (idx < 0) { tpLiveMetas(); idx = tbl.ids.indexOf(String(meta.id)) }
+  return idx + 1
+}
+
+/* ---------------- zapping / tuner OSD ---------------- */
 function tpEnsureOsd() {
   if (tpOsdEl && document.body && document.body.contains(tpOsdEl)) return tpOsdEl
   tpOsdEl = document.createElement('div')
@@ -181,28 +265,171 @@ function tpEnsureOsd() {
   return tpOsdEl
 }
 function tpShowOsd(meta, reason) {
-  var list = tpLiveMetas()
-  var num = ''
-  for (var i = 0; i < list.length; i++) if (list[i].id === meta.id) { num = String(i + 1); break }
-  var hint = list.length ? (tpLastId && tpLastId !== meta.id ? tpvT('Last channel') + ': ' + ((tpFindMeta(tpLastId) || {}).name || '') : '') : ''
-  tpShowOsdText(num || 'LIVE', meta.name, (meta.category || '') + (meta.quality ? '  ·  ' + meta.quality : '') + (reason === 'last' ? '  ·  ' + tpvT('Last channel') : ''), hint)
+  var numN = tpTunerNumberOf(meta)
+  var num = numN ? String(numN) : ''
+  var hint = tpTunerTableSize() ? (tpLastId && tpLastId !== meta.id ? tpvT('Last channel') + ': ' + ((tpFindMeta(tpLastId) || {}).name || '') : '') : ''
+  var sub = (meta.category || '') + (meta.quality ? '  \u00b7  ' + meta.quality : '') + (reason === 'last' ? '  \u00b7  ' + tpvT('Last channel') : '')
+  var prog = tpPrefs.tuner ? tpTunerProgLine(meta) : ''
+  var pos = num ? num + ' / ' + tpTunerTableSize() : ''
+  tpShowOsdText(num || 'LIVE', meta.name, sub, hint, prog, pos)
   clearTimeout(tpOsdTimer)
-  tpOsdTimer = setTimeout(tpHideOsd, 2800)
+  tpOsdTimer = setTimeout(tpHideOsd, tpPrefs.tuner ? 3600 : 2800)
 }
-function tpShowOsdText(big, title, sub, hint) {
+function tpShowOsdText(big, title, sub, hint, prog, pos) {
   var el = tpEnsureOsd()
   el.innerHTML =
     '<div class="vs-zap-num">' + scEsc(big) + '</div>' +
     '<div class="vs-zap-main"><div class="vs-zap-title">' + scEsc(title || '') + '</div>' +
-      '<div class="vs-zap-sub">' + scEsc(sub || '') + '</div>' +
+      (prog ? '<div class="vs-zap-prog">' + scEsc(prog) + '</div>' : '') +
+      (sub ? '<div class="vs-zap-sub">' + scEsc(sub || '') + '</div>' : '') +
       (hint ? '<div class="vs-zap-hint">' + scEsc(hint) + '</div>' : '') +
-    '</div><div class="vs-zap-tag">CH</div>'
+    '</div><div class="vs-zap-side"><div class="vs-zap-tag">' + (tpPrefs.tuner ? 'TUNER' : 'CH') + '</div>' + (pos ? '<div class="vs-zap-pos">' + scEsc(pos) + '</div>' : '') + '</div>'
   el.style.display = 'flex'
   el.style.opacity = '1'
   clearTimeout(tpOsdTimer)
 }
 function tpHideOsd() {
   if (tpOsdEl) tpOsdEl.style.display = 'none'
+}
+
+/* ---------------- Channel-number keypad (TV Tuner Mode) ---------------- */
+var tpKeypad = null
+var TP_PAD_KEYS = [
+  { id: '1', label: '1' }, { id: '2', label: '2' }, { id: '3', label: '3' }, { id: 'chup', label: 'CH+', cls: 'act' },
+  { id: '4', label: '4' }, { id: '5', label: '5' }, { id: '6', label: '6' }, { id: 'chdown', label: 'CH\u2212', cls: 'act' },
+  { id: '7', label: '7' }, { id: '8', label: '8' }, { id: '9', label: '9' }, { id: 'last', label: 'Last', cls: 'act' },
+  { id: 'del', label: 'Del', cls: 'act' }, { id: '0', label: '0' }, { id: 'ok', label: 'OK', cls: 'ok' }, { id: 'close', label: 'Close', cls: 'act' },
+]
+function tpKeypadBuild() {
+  if (tpKeypad && tpKeypad.el && document.body.contains(tpKeypad.el)) return tpKeypad
+  var el = document.createElement('div')
+  el.className = 'vs-tuner-pad'
+  el.id = 'vsTunerPad'
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-label', 'Channel number keypad')
+  var card = document.createElement('div')
+  card.className = 'vs-tuner-pad-card'
+  var head = document.createElement('div')
+  head.className = 'vs-tuner-pad-head'
+  head.innerHTML = '<span class="vs-tuner-pad-title">Channel number</span><span class="vs-tuner-pad-tag">TUNER KEYPAD</span>'
+  card.appendChild(head)
+  var disp = document.createElement('div')
+  disp.className = 'vs-tuner-pad-disp'
+  disp.innerHTML = '<div class="vs-tuner-pad-digits" id="vsTunerPadDigits">\u2014</div><div class="vs-tuner-pad-info"><div class="vs-tuner-pad-name" id="vsTunerPadName">Type a channel number</div><div class="vs-tuner-pad-hint" id="vsTunerPadHint">Digits type karo \u00b7 OK to tune \u00b7 Back to close</div></div>'
+  card.appendChild(disp)
+  var grid = document.createElement('div')
+  grid.className = 'vs-tuner-pad-grid'
+  var btns = []
+  for (var i = 0; i < TP_PAD_KEYS.length; i++) {
+    ;(function (def, idx) {
+      var b = document.createElement('div')
+      b.className = 'vs-tuner-pad-btn' + (def.cls ? ' ' + def.cls : '')
+      b.setAttribute('data-pad', def.id)
+      b.setAttribute('role', 'button')
+      b.textContent = def.label
+      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpKeypad.navUsed = true; tpKeypad.focusIdx = idx; tpKeypadAction(def.id); tpKeypadRefresh() })
+      grid.appendChild(b)
+      btns.push({ id: def.id, el: b })
+    })(TP_PAD_KEYS[i], i)
+  }
+  card.appendChild(grid)
+  el.appendChild(card)
+  el.addEventListener('click', function (ev) { if (ev.target === el) tpKeypadClose() })
+  document.body.appendChild(el)
+  tpKeypad = { el: el, card: card, digitsEl: null, nameEl: null, hintEl: null, btns: btns, focusIdx: 5, navUsed: false, open: false, via: '' }
+  tpKeypad.digitsEl = el.querySelector('#vsTunerPadDigits')
+  tpKeypad.nameEl = el.querySelector('#vsTunerPadName')
+  tpKeypad.hintEl = el.querySelector('#vsTunerPadHint')
+  return tpKeypad
+}
+function tpKeypadChannelInfo() {
+  if (tpNumBuffer) {
+    var meta = tpTunerAt(Number(tpNumBuffer))
+    if (meta) return { digits: tpNumBuffer, name: meta.name, hint: tpvT('OK to tune') + '  \u00b7  ' + (meta.category || 'Live TV'), prog: tpTunerProgLine(meta), ok: true }
+    return { digits: tpNumBuffer, name: tpvT('No channel at this number'), hint: tpTunerTableSize() + ' ' + tpvT('channels'), prog: '', ok: false }
+  }
+  var curId = tpCurrentId
+  try { var app = window.__v && window.__v.App; if (app && app.name === 'player' && app.params && app.params.id) curId = String(app.params.id) } catch (e) { /* ignore */ }
+  var cur = curId ? tpFindMeta(curId) : null
+  if (cur) return { digits: String(tpTunerNumberOf(cur) || '\u2014'), name: cur.name, hint: tpvT('Type a channel number'), prog: tpTunerProgLine(cur), ok: true }
+  return { digits: '\u2014', name: tpvT('Type a channel number'), hint: tpvT('Digits type karo') + ' \u00b7 OK to tune', prog: '', ok: true }
+}
+function tpKeypadRefresh() {
+  var pk = tpKeypad
+  if (!pk) return
+  var info = tpKeypadChannelInfo()
+  if (pk.digitsEl) pk.digitsEl.textContent = info.digits || '\u2014'
+  if (pk.nameEl) pk.nameEl.textContent = (info.name || '') + (info.prog ? '' : '')
+  if (pk.hintEl) pk.hintEl.textContent = info.hint + (info.prog ? '  \u00b7  ' + info.prog : '')
+  for (var i = 0; i < pk.btns.length; i++) pk.btns[i].el.classList.toggle('focus', i === pk.focusIdx)
+  try { var o = tpEnsureOsd(); o.style.display = 'none' } catch (e) { /* ignore */ }
+}
+function tpKeypadOpen(via) {
+  var pk = tpKeypadBuild()
+  clearTimeout(tpNumTimer); tpNumTimer = 0; tpNumBuffer = ''
+  pk.open = true; pk.via = via || 'key'; pk.navUsed = false; pk.focusIdx = 5
+  pk.el.classList.add('open')
+  tpHideOsd()
+  try { if (window.__luciferAstraPlayer && typeof window.__luciferAstraPlayer.closePanel === 'function') { if (window.__luciferAstraPlayer.state && window.__luciferAstraPlayer.state().panel) window.__luciferAstraPlayer.closePanel(false) } } catch (e) { /* ignore */ }
+  tpKeypadRefresh()
+  return true
+}
+function tpKeypadClose() {
+  if (!tpKeypad) return
+  tpKeypad.open = false
+  tpKeypad.el.classList.remove('open')
+  clearTimeout(tpNumTimer); tpNumTimer = 0
+  tpNumTimer = 0
+}
+function tpKeypadMove(dx, dy) {
+  var pk = tpKeypad
+  if (!pk || !pk.open) return
+  pk.navUsed = true
+  var idx = pk.focusIdx
+  var col = idx % 4, row = Math.floor(idx / 4)
+  col = (col + dx + 4) % 4
+  row = (row + dy + 4) % 4
+  pk.focusIdx = row * 4 + col
+  tpKeypadRefresh()
+}
+function tpKeypadDigit(d) {
+  var pk = tpKeypad
+  if (!pk || !pk.open) return
+  if (tpNumBuffer.length >= 4) tpNumBuffer = ''
+  tpNumBuffer += String(d)
+  pk.navUsed = false
+  tpKeypadRefresh()
+}
+function tpKeypadDel() {
+  tpNumBuffer = tpNumBuffer.slice(0, -1)
+  tpKeypadRefresh()
+}
+function tpKeypadCommit() {
+  var raw = tpNumBuffer
+  if (!raw) return false
+  var n = Number(raw)
+  var meta = tpTunerAt(n)
+  if (!meta) {
+    tpKeypadRefresh()
+    var pk = tpKeypad
+    if (pk && pk.hintEl) pk.hintEl.textContent = tpvT('No channel at this number') + ' \u00b7 ' + tpTunerTableSize() + ' ' + tpvT('channels')
+    return false
+  }
+  tpNumBuffer = ''
+  tpKeypadClose()
+  tpTune(meta, 'number')
+  return true
+}
+function tpKeypadAction(id) {
+  var pk = tpKeypad
+  if (!pk || !pk.open) return
+  if (/^[0-9]$/.test(id)) { tpKeypadDigit(id); return }
+  if (id === 'del') { tpKeypadDel(); return }
+  if (id === 'ok') { if (tpNumBuffer) tpKeypadCommit(); return }
+  if (id === 'close') { tpKeypadClose(); return }
+  if (id === 'chup') { tpNumBuffer = ''; tpZapStep(-1); tpKeypadRefresh(); return }
+  if (id === 'chdown') { tpNumBuffer = ''; tpZapStep(1); tpKeypadRefresh(); return }
+  if (id === 'last') { tpNumBuffer = ''; tpRecallLast(); tpKeypadRefresh(); return }
 }
 
 /* ---------------- TV mini player (floating native video) ---------------- */
@@ -321,6 +548,94 @@ function tpEnsureHudButtons() {
     bRec2.setAttribute('data-tp-hud', 'recents')
     ctl.appendChild(bRec2)
   }
+}
+
+/* ---------------- TV Tuner Mode HUD cluster + guide live preview badge ---------------- */
+function tpEnsureTunerHud() {
+  var top = document.querySelector('.screen.player .vs-ap .vs-ap-top')
+  if (!top) return
+  var g = top.querySelector('.vs-ap-tuner-group')
+  if (!tpPrefs.tuner) { if (g && g.parentNode) g.parentNode.removeChild(g); return }
+  if (g) return
+  g = document.createElement('div')
+  g.className = 'vs-ap-tuner-group'
+  g.setAttribute('role', 'group')
+  g.setAttribute('aria-label', 'TV Tuner')
+  var defs = [
+    { id: 'chup', label: 'CH+', key: 'tuner-chup', title: 'Channel up' },
+    { id: 'chdown', label: 'CH\u2212', key: 'tuner-chdown', title: 'Channel down' },
+    { id: 'last', label: 'Last', key: 'tuner-last', title: 'Last channel (L / Backspace / 0)' },
+    { id: 'keypad', label: 'Keypad', key: 'tuner-keypad', title: 'Channel number keypad (K)' },
+  ]
+  defs.forEach(function (d) {
+    var b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'vs-tun-btn' + (d.id === 'keypad' ? ' vs-tun-keypad' : '')
+    b.setAttribute('data-f', '')
+    b.setAttribute('data-ap-key', d.key)
+    b.setAttribute('data-tun-btn', d.id)
+    b.setAttribute('title', d.title)
+    b.textContent = d.label
+    b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpRunTunerHud(d.id) })
+    g.appendChild(b)
+  })
+  top.appendChild(g)
+}
+function tpRunTunerHud(id) {
+  if (id === 'keypad') { tpKeypadOpen('hud'); return }
+  if (id === 'chup') { tpZapStep(-1); return }
+  if (id === 'chdown') { tpZapStep(1); return }
+  if (id === 'last') { tpRecallLast(); return }
+}
+function tpEnsureGuidePreview() {
+  // 1. Quick Guide overlay (the TV/Desktop guide): live preview video behind the grid (preview mode)
+  //    or the live player behind the transparent overlay (player mode).
+  var qgRoot = document.querySelector('.vs-qg')
+  var st = null
+  try { st = window.__luciferQuickGuide && typeof window.__luciferQuickGuide.state === 'function' ? window.__luciferQuickGuide.state() : null } catch (e) { st = null }
+  var qgTag = qgRoot ? qgRoot.querySelector('.vs-tun-qg-tag') : null
+  var wantQg = !!(tpPrefs.tuner && qgRoot && st && st.open)
+  if (wantQg) {
+    if (!qgTag) {
+      qgTag = document.createElement('div')
+      qgTag.className = 'vs-tun-prev-tag vs-tun-qg-tag'
+      qgRoot.appendChild(qgTag)
+    }
+    var bg = st.bgVideo || null
+    var live = bg ? !!(bg.classList.contains('on') || (!bg.paused && bg.readyState >= 2 && bg.currentTime > 0)) : true
+    qgTag.style.display = live ? 'flex' : 'none'
+    if (live) {
+      var ch = st.filtered && st.focus ? st.filtered[st.focus.row] : null
+      var num = 0, name = ''
+      if (ch) {
+        name = String(ch.name || '')
+        var meta = tpFindMeta(ch.id)
+        if (meta) num = tpTunerNumberOf(meta)
+      }
+      var txt = 'LIVE PREVIEW' + (num ? '  \u00b7  CH ' + num : '') + (name ? '  \u00b7  ' + name : '')
+      if (qgTag.textContent !== txt) qgTag.textContent = txt
+    }
+  } else if (qgTag && qgTag.parentNode) {
+    qgTag.parentNode.removeChild(qgTag)
+  }
+  // 2. Legacy full Guide screen with the .gart preview tile (when present).
+  var g = document.querySelector('.screen .gpanel .gart')
+  if (!g) return
+  var tag = g.querySelector('.vs-tun-prev-tag:not(.vs-tun-qg-tag)')
+  if (!tag) {
+    tag = document.createElement('div')
+    tag.className = 'vs-tun-prev-tag'
+    g.appendChild(tag)
+  }
+  var on = !!(tpPrefs.tuner && g.querySelector('video.on'))
+  tag.style.display = on ? 'flex' : 'none'
+  if (!on) return
+  var focusEl = document.querySelector('.screen .ggrid .gblk.focus')
+  var row = focusEl && focusEl.closest ? focusEl.closest('.grow') : null
+  var num2 = row ? ((row.querySelector('.gcell .gn') || {}).textContent || '').trim() : ''
+  var name2 = row ? ((row.querySelector('.gcell .gnm') || {}).textContent || '').trim() : ''
+  var txt2 = 'LIVE PREVIEW' + (num2 ? '  \u00b7  CH ' + num2 : '') + (name2 ? '  \u00b7  ' + name2 : '')
+  if (tag.textContent !== txt2) tag.textContent = txt2
 }
 
 /* ---------------- desktop: mini mode / PiP / shortcuts / recording ---------------- */
@@ -682,8 +997,36 @@ function tpHandleKeydown(ev) {
       ev.preventDefault(); ev.stopImmediatePropagation(); ev.stopPropagation(); tpHideRecentsStrip(); return
     }
   }
+  // 2c. TV Tuner Mode keypad captures navigation / digits / OK while open.
+  if (tpKeypad && tpKeypad.open) {
+    ev.preventDefault()
+    try { ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+    if (key === 'Escape' || code === 27 || code === 461 || code === 10009) { tpKeypadClose(); return }
+    if (key === 'Backspace' || key === 'Delete' || code === 8 || code === 46) { tpKeypadDel(); return }
+    var pkd = -1
+    if (code >= 48 && code <= 57) pkd = code - 48
+    else if (code >= 96 && code <= 105) pkd = code - 96
+    else if (/^[0-9]$/.test(key)) pkd = Number(key)
+    if (pkd >= 0 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) { tpKeypadDigit(pkd); return }
+    if (code === 13 || code === 23 || code === 66 || key === 'Enter') {
+      if (ev.repeat) return
+      if (tpKeypad.navUsed) { var pkb = tpKeypad.btns[tpKeypad.focusIdx]; if (pkb) tpKeypadAction(pkb.id); tpKeypadRefresh() }
+      else if (tpNumBuffer) tpKeypadCommit()
+      return
+    }
+    if (code === 38 || key === 'ArrowUp') { tpKeypadMove(0, -1); return }
+    if (code === 40 || key === 'ArrowDown') { tpKeypadMove(0, 1); return }
+    if (code === 37 || key === 'ArrowLeft') { tpKeypadMove(-1, 0); return }
+    if (code === 39 || key === 'ArrowRight') { tpKeypadMove(1, 0); return }
+    if (code === 33 || code === 427) { tpKeypadAction('chup'); return }
+    if (code === 34 || code === 428) { tpKeypadAction('chdown'); return }
+    return
+  }
   // 3. Desktop keyboard shortcuts.
   var typing = tpTypingTarget(ev)
+  if (tpPrefs.tuner && !typing && tpCanZap() && (key === 'k' || key === 'K' || code === 75) && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+    ev.preventDefault(); ev.stopImmediatePropagation(); tpKeypadOpen('key'); return
+  }
   if (tpIsDesktop() && tpPrefs.shortcuts && !typing && !tpHudPresent()) {
     if (ev.ctrlKey && ev.shiftKey && (code === 78 || key === 'N' || key === 'n')) { ev.preventDefault(); ev.stopImmediatePropagation(); tpNewWindow(); return }
     if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && code >= 49 && code <= 53) {
@@ -766,6 +1109,8 @@ function tpRemoteKey(action) {
   if (action === 'last') { tpRecallLast(); return true }
   if (action === 'chUp') { tpZapStep(-1); return true }
   if (action === 'chDown') { tpZapStep(1); return true }
+  if (action === 'keypad') { return tpPrefs.tuner ? tpKeypadOpen('remote') : false }
+  if (action === 'keypadClose') { if (tpKeypad && tpKeypad.open) { tpKeypadClose(); return true } return false }
   if (/^digit:[0-9]$/.test(action)) {
     if (tpCanZap()) {
       var d = Number(action.split(':')[1])
@@ -777,7 +1122,25 @@ function tpRemoteKey(action) {
   if (action === 'ok' && tpNumBuffer) { tpCommitNumber(); return true }
   return false
 }
-window.__luciferQuickZap = { remoteKey: tpRemoteKey, tune: function (id) { var m = tpFindMeta(id); if (m) { tpTune(m, 'remote'); return true } return false }, last: function () { return tpLastId }, current: function () { return tpCurrentId }, state: function () { return { last: tpLastId, current: tpCurrentId, buffer: tpNumBuffer, mini: tpMiniState() } } }
+window.__luciferQuickZap = { remoteKey: tpRemoteKey, tune: function (id) { var m = tpFindMeta(id); if (m) { tpTune(m, 'remote'); return true } return false }, last: function () { return tpLastId }, current: function () { return tpCurrentId }, state: function () { return { last: tpLastId, current: tpCurrentId, buffer: tpNumBuffer, mini: tpMiniState(), keypad: !!(tpKeypad && tpKeypad.open) } } }
+window.__luciferTuner = {
+  openKeypad: tpKeypadOpen,
+  closeKeypad: tpKeypadClose,
+  isOpen: function () { return !!(tpKeypad && tpKeypad.open) },
+  state: function () {
+    return {
+      tuner: !!tpPrefs.tuner, keypadOpen: !!(tpKeypad && tpKeypad.open), buffer: tpNumBuffer,
+      focus: tpKeypad ? (tpKeypad.btns[tpKeypad.focusIdx] || {}).id || '' : '', navUsed: !!(tpKeypad && tpKeypad.navUsed),
+      current: tpCurrentId, last: tpLastId, liveCount: tpLiveMetas().length, tableSize: tpTunerTableSize(),
+    }
+  },
+  numberOf: function (id) { var m = tpFindMeta(id); return m ? tpTunerNumberOf(m) : 0 },
+  numberMeta: function (n) { tpLiveMetas(); var m = tpTunerAt(n); return m ? { id: m.id, name: m.name } : null },
+  tableSize: tpTunerTableSize,
+  nowNext: function (id) { var m = tpFindMeta(id); if (!m) return null; var e = tpTunerEpg(m); return { now: e.now ? { title: e.now.title, start: e.now.start, end: e.now.end } : null, next: e.next ? { title: e.next.title, start: e.next.start } : null } },
+  keypadBody: function () { return tpKeypad && tpKeypad.el ? tpKeypad.el : null },
+  _test: { formatTime: tpTunerFmtTime, progLine: tpTunerProgLine, padKeys: function () { return TP_PAD_KEYS.map(function (k) { return k.id }) } },
+}
 
 /* ---------------- TV / Desktop controls screen ---------------- */
 function tpEnsureStyle() {
@@ -786,12 +1149,43 @@ function tpEnsureStyle() {
   var st = document.createElement('style')
   st.id = 'vs-tp-style'
   st.textContent = [
-    '.vs-zap-osd{position:fixed;left:34px;top:30px;z-index:2147482000;display:flex;align-items:center;gap:18px;min-width:360px;max-width:820px;padding:14px 22px 14px 16px;border-radius:22px;background:rgba(8,11,18,.93);border:1px solid rgba(255,255,255,.18);box-shadow:0 18px 50px rgba(0,0,0,.5);color:#fff;font-family:system-ui,Segoe UI,sans-serif}',
-    '.vs-zap-num{min-width:92px;height:66px;line-height:66px;text-align:center;border-radius:16px;background:linear-gradient(135deg,#38e8ff,#6b7dff);color:#061018;font-size:30px;font-weight:800;padding:0 12px;box-sizing:border-box}',
-    '.vs-zap-title{font-size:23px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:560px}',
+    '.vs-zap-osd{position:fixed;left:34px;top:30px;z-index:2147482000;display:flex;align-items:center;gap:18px;min-width:420px;max-width:900px;padding:16px 22px 16px 16px;border-radius:24px;background:linear-gradient(135deg,rgba(8,11,18,.96),rgba(14,20,34,.96));border:1px solid rgba(255,255,255,.2);box-shadow:0 20px 56px rgba(0,0,0,.55);color:#fff;font-family:system-ui,Segoe UI,sans-serif}',
+    '.vs-zap-num{min-width:104px;height:76px;line-height:76px;text-align:center;border-radius:18px;background:linear-gradient(135deg,#38e8ff,#6b7dff);color:#061018;font-size:38px;font-weight:850;padding:0 14px;box-sizing:border-box;font-variant-numeric:tabular-nums;letter-spacing:.02em}',
+    '.vs-zap-main{min-width:0;flex:1}',
+    '.vs-zap-title{font-size:25px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:620px}',
+    '.vs-zap-prog{font-size:14px;color:#9ceeff;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:620px}',
     '.vs-zap-sub{font-size:14px;color:#cbd5e1;margin-top:3px}',
     '.vs-zap-hint{font-size:13px;color:#ffd98a;margin-top:3px}',
-    '.vs-zap-tag{font-size:12px;font-weight:800;letter-spacing:.14em;color:#7dd3fc;border:1px solid rgba(125,211,252,.5);border-radius:10px;padding:4px 8px}',
+    '.vs-zap-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}',
+    '.vs-zap-tag{font-size:11px;font-weight:800;letter-spacing:.14em;color:#7dd3fc;border:1px solid rgba(125,211,252,.5);border-radius:10px;padding:4px 8px}',
+    '.vs-zap-pos{font-size:12px;font-weight:700;color:#94a3b8;font-variant-numeric:tabular-nums}',
+    '.vs-ap-tuner-group{position:absolute;left:366px;top:24px;display:flex;align-items:center;gap:8px;pointer-events:auto;z-index:5}',
+    '.vs-tun-btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 15px;border-radius:22px;border:1px solid rgba(255,255,255,.16);background:rgba(18,20,28,.84);color:#fff;font:700 14px/1 system-ui,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap;transition:background .15s ease,box-shadow .15s ease}',
+    '.vs-tun-btn:hover{background:rgba(40,44,60,.96)}',
+    '.vs-tun-btn.vs-tun-keypad{background:linear-gradient(135deg,#38bdf8,#6366f1);border-color:transparent;color:#03101c}',
+    '.vs-tun-btn.vs-ap-focus,.vs-tun-btn:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(255,255,255,.95),0 0 0 6px rgba(56,189,248,.6)!important}',
+    '.vs-tuner-pad{position:fixed;inset:0;z-index:2147483500;display:none;align-items:center;justify-content:center;background:rgba(3,6,12,.66);backdrop-filter:blur(7px);font-family:system-ui,"Segoe UI",sans-serif;font-size:clamp(10px,.92vw,19px);color:#fff}',
+    '.vs-tuner-pad.open{display:flex}',
+    '.vs-tuner-pad-card{width:35em;box-sizing:border-box;padding:1.3em 1.4em 1.4em;border-radius:1.2em;background:linear-gradient(150deg,rgba(10,15,26,.98),rgba(17,25,44,.98));border:1px solid rgba(255,255,255,.18);box-shadow:0 2em 5em rgba(0,0,0,.6)}',
+    '.vs-tuner-pad-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.8em}',
+    '.vs-tuner-pad-title{font-size:1.25em;font-weight:750}',
+    '.vs-tuner-pad-tag{font-size:.68em;font-weight:800;letter-spacing:.14em;color:#7dd3fc;border:1px solid rgba(125,211,252,.5);border-radius:.7em;padding:.3em .6em}',
+    '.vs-tuner-pad-disp{display:flex;align-items:center;gap:1em;padding:.8em 1em;border-radius:1em;background:rgba(56,232,255,.08);border:1px solid rgba(56,232,255,.25);margin-bottom:.95em;min-height:4.2em;box-sizing:border-box}',
+    '.vs-tuner-pad-digits{min-width:3.4em;text-align:center;font-size:2.5em;font-weight:850;line-height:1.1em;color:#38e8ff;font-variant-numeric:tabular-nums;letter-spacing:.03em}',
+    '.vs-tuner-pad-info{min-width:0;flex:1}',
+    '.vs-tuner-pad-name{font-size:1.2em;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-tuner-pad-hint{font-size:.8em;color:#a8b6cb;margin-top:.3em;line-height:1.3}',
+    '.vs-tuner-pad-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.65em}',
+    '.vs-tuner-pad-btn{height:3.5em;border-radius:.85em;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;font-size:1.25em;font-weight:750;cursor:pointer;user-select:none;color:#f1f5f9;transition:background .12s ease,transform .12s ease}',
+    '.vs-tuner-pad-btn:hover{background:rgba(255,255,255,.15)}',
+    '.vs-tuner-pad-btn.act{font-size:1em;font-weight:750;color:#bfe8ff;background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.25)}',
+    '.vs-tuner-pad-btn.ok{background:linear-gradient(135deg,#22c55e,#0d9488);border-color:transparent;color:#03150c;font-weight:850}',
+    '.vs-tuner-pad-btn.focus{background:#fff!important;color:#0a0d12!important;border-color:#fff!important;box-shadow:0 0 0 .22em rgba(56,189,248,.65);transform:translateY(-1px)}',
+    '.vs-tuner-pad-btn.focus.ok{background:linear-gradient(135deg,#22c55e,#0d9488)!important;color:#03150c!important}',
+    '.vs-tun-prev-tag{position:absolute;left:.5em;right:.5em;bottom:.5em;display:none;align-items:center;justify-content:center;padding:.34em .7em;border-radius:.7em;background:rgba(4,8,16,.82);border:1px solid rgba(56,232,255,.45);color:#e8fbff;font:750 .74em/1.25 system-ui,"Segoe UI",sans-serif;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 .4em 1.2em rgba(0,0,0,.4);z-index:3;box-sizing:border-box;pointer-events:none}',
+    '.vs-tun-prev-tag::before{content:"";width:.55em;height:.55em;border-radius:50%;background:#fb7185;margin-right:.5em;flex:none;box-shadow:0 0 .6em rgba(251,113,133,.9);animation:vsTunBlink 1.1s ease-in-out infinite alternate}',
+    '.vs-tun-prev-tag.vs-tun-qg-tag{left:64px;right:auto;top:46px;bottom:auto;font-size:18px;padding:11px 20px;border-radius:999px;letter-spacing:.08em;z-index:4;background:rgba(4,8,16,.86)}',
+    '@keyframes vsTunBlink{from{opacity:.45}to{opacity:1}}',
     '.vs-recents-sec{position:absolute;left:54px;right:54px;bottom:24px;z-index:40;padding:12px 16px 14px;border-radius:22px;background:rgba(10,12,18,.90);border:1px solid rgba(255,255,255,.14);box-shadow:0 16px 40px rgba(0,0,0,.45);box-sizing:border-box}',
     '.vs-recents-head{display:flex;align-items:center;gap:14px;margin-bottom:10px}',
     '.vs-recents-title{font-size:22px;font-weight:750;color:#f4f4f5}',
@@ -895,6 +1289,8 @@ function tpRenderScreen() {
   if (tpIsDesktop() || tpIsAndroidTV()) {
     rows.push(row('quickZap', 'Quick channel zapping', 'Ch+ / Ch− switches channels; type a channel number for direct tuning; press L / Backspace / Recall for the last channel.', null, tpPrefs.quickZap))
   }
+  rows.push(row('tuner', 'TV Tuner Mode', 'Big channel-number OSD with Now/Next programme, channel position, live Guide preview badge, CH+/− / Last / Keypad buttons in the player HUD.', null, tpPrefs.tuner))
+  rows.push(row('openKeypad', 'Channel number keypad', 'Open the on-screen channel number pad (0–9, CH+/−, Last, OK). Also K in the player or the Keypad button in the player HUD.', 'Open'))
   host.innerHTML = '<div class="vs-fam-sec" style="margin-top:0"><h2>' + scEsc(tpvT('TV & Desktop Controls')) + '</h2><div class="vs-fam-desc">' + scEsc(tpvT('Tune the features for this device. Android TV decoder and Watch Next options are stored with this installation.')) + '</div>' + rows.join('') + '</div>'
   try { var api = window.__luciferSourceApi; if (api && api.scope) api.scope(host) } catch (e) { /* ignore */ }
   try { famI18nApply(host) } catch (e) { /* ignore */ }
@@ -912,6 +1308,7 @@ function tpRunRowAction(key) {
   if (key === 'newWindow') { tpNewWindow(); return }
   if (key === 'pip') { tpTogglePiP(); return }
   if (key === 'showShortcuts') { tpShowShortcuts(); return }
+  if (key === 'openKeypad') { tpKeypadOpen('controls'); return }
   if (key === 'openVideos') {
     if (tpIsDesktop() && window.luciferDesktop.openVideosFolder) { Promise.resolve(window.luciferDesktop.openVideosFolder()).catch(function () {}) }
     return
@@ -1032,6 +1429,8 @@ function tpTick() {
   tpEnsureStyle()
   try { tpTrackPlayerState() } catch (e) { /* ignore */ }
   try { tpEnsureHudButtons() } catch (e) { /* ignore */ }
+  try { tpEnsureTunerHud() } catch (e) { /* ignore */ }
+  try { tpEnsureGuidePreview() } catch (e) { /* ignore */ }
   try { tpEnsureRecentsStrip() } catch (e) { /* ignore */ }
   if (tpWatchNextDirty) tpSyncWatchNext(false)
 }

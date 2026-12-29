@@ -11871,7 +11871,7 @@ try { if (typeof FAM_COMPILED_KEYS !== 'undefined' && FAM_COMPILED_KEYS.indexOf(
 
 var tpPrefs = {
   quickZap: true, recents: true, voice: true, watchNext: true,
-  decoder: 'auto', tunneled: false, shortcuts: true, mini: true, recordTray: true,
+  decoder: 'auto', tunneled: false, shortcuts: true, mini: true, recordTray: true, tuner: true,
 }
 try {
   var tpRaw = JSON.parse(localStorage.getItem(TVPRO_KEY) || '{}')
@@ -11885,6 +11885,7 @@ try {
     if (typeof tpRaw.shortcuts === 'boolean') tpPrefs.shortcuts = tpRaw.shortcuts
     if (typeof tpRaw.mini === 'boolean') tpPrefs.mini = tpRaw.mini
     if (typeof tpRaw.recordTray === 'boolean') tpPrefs.recordTray = tpRaw.recordTray
+    if (typeof tpRaw.tuner === 'boolean') tpPrefs.tuner = tpRaw.tuner
   }
 } catch (e) { /* ignore */ }
 function tpSavePrefs() { try { localStorage.setItem(TVPRO_KEY, JSON.stringify(tpPrefs)) } catch (e) { /* ignore */ } }
@@ -11942,7 +11943,35 @@ var tpOsdTimer = 0
 var tpOsdEl = null
 var tpTrackSig = ''
 
-function tpLiveMetas() {
+/* Stable TV tuner channel table: the first time a channel is seen it takes the next
+   tuner number (1, 2, 3 ...) and keeps it across reloads and late-loading sources. */
+var TP_TUNER_KEY = 'lucifer.desktop.tvpro.tuner.v1'
+var tpTunerTable = null
+function tpTunerTableLoad() {
+  if (tpTunerTable) return tpTunerTable
+  tpTunerTable = { ids: [] }
+  try {
+    var j = JSON.parse(localStorage.getItem(TP_TUNER_KEY) || 'null')
+    if (j && Array.isArray(j.ids)) {
+      var seen = {}
+      for (var i = 0; i < j.ids.length; i++) { var id = String(j.ids[i] || ''); if (id && !seen[id]) { seen[id] = 1; tpTunerTable.ids.push(id) } }
+    }
+  } catch (e) { /* ignore */ }
+  return tpTunerTable
+}
+function tpTunerTableSave() { try { localStorage.setItem(TP_TUNER_KEY, JSON.stringify({ v: 1, ids: tpTunerTable ? tpTunerTable.ids : [] })) } catch (e) { /* ignore */ } }
+function tpTunerTableSize() { return tpTunerTableLoad().ids.length }
+function tpTunerAt(n) {
+  n = Number(n)
+  if (!n || n < 1) return null
+  var tbl = tpTunerTableLoad()
+  var id = tbl.ids[n - 1]
+  if (!id) return null
+  var m = tpFindMeta(id)
+  if (!m || m.hidden || m.blocked || m.vod) return null
+  return m
+}
+function tpLiveMetasRaw() {
   var d
   try { d = scBuildMetas() } catch (e) { return [] }
   var byId = {}
@@ -11951,6 +11980,22 @@ function tpLiveMetas() {
   try { ids = slSortIds(ids) } catch (e) { /* ignore */ }
   var out = []
   ids.forEach(function (id) { if (byId[id]) out.push(byId[id]) })
+  return out
+}
+function tpLiveMetas() {
+  var raw = tpLiveMetasRaw()
+  var tbl = tpTunerTableLoad()
+  var rawById = {}, have = {}, changed = false
+  raw.forEach(function (m) { rawById[m.id] = m })
+  tbl.ids.forEach(function (id) { have[id] = 1 })
+  if (!tbl.ids.length) {
+    raw.forEach(function (m) { if (!have[m.id]) { tbl.ids.push(m.id); have[m.id] = 1; changed = true } })
+  } else {
+    raw.forEach(function (m) { if (!have[m.id]) { tbl.ids.push(m.id); have[m.id] = 1; changed = true } })
+  }
+  if (changed) tpTunerTableSave()
+  var out = []
+  for (var i = 0; i < tbl.ids.length; i++) { var m = rawById[tbl.ids[i]]; if (m) out.push(m) }
   return out
 }
 function tpFindMeta(id) {
@@ -12010,27 +12055,66 @@ function tpCommitNumber() {
   var raw = tpNumBuffer; tpNumBuffer = ''
   if (!raw) return
   var n = Number(raw)
-  var list = tpLiveMetas()
-  if (!n || n < 1 || n > list.length) {
-    tpShowOsdText(raw, tpvT('No channel at this number'), list.length + ' ' + tpvT('channels'))
+  var meta = tpTunerAt(n)
+  if (!meta) {
+    tpShowOsdText(raw, tpvT('No channel at this number'), tpTunerTableSize() + ' ' + tpvT('channels'))
     tpOsdTimer = setTimeout(tpHideOsd, 1800)
     return
   }
-  tpTune(list[n - 1], 'number')
+  tpTune(meta, 'number')
 }
 function tpDigit(d) {
   if (tpNumBuffer.length >= 4) tpNumBuffer = ''
   tpNumBuffer += String(d)
   clearTimeout(tpNumTimer)
   var preview = ''
-  var n = Number(tpNumBuffer)
-  var list = tpLiveMetas()
-  if (n >= 1 && n <= list.length) preview = list[n - 1].name
-  tpShowOsdText(tpNumBuffer, preview || tpvT('Channel number'), preview ? tpvT('OK to tune') : (list.length ? tpvT('No channel at this number') : ''))
+  var meta = tpTunerAt(Number(tpNumBuffer))
+  if (meta) preview = meta.name
+  var prog = meta && tpPrefs.tuner ? tpTunerProgLine(meta) : ''
+  var pos = meta ? tpNumBuffer + ' / ' + tpTunerTableSize() : ''
+  tpShowOsdText(tpNumBuffer, preview || tpvT('Channel number'), preview ? tpvT('OK to tune') : (tpTunerTableSize() ? tpvT('No channel at this number') : ''), '', prog, pos)
   tpNumTimer = setTimeout(tpCommitNumber, 1500)
+  if (tpKeypad && tpKeypad.open) tpKeypadRefresh()
 }
 
-/* ---------------- zapping OSD ---------------- */
+/* ---------------- TV Tuner Mode helpers ---------------- */
+function tpTunerFmtTime(ms) {
+  try {
+    var d = new Date(ms)
+    var h = d.getHours(), m = d.getMinutes()
+    var ap = h >= 12 ? 'pm' : 'am'
+    h = h % 12; if (h === 0) h = 12
+    return h + ':' + (m < 10 ? '0' + m : m) + ' ' + ap
+  } catch (e) { return '' }
+}
+function tpTunerEpg(meta) {
+  var out = { now: null, next: null }
+  if (!meta) return out
+  try {
+    var epg = window.__luciferFreeEpg
+    if (!epg || typeof epg.keyFor !== 'function' || typeof epg.now !== 'function') return out
+    var key = epg.keyFor(meta.ch || {})
+    if (!key) return out
+    out.now = epg.now(key) || null
+    if (typeof epg.next === 'function') out.next = epg.next(key) || null
+  } catch (e) { /* ignore */ }
+  return out
+}
+function tpTunerProgLine(meta) {
+  var info = tpTunerEpg(meta)
+  if (info.now && info.now.title) return 'Now: ' + info.now.title + '  \u00b7  ' + tpTunerFmtTime(info.now.start) + ' \u2013 ' + tpTunerFmtTime(info.now.end)
+  if (info.next && info.next.title) return 'Next: ' + info.next.title + '  \u00b7  ' + tpTunerFmtTime(info.next.start)
+  return ''
+}
+function tpTunerNumberOf(meta) {
+  if (!meta) return 0
+  var tbl = tpTunerTableLoad()
+  var idx = tbl.ids.indexOf(String(meta.id))
+  if (idx < 0) { tpLiveMetas(); idx = tbl.ids.indexOf(String(meta.id)) }
+  return idx + 1
+}
+
+/* ---------------- zapping / tuner OSD ---------------- */
 function tpEnsureOsd() {
   if (tpOsdEl && document.body && document.body.contains(tpOsdEl)) return tpOsdEl
   tpOsdEl = document.createElement('div')
@@ -12040,28 +12124,171 @@ function tpEnsureOsd() {
   return tpOsdEl
 }
 function tpShowOsd(meta, reason) {
-  var list = tpLiveMetas()
-  var num = ''
-  for (var i = 0; i < list.length; i++) if (list[i].id === meta.id) { num = String(i + 1); break }
-  var hint = list.length ? (tpLastId && tpLastId !== meta.id ? tpvT('Last channel') + ': ' + ((tpFindMeta(tpLastId) || {}).name || '') : '') : ''
-  tpShowOsdText(num || 'LIVE', meta.name, (meta.category || '') + (meta.quality ? '  ·  ' + meta.quality : '') + (reason === 'last' ? '  ·  ' + tpvT('Last channel') : ''), hint)
+  var numN = tpTunerNumberOf(meta)
+  var num = numN ? String(numN) : ''
+  var hint = tpTunerTableSize() ? (tpLastId && tpLastId !== meta.id ? tpvT('Last channel') + ': ' + ((tpFindMeta(tpLastId) || {}).name || '') : '') : ''
+  var sub = (meta.category || '') + (meta.quality ? '  \u00b7  ' + meta.quality : '') + (reason === 'last' ? '  \u00b7  ' + tpvT('Last channel') : '')
+  var prog = tpPrefs.tuner ? tpTunerProgLine(meta) : ''
+  var pos = num ? num + ' / ' + tpTunerTableSize() : ''
+  tpShowOsdText(num || 'LIVE', meta.name, sub, hint, prog, pos)
   clearTimeout(tpOsdTimer)
-  tpOsdTimer = setTimeout(tpHideOsd, 2800)
+  tpOsdTimer = setTimeout(tpHideOsd, tpPrefs.tuner ? 3600 : 2800)
 }
-function tpShowOsdText(big, title, sub, hint) {
+function tpShowOsdText(big, title, sub, hint, prog, pos) {
   var el = tpEnsureOsd()
   el.innerHTML =
     '<div class="vs-zap-num">' + scEsc(big) + '</div>' +
     '<div class="vs-zap-main"><div class="vs-zap-title">' + scEsc(title || '') + '</div>' +
-      '<div class="vs-zap-sub">' + scEsc(sub || '') + '</div>' +
+      (prog ? '<div class="vs-zap-prog">' + scEsc(prog) + '</div>' : '') +
+      (sub ? '<div class="vs-zap-sub">' + scEsc(sub || '') + '</div>' : '') +
       (hint ? '<div class="vs-zap-hint">' + scEsc(hint) + '</div>' : '') +
-    '</div><div class="vs-zap-tag">CH</div>'
+    '</div><div class="vs-zap-side"><div class="vs-zap-tag">' + (tpPrefs.tuner ? 'TUNER' : 'CH') + '</div>' + (pos ? '<div class="vs-zap-pos">' + scEsc(pos) + '</div>' : '') + '</div>'
   el.style.display = 'flex'
   el.style.opacity = '1'
   clearTimeout(tpOsdTimer)
 }
 function tpHideOsd() {
   if (tpOsdEl) tpOsdEl.style.display = 'none'
+}
+
+/* ---------------- Channel-number keypad (TV Tuner Mode) ---------------- */
+var tpKeypad = null
+var TP_PAD_KEYS = [
+  { id: '1', label: '1' }, { id: '2', label: '2' }, { id: '3', label: '3' }, { id: 'chup', label: 'CH+', cls: 'act' },
+  { id: '4', label: '4' }, { id: '5', label: '5' }, { id: '6', label: '6' }, { id: 'chdown', label: 'CH\u2212', cls: 'act' },
+  { id: '7', label: '7' }, { id: '8', label: '8' }, { id: '9', label: '9' }, { id: 'last', label: 'Last', cls: 'act' },
+  { id: 'del', label: 'Del', cls: 'act' }, { id: '0', label: '0' }, { id: 'ok', label: 'OK', cls: 'ok' }, { id: 'close', label: 'Close', cls: 'act' },
+]
+function tpKeypadBuild() {
+  if (tpKeypad && tpKeypad.el && document.body.contains(tpKeypad.el)) return tpKeypad
+  var el = document.createElement('div')
+  el.className = 'vs-tuner-pad'
+  el.id = 'vsTunerPad'
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-label', 'Channel number keypad')
+  var card = document.createElement('div')
+  card.className = 'vs-tuner-pad-card'
+  var head = document.createElement('div')
+  head.className = 'vs-tuner-pad-head'
+  head.innerHTML = '<span class="vs-tuner-pad-title">Channel number</span><span class="vs-tuner-pad-tag">TUNER KEYPAD</span>'
+  card.appendChild(head)
+  var disp = document.createElement('div')
+  disp.className = 'vs-tuner-pad-disp'
+  disp.innerHTML = '<div class="vs-tuner-pad-digits" id="vsTunerPadDigits">\u2014</div><div class="vs-tuner-pad-info"><div class="vs-tuner-pad-name" id="vsTunerPadName">Type a channel number</div><div class="vs-tuner-pad-hint" id="vsTunerPadHint">Digits type karo \u00b7 OK to tune \u00b7 Back to close</div></div>'
+  card.appendChild(disp)
+  var grid = document.createElement('div')
+  grid.className = 'vs-tuner-pad-grid'
+  var btns = []
+  for (var i = 0; i < TP_PAD_KEYS.length; i++) {
+    ;(function (def, idx) {
+      var b = document.createElement('div')
+      b.className = 'vs-tuner-pad-btn' + (def.cls ? ' ' + def.cls : '')
+      b.setAttribute('data-pad', def.id)
+      b.setAttribute('role', 'button')
+      b.textContent = def.label
+      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpKeypad.navUsed = true; tpKeypad.focusIdx = idx; tpKeypadAction(def.id); tpKeypadRefresh() })
+      grid.appendChild(b)
+      btns.push({ id: def.id, el: b })
+    })(TP_PAD_KEYS[i], i)
+  }
+  card.appendChild(grid)
+  el.appendChild(card)
+  el.addEventListener('click', function (ev) { if (ev.target === el) tpKeypadClose() })
+  document.body.appendChild(el)
+  tpKeypad = { el: el, card: card, digitsEl: null, nameEl: null, hintEl: null, btns: btns, focusIdx: 5, navUsed: false, open: false, via: '' }
+  tpKeypad.digitsEl = el.querySelector('#vsTunerPadDigits')
+  tpKeypad.nameEl = el.querySelector('#vsTunerPadName')
+  tpKeypad.hintEl = el.querySelector('#vsTunerPadHint')
+  return tpKeypad
+}
+function tpKeypadChannelInfo() {
+  if (tpNumBuffer) {
+    var meta = tpTunerAt(Number(tpNumBuffer))
+    if (meta) return { digits: tpNumBuffer, name: meta.name, hint: tpvT('OK to tune') + '  \u00b7  ' + (meta.category || 'Live TV'), prog: tpTunerProgLine(meta), ok: true }
+    return { digits: tpNumBuffer, name: tpvT('No channel at this number'), hint: tpTunerTableSize() + ' ' + tpvT('channels'), prog: '', ok: false }
+  }
+  var curId = tpCurrentId
+  try { var app = window.__v && window.__v.App; if (app && app.name === 'player' && app.params && app.params.id) curId = String(app.params.id) } catch (e) { /* ignore */ }
+  var cur = curId ? tpFindMeta(curId) : null
+  if (cur) return { digits: String(tpTunerNumberOf(cur) || '\u2014'), name: cur.name, hint: tpvT('Type a channel number'), prog: tpTunerProgLine(cur), ok: true }
+  return { digits: '\u2014', name: tpvT('Type a channel number'), hint: tpvT('Digits type karo') + ' \u00b7 OK to tune', prog: '', ok: true }
+}
+function tpKeypadRefresh() {
+  var pk = tpKeypad
+  if (!pk) return
+  var info = tpKeypadChannelInfo()
+  if (pk.digitsEl) pk.digitsEl.textContent = info.digits || '\u2014'
+  if (pk.nameEl) pk.nameEl.textContent = (info.name || '') + (info.prog ? '' : '')
+  if (pk.hintEl) pk.hintEl.textContent = info.hint + (info.prog ? '  \u00b7  ' + info.prog : '')
+  for (var i = 0; i < pk.btns.length; i++) pk.btns[i].el.classList.toggle('focus', i === pk.focusIdx)
+  try { var o = tpEnsureOsd(); o.style.display = 'none' } catch (e) { /* ignore */ }
+}
+function tpKeypadOpen(via) {
+  var pk = tpKeypadBuild()
+  clearTimeout(tpNumTimer); tpNumTimer = 0; tpNumBuffer = ''
+  pk.open = true; pk.via = via || 'key'; pk.navUsed = false; pk.focusIdx = 5
+  pk.el.classList.add('open')
+  tpHideOsd()
+  try { if (window.__luciferAstraPlayer && typeof window.__luciferAstraPlayer.closePanel === 'function') { if (window.__luciferAstraPlayer.state && window.__luciferAstraPlayer.state().panel) window.__luciferAstraPlayer.closePanel(false) } } catch (e) { /* ignore */ }
+  tpKeypadRefresh()
+  return true
+}
+function tpKeypadClose() {
+  if (!tpKeypad) return
+  tpKeypad.open = false
+  tpKeypad.el.classList.remove('open')
+  clearTimeout(tpNumTimer); tpNumTimer = 0
+  tpNumTimer = 0
+}
+function tpKeypadMove(dx, dy) {
+  var pk = tpKeypad
+  if (!pk || !pk.open) return
+  pk.navUsed = true
+  var idx = pk.focusIdx
+  var col = idx % 4, row = Math.floor(idx / 4)
+  col = (col + dx + 4) % 4
+  row = (row + dy + 4) % 4
+  pk.focusIdx = row * 4 + col
+  tpKeypadRefresh()
+}
+function tpKeypadDigit(d) {
+  var pk = tpKeypad
+  if (!pk || !pk.open) return
+  if (tpNumBuffer.length >= 4) tpNumBuffer = ''
+  tpNumBuffer += String(d)
+  pk.navUsed = false
+  tpKeypadRefresh()
+}
+function tpKeypadDel() {
+  tpNumBuffer = tpNumBuffer.slice(0, -1)
+  tpKeypadRefresh()
+}
+function tpKeypadCommit() {
+  var raw = tpNumBuffer
+  if (!raw) return false
+  var n = Number(raw)
+  var meta = tpTunerAt(n)
+  if (!meta) {
+    tpKeypadRefresh()
+    var pk = tpKeypad
+    if (pk && pk.hintEl) pk.hintEl.textContent = tpvT('No channel at this number') + ' \u00b7 ' + tpTunerTableSize() + ' ' + tpvT('channels')
+    return false
+  }
+  tpNumBuffer = ''
+  tpKeypadClose()
+  tpTune(meta, 'number')
+  return true
+}
+function tpKeypadAction(id) {
+  var pk = tpKeypad
+  if (!pk || !pk.open) return
+  if (/^[0-9]$/.test(id)) { tpKeypadDigit(id); return }
+  if (id === 'del') { tpKeypadDel(); return }
+  if (id === 'ok') { if (tpNumBuffer) tpKeypadCommit(); return }
+  if (id === 'close') { tpKeypadClose(); return }
+  if (id === 'chup') { tpNumBuffer = ''; tpZapStep(-1); tpKeypadRefresh(); return }
+  if (id === 'chdown') { tpNumBuffer = ''; tpZapStep(1); tpKeypadRefresh(); return }
+  if (id === 'last') { tpNumBuffer = ''; tpRecallLast(); tpKeypadRefresh(); return }
 }
 
 /* ---------------- TV mini player (floating native video) ---------------- */
@@ -12180,6 +12407,94 @@ function tpEnsureHudButtons() {
     bRec2.setAttribute('data-tp-hud', 'recents')
     ctl.appendChild(bRec2)
   }
+}
+
+/* ---------------- TV Tuner Mode HUD cluster + guide live preview badge ---------------- */
+function tpEnsureTunerHud() {
+  var top = document.querySelector('.screen.player .vs-ap .vs-ap-top')
+  if (!top) return
+  var g = top.querySelector('.vs-ap-tuner-group')
+  if (!tpPrefs.tuner) { if (g && g.parentNode) g.parentNode.removeChild(g); return }
+  if (g) return
+  g = document.createElement('div')
+  g.className = 'vs-ap-tuner-group'
+  g.setAttribute('role', 'group')
+  g.setAttribute('aria-label', 'TV Tuner')
+  var defs = [
+    { id: 'chup', label: 'CH+', key: 'tuner-chup', title: 'Channel up' },
+    { id: 'chdown', label: 'CH\u2212', key: 'tuner-chdown', title: 'Channel down' },
+    { id: 'last', label: 'Last', key: 'tuner-last', title: 'Last channel (L / Backspace / 0)' },
+    { id: 'keypad', label: 'Keypad', key: 'tuner-keypad', title: 'Channel number keypad (K)' },
+  ]
+  defs.forEach(function (d) {
+    var b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'vs-tun-btn' + (d.id === 'keypad' ? ' vs-tun-keypad' : '')
+    b.setAttribute('data-f', '')
+    b.setAttribute('data-ap-key', d.key)
+    b.setAttribute('data-tun-btn', d.id)
+    b.setAttribute('title', d.title)
+    b.textContent = d.label
+    b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tpRunTunerHud(d.id) })
+    g.appendChild(b)
+  })
+  top.appendChild(g)
+}
+function tpRunTunerHud(id) {
+  if (id === 'keypad') { tpKeypadOpen('hud'); return }
+  if (id === 'chup') { tpZapStep(-1); return }
+  if (id === 'chdown') { tpZapStep(1); return }
+  if (id === 'last') { tpRecallLast(); return }
+}
+function tpEnsureGuidePreview() {
+  // 1. Quick Guide overlay (the TV/Desktop guide): live preview video behind the grid (preview mode)
+  //    or the live player behind the transparent overlay (player mode).
+  var qgRoot = document.querySelector('.vs-qg')
+  var st = null
+  try { st = window.__luciferQuickGuide && typeof window.__luciferQuickGuide.state === 'function' ? window.__luciferQuickGuide.state() : null } catch (e) { st = null }
+  var qgTag = qgRoot ? qgRoot.querySelector('.vs-tun-qg-tag') : null
+  var wantQg = !!(tpPrefs.tuner && qgRoot && st && st.open)
+  if (wantQg) {
+    if (!qgTag) {
+      qgTag = document.createElement('div')
+      qgTag.className = 'vs-tun-prev-tag vs-tun-qg-tag'
+      qgRoot.appendChild(qgTag)
+    }
+    var bg = st.bgVideo || null
+    var live = bg ? !!(bg.classList.contains('on') || (!bg.paused && bg.readyState >= 2 && bg.currentTime > 0)) : true
+    qgTag.style.display = live ? 'flex' : 'none'
+    if (live) {
+      var ch = st.filtered && st.focus ? st.filtered[st.focus.row] : null
+      var num = 0, name = ''
+      if (ch) {
+        name = String(ch.name || '')
+        var meta = tpFindMeta(ch.id)
+        if (meta) num = tpTunerNumberOf(meta)
+      }
+      var txt = 'LIVE PREVIEW' + (num ? '  \u00b7  CH ' + num : '') + (name ? '  \u00b7  ' + name : '')
+      if (qgTag.textContent !== txt) qgTag.textContent = txt
+    }
+  } else if (qgTag && qgTag.parentNode) {
+    qgTag.parentNode.removeChild(qgTag)
+  }
+  // 2. Legacy full Guide screen with the .gart preview tile (when present).
+  var g = document.querySelector('.screen .gpanel .gart')
+  if (!g) return
+  var tag = g.querySelector('.vs-tun-prev-tag:not(.vs-tun-qg-tag)')
+  if (!tag) {
+    tag = document.createElement('div')
+    tag.className = 'vs-tun-prev-tag'
+    g.appendChild(tag)
+  }
+  var on = !!(tpPrefs.tuner && g.querySelector('video.on'))
+  tag.style.display = on ? 'flex' : 'none'
+  if (!on) return
+  var focusEl = document.querySelector('.screen .ggrid .gblk.focus')
+  var row = focusEl && focusEl.closest ? focusEl.closest('.grow') : null
+  var num2 = row ? ((row.querySelector('.gcell .gn') || {}).textContent || '').trim() : ''
+  var name2 = row ? ((row.querySelector('.gcell .gnm') || {}).textContent || '').trim() : ''
+  var txt2 = 'LIVE PREVIEW' + (num2 ? '  \u00b7  CH ' + num2 : '') + (name2 ? '  \u00b7  ' + name2 : '')
+  if (tag.textContent !== txt2) tag.textContent = txt2
 }
 
 /* ---------------- desktop: mini mode / PiP / shortcuts / recording ---------------- */
@@ -12556,8 +12871,36 @@ function tpHandleKeydown(ev) {
       ev.preventDefault(); ev.stopImmediatePropagation(); ev.stopPropagation(); tpHideRecentsStrip(); return
     }
   }
+  // 2c. TV Tuner Mode keypad captures navigation / digits / OK while open.
+  if (tpKeypad && tpKeypad.open) {
+    ev.preventDefault()
+    try { ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+    if (key === 'Escape' || code === 27 || code === 461 || code === 10009) { tpKeypadClose(); return }
+    if (key === 'Backspace' || key === 'Delete' || code === 8 || code === 46) { tpKeypadDel(); return }
+    var pkd = -1
+    if (code >= 48 && code <= 57) pkd = code - 48
+    else if (code >= 96 && code <= 105) pkd = code - 96
+    else if (/^[0-9]$/.test(key)) pkd = Number(key)
+    if (pkd >= 0 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) { tpKeypadDigit(pkd); return }
+    if (code === 13 || code === 23 || code === 66 || key === 'Enter') {
+      if (ev.repeat) return
+      if (tpKeypad.navUsed) { var pkb = tpKeypad.btns[tpKeypad.focusIdx]; if (pkb) tpKeypadAction(pkb.id); tpKeypadRefresh() }
+      else if (tpNumBuffer) tpKeypadCommit()
+      return
+    }
+    if (code === 38 || key === 'ArrowUp') { tpKeypadMove(0, -1); return }
+    if (code === 40 || key === 'ArrowDown') { tpKeypadMove(0, 1); return }
+    if (code === 37 || key === 'ArrowLeft') { tpKeypadMove(-1, 0); return }
+    if (code === 39 || key === 'ArrowRight') { tpKeypadMove(1, 0); return }
+    if (code === 33 || code === 427) { tpKeypadAction('chup'); return }
+    if (code === 34 || code === 428) { tpKeypadAction('chdown'); return }
+    return
+  }
   // 3. Desktop keyboard shortcuts.
   var typing = tpTypingTarget(ev)
+  if (tpPrefs.tuner && !typing && tpCanZap() && (key === 'k' || key === 'K' || code === 75) && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+    ev.preventDefault(); ev.stopImmediatePropagation(); tpKeypadOpen('key'); return
+  }
   if (tpIsDesktop() && tpPrefs.shortcuts && !typing && !tpHudPresent()) {
     if (ev.ctrlKey && ev.shiftKey && (code === 78 || key === 'N' || key === 'n')) { ev.preventDefault(); ev.stopImmediatePropagation(); tpNewWindow(); return }
     if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && code >= 49 && code <= 53) {
@@ -12640,6 +12983,8 @@ function tpRemoteKey(action) {
   if (action === 'last') { tpRecallLast(); return true }
   if (action === 'chUp') { tpZapStep(-1); return true }
   if (action === 'chDown') { tpZapStep(1); return true }
+  if (action === 'keypad') { return tpPrefs.tuner ? tpKeypadOpen('remote') : false }
+  if (action === 'keypadClose') { if (tpKeypad && tpKeypad.open) { tpKeypadClose(); return true } return false }
   if (/^digit:[0-9]$/.test(action)) {
     if (tpCanZap()) {
       var d = Number(action.split(':')[1])
@@ -12651,7 +12996,25 @@ function tpRemoteKey(action) {
   if (action === 'ok' && tpNumBuffer) { tpCommitNumber(); return true }
   return false
 }
-window.__luciferQuickZap = { remoteKey: tpRemoteKey, tune: function (id) { var m = tpFindMeta(id); if (m) { tpTune(m, 'remote'); return true } return false }, last: function () { return tpLastId }, current: function () { return tpCurrentId }, state: function () { return { last: tpLastId, current: tpCurrentId, buffer: tpNumBuffer, mini: tpMiniState() } } }
+window.__luciferQuickZap = { remoteKey: tpRemoteKey, tune: function (id) { var m = tpFindMeta(id); if (m) { tpTune(m, 'remote'); return true } return false }, last: function () { return tpLastId }, current: function () { return tpCurrentId }, state: function () { return { last: tpLastId, current: tpCurrentId, buffer: tpNumBuffer, mini: tpMiniState(), keypad: !!(tpKeypad && tpKeypad.open) } } }
+window.__luciferTuner = {
+  openKeypad: tpKeypadOpen,
+  closeKeypad: tpKeypadClose,
+  isOpen: function () { return !!(tpKeypad && tpKeypad.open) },
+  state: function () {
+    return {
+      tuner: !!tpPrefs.tuner, keypadOpen: !!(tpKeypad && tpKeypad.open), buffer: tpNumBuffer,
+      focus: tpKeypad ? (tpKeypad.btns[tpKeypad.focusIdx] || {}).id || '' : '', navUsed: !!(tpKeypad && tpKeypad.navUsed),
+      current: tpCurrentId, last: tpLastId, liveCount: tpLiveMetas().length, tableSize: tpTunerTableSize(),
+    }
+  },
+  numberOf: function (id) { var m = tpFindMeta(id); return m ? tpTunerNumberOf(m) : 0 },
+  numberMeta: function (n) { tpLiveMetas(); var m = tpTunerAt(n); return m ? { id: m.id, name: m.name } : null },
+  tableSize: tpTunerTableSize,
+  nowNext: function (id) { var m = tpFindMeta(id); if (!m) return null; var e = tpTunerEpg(m); return { now: e.now ? { title: e.now.title, start: e.now.start, end: e.now.end } : null, next: e.next ? { title: e.next.title, start: e.next.start } : null } },
+  keypadBody: function () { return tpKeypad && tpKeypad.el ? tpKeypad.el : null },
+  _test: { formatTime: tpTunerFmtTime, progLine: tpTunerProgLine, padKeys: function () { return TP_PAD_KEYS.map(function (k) { return k.id }) } },
+}
 
 /* ---------------- TV / Desktop controls screen ---------------- */
 function tpEnsureStyle() {
@@ -12660,12 +13023,43 @@ function tpEnsureStyle() {
   var st = document.createElement('style')
   st.id = 'vs-tp-style'
   st.textContent = [
-    '.vs-zap-osd{position:fixed;left:34px;top:30px;z-index:2147482000;display:flex;align-items:center;gap:18px;min-width:360px;max-width:820px;padding:14px 22px 14px 16px;border-radius:22px;background:rgba(8,11,18,.93);border:1px solid rgba(255,255,255,.18);box-shadow:0 18px 50px rgba(0,0,0,.5);color:#fff;font-family:system-ui,Segoe UI,sans-serif}',
-    '.vs-zap-num{min-width:92px;height:66px;line-height:66px;text-align:center;border-radius:16px;background:linear-gradient(135deg,#38e8ff,#6b7dff);color:#061018;font-size:30px;font-weight:800;padding:0 12px;box-sizing:border-box}',
-    '.vs-zap-title{font-size:23px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:560px}',
+    '.vs-zap-osd{position:fixed;left:34px;top:30px;z-index:2147482000;display:flex;align-items:center;gap:18px;min-width:420px;max-width:900px;padding:16px 22px 16px 16px;border-radius:24px;background:linear-gradient(135deg,rgba(8,11,18,.96),rgba(14,20,34,.96));border:1px solid rgba(255,255,255,.2);box-shadow:0 20px 56px rgba(0,0,0,.55);color:#fff;font-family:system-ui,Segoe UI,sans-serif}',
+    '.vs-zap-num{min-width:104px;height:76px;line-height:76px;text-align:center;border-radius:18px;background:linear-gradient(135deg,#38e8ff,#6b7dff);color:#061018;font-size:38px;font-weight:850;padding:0 14px;box-sizing:border-box;font-variant-numeric:tabular-nums;letter-spacing:.02em}',
+    '.vs-zap-main{min-width:0;flex:1}',
+    '.vs-zap-title{font-size:25px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:620px}',
+    '.vs-zap-prog{font-size:14px;color:#9ceeff;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:620px}',
     '.vs-zap-sub{font-size:14px;color:#cbd5e1;margin-top:3px}',
     '.vs-zap-hint{font-size:13px;color:#ffd98a;margin-top:3px}',
-    '.vs-zap-tag{font-size:12px;font-weight:800;letter-spacing:.14em;color:#7dd3fc;border:1px solid rgba(125,211,252,.5);border-radius:10px;padding:4px 8px}',
+    '.vs-zap-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}',
+    '.vs-zap-tag{font-size:11px;font-weight:800;letter-spacing:.14em;color:#7dd3fc;border:1px solid rgba(125,211,252,.5);border-radius:10px;padding:4px 8px}',
+    '.vs-zap-pos{font-size:12px;font-weight:700;color:#94a3b8;font-variant-numeric:tabular-nums}',
+    '.vs-ap-tuner-group{position:absolute;left:366px;top:24px;display:flex;align-items:center;gap:8px;pointer-events:auto;z-index:5}',
+    '.vs-tun-btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 15px;border-radius:22px;border:1px solid rgba(255,255,255,.16);background:rgba(18,20,28,.84);color:#fff;font:700 14px/1 system-ui,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap;transition:background .15s ease,box-shadow .15s ease}',
+    '.vs-tun-btn:hover{background:rgba(40,44,60,.96)}',
+    '.vs-tun-btn.vs-tun-keypad{background:linear-gradient(135deg,#38bdf8,#6366f1);border-color:transparent;color:#03101c}',
+    '.vs-tun-btn.vs-ap-focus,.vs-tun-btn:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(255,255,255,.95),0 0 0 6px rgba(56,189,248,.6)!important}',
+    '.vs-tuner-pad{position:fixed;inset:0;z-index:2147483500;display:none;align-items:center;justify-content:center;background:rgba(3,6,12,.66);backdrop-filter:blur(7px);font-family:system-ui,"Segoe UI",sans-serif;font-size:clamp(10px,.92vw,19px);color:#fff}',
+    '.vs-tuner-pad.open{display:flex}',
+    '.vs-tuner-pad-card{width:35em;box-sizing:border-box;padding:1.3em 1.4em 1.4em;border-radius:1.2em;background:linear-gradient(150deg,rgba(10,15,26,.98),rgba(17,25,44,.98));border:1px solid rgba(255,255,255,.18);box-shadow:0 2em 5em rgba(0,0,0,.6)}',
+    '.vs-tuner-pad-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.8em}',
+    '.vs-tuner-pad-title{font-size:1.25em;font-weight:750}',
+    '.vs-tuner-pad-tag{font-size:.68em;font-weight:800;letter-spacing:.14em;color:#7dd3fc;border:1px solid rgba(125,211,252,.5);border-radius:.7em;padding:.3em .6em}',
+    '.vs-tuner-pad-disp{display:flex;align-items:center;gap:1em;padding:.8em 1em;border-radius:1em;background:rgba(56,232,255,.08);border:1px solid rgba(56,232,255,.25);margin-bottom:.95em;min-height:4.2em;box-sizing:border-box}',
+    '.vs-tuner-pad-digits{min-width:3.4em;text-align:center;font-size:2.5em;font-weight:850;line-height:1.1em;color:#38e8ff;font-variant-numeric:tabular-nums;letter-spacing:.03em}',
+    '.vs-tuner-pad-info{min-width:0;flex:1}',
+    '.vs-tuner-pad-name{font-size:1.2em;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.vs-tuner-pad-hint{font-size:.8em;color:#a8b6cb;margin-top:.3em;line-height:1.3}',
+    '.vs-tuner-pad-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.65em}',
+    '.vs-tuner-pad-btn{height:3.5em;border-radius:.85em;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;font-size:1.25em;font-weight:750;cursor:pointer;user-select:none;color:#f1f5f9;transition:background .12s ease,transform .12s ease}',
+    '.vs-tuner-pad-btn:hover{background:rgba(255,255,255,.15)}',
+    '.vs-tuner-pad-btn.act{font-size:1em;font-weight:750;color:#bfe8ff;background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.25)}',
+    '.vs-tuner-pad-btn.ok{background:linear-gradient(135deg,#22c55e,#0d9488);border-color:transparent;color:#03150c;font-weight:850}',
+    '.vs-tuner-pad-btn.focus{background:#fff!important;color:#0a0d12!important;border-color:#fff!important;box-shadow:0 0 0 .22em rgba(56,189,248,.65);transform:translateY(-1px)}',
+    '.vs-tuner-pad-btn.focus.ok{background:linear-gradient(135deg,#22c55e,#0d9488)!important;color:#03150c!important}',
+    '.vs-tun-prev-tag{position:absolute;left:.5em;right:.5em;bottom:.5em;display:none;align-items:center;justify-content:center;padding:.34em .7em;border-radius:.7em;background:rgba(4,8,16,.82);border:1px solid rgba(56,232,255,.45);color:#e8fbff;font:750 .74em/1.25 system-ui,"Segoe UI",sans-serif;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 .4em 1.2em rgba(0,0,0,.4);z-index:3;box-sizing:border-box;pointer-events:none}',
+    '.vs-tun-prev-tag::before{content:"";width:.55em;height:.55em;border-radius:50%;background:#fb7185;margin-right:.5em;flex:none;box-shadow:0 0 .6em rgba(251,113,133,.9);animation:vsTunBlink 1.1s ease-in-out infinite alternate}',
+    '.vs-tun-prev-tag.vs-tun-qg-tag{left:64px;right:auto;top:46px;bottom:auto;font-size:18px;padding:11px 20px;border-radius:999px;letter-spacing:.08em;z-index:4;background:rgba(4,8,16,.86)}',
+    '@keyframes vsTunBlink{from{opacity:.45}to{opacity:1}}',
     '.vs-recents-sec{position:absolute;left:54px;right:54px;bottom:24px;z-index:40;padding:12px 16px 14px;border-radius:22px;background:rgba(10,12,18,.90);border:1px solid rgba(255,255,255,.14);box-shadow:0 16px 40px rgba(0,0,0,.45);box-sizing:border-box}',
     '.vs-recents-head{display:flex;align-items:center;gap:14px;margin-bottom:10px}',
     '.vs-recents-title{font-size:22px;font-weight:750;color:#f4f4f5}',
@@ -12769,6 +13163,8 @@ function tpRenderScreen() {
   if (tpIsDesktop() || tpIsAndroidTV()) {
     rows.push(row('quickZap', 'Quick channel zapping', 'Ch+ / Ch− switches channels; type a channel number for direct tuning; press L / Backspace / Recall for the last channel.', null, tpPrefs.quickZap))
   }
+  rows.push(row('tuner', 'TV Tuner Mode', 'Big channel-number OSD with Now/Next programme, channel position, live Guide preview badge, CH+/− / Last / Keypad buttons in the player HUD.', null, tpPrefs.tuner))
+  rows.push(row('openKeypad', 'Channel number keypad', 'Open the on-screen channel number pad (0–9, CH+/−, Last, OK). Also K in the player or the Keypad button in the player HUD.', 'Open'))
   host.innerHTML = '<div class="vs-fam-sec" style="margin-top:0"><h2>' + scEsc(tpvT('TV & Desktop Controls')) + '</h2><div class="vs-fam-desc">' + scEsc(tpvT('Tune the features for this device. Android TV decoder and Watch Next options are stored with this installation.')) + '</div>' + rows.join('') + '</div>'
   try { var api = window.__luciferSourceApi; if (api && api.scope) api.scope(host) } catch (e) { /* ignore */ }
   try { famI18nApply(host) } catch (e) { /* ignore */ }
@@ -12786,6 +13182,7 @@ function tpRunRowAction(key) {
   if (key === 'newWindow') { tpNewWindow(); return }
   if (key === 'pip') { tpTogglePiP(); return }
   if (key === 'showShortcuts') { tpShowShortcuts(); return }
+  if (key === 'openKeypad') { tpKeypadOpen('controls'); return }
   if (key === 'openVideos') {
     if (tpIsDesktop() && window.luciferDesktop.openVideosFolder) { Promise.resolve(window.luciferDesktop.openVideosFolder()).catch(function () {}) }
     return
@@ -12906,6 +13303,8 @@ function tpTick() {
   tpEnsureStyle()
   try { tpTrackPlayerState() } catch (e) { /* ignore */ }
   try { tpEnsureHudButtons() } catch (e) { /* ignore */ }
+  try { tpEnsureTunerHud() } catch (e) { /* ignore */ }
+  try { tpEnsureGuidePreview() } catch (e) { /* ignore */ }
   try { tpEnsureRecentsStrip() } catch (e) { /* ignore */ }
   if (tpWatchNextDirty) tpSyncWatchNext(false)
 }
@@ -16220,6 +16619,25 @@ tp2Init()
     var vals = ap.panelHost.querySelectorAll('.vs-ap-kv')
     if (!vals || !vals.length) return
     // We rebuild panel only on explicit refresh (re-open); update nothing destructive here.
+  }
+
+  /* Shared API for overlay modules (Stream Doctor / Tuner). */
+  window.__luciferAstraPlayer = {
+    channelSources: apChannelSources,
+    switchSource: apSwitchSource,
+    flash: apFlashStatus,
+    openPanel: apOpenPanel,
+    closePanel: apClosePanel,
+    showHud: apShowHud,
+    hideHud: apHideHud,
+    state: function () {
+      return {
+        panel: ap.panel,
+        shell: !!(ap.shell && document.contains(ap.shell)),
+        hudShown: !!(ap.hud && ap.hud.classList.contains('vs-show') && !ap.hud.classList.contains('hide')),
+        switching: !!ap.switcher,
+      }
+    },
   }
 
   apEnsureCss()
@@ -21346,7 +21764,874 @@ try {
 })();
 /* LUCIFER_CHAMELEON_END */
 
+/* LUCIFER_DOCTOR_BEGIN */
+/* Smart Stream Doctor (TV / Desktop overlay):
+ * - Watches the live player for stalls / buffering and automatically fails over:
+ *     1. quality step-down (HLS levels / DASH variants): "HD 1080p slow tha, 720p pe switch kar diya"
+ *     2. next source mirror for StreamBox channels (reuses the Sources panel switch + position restore)
+ * - "Fix My Stream" one-tap action (HUD pill, stats panel, player error card): picks the healthiest
+ *   mirror / best fitting quality from measured speed, or cleanly reloads the stream.
+ * - Live stats HUD: resolution, bitrate, buffer ahead, measured speed, dropped frames, mirror,
+ *   plus the doctor state (healthy / slow / buffering) and the last fix.
+ * Self-contained module appended after the main overlay; talks to the app through
+ * window.__luciferPlayerBridge, window.__luciferAstraPlayer and window.__luciferSourceHealth.
+ * -------------------------------------------------------------------------- */
+;(function () {
+  if (window.__luciferDoctorInstalled) return
+  window.__luciferDoctorInstalled = true
 
+  var DOC_KEY = 'lucifer.doctor.v1'
+  var CFG = { enabled: true, autoFailover: true, hudOpen: false, stallMs: 1900, softMs: 750, stallWindowMs: 30000, cooldownMs: 9000, maxAuto: 4 }
+  try {
+    var rawCfg = JSON.parse(localStorage.getItem(DOC_KEY) || '{}')
+    if (rawCfg && typeof rawCfg === 'object') {
+      if (typeof rawCfg.enabled === 'boolean') CFG.enabled = rawCfg.enabled
+      if (typeof rawCfg.autoFailover === 'boolean') CFG.autoFailover = rawCfg.autoFailover
+      if (typeof rawCfg.hudOpen === 'boolean') CFG.hudOpen = rawCfg.hudOpen
+    }
+  } catch (e) { /* ignore */ }
+  function docSaveCfg() { try { localStorage.setItem(DOC_KEY, JSON.stringify({ enabled: CFG.enabled, autoFailover: CFG.autoFailover, hudOpen: CFG.hudOpen })) } catch (e) { /* ignore */ } }
 
+  var doc = {
+    key: '', channel: null, tech: null, video: null,
+    started: false, lastTime: null, lastProgressAt: 0,
+    stallStart: 0, softAt: 0, stalls: [], episodes: 0,
+    actions: [], lastAction: null, lastFix: null, autoCount: 0,
+    cooldownUntil: 0, deadAt: 0, fixAt: 0, bannerText: '', bannerKind: '', bannerUntil: 0,
+    stats: null, state: 'idle', el: {}, hudRefs: {}, boundVideos: typeof WeakSet === 'function' ? new WeakSet() : null,
+    lastHudPaint: 0, tickTimer: 0, leftAt: 0,
+  }
 
+  function docNow() { return Date.now() }
+  function docClamp(v, a, b) { v = Number(v); if (!isFinite(v)) v = a; return Math.max(a, Math.min(b, v)) }
+  function docEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e }
+  function docSvg(path, size) {
+    var s = size || 20
+    return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" aria-hidden="true" focusable="false" fill="currentColor"><path d="' + path + '"/></svg>'
+  }
 
+  /* ------------------------------------------------------------------ *
+   *  Formatting helpers (pure - exposed for tests)
+   * ------------------------------------------------------------------ */
+  function docQualityTag(h) {
+    h = Math.round(Number(h) || 0)
+    if (h <= 0) return ''
+    return (h >= 720 ? 'HD ' : '') + h + 'p'
+  }
+  function docQualityShort(h) {
+    h = Math.round(Number(h) || 0)
+    return h > 0 ? h + 'p' : ''
+  }
+  function docQualityMessage(fromH, toH) {
+    var f = docQualityTag(fromH) || 'Stream'
+    var t = docQualityShort(toH) || 'lower quality'
+    return f + ' slow tha, ' + t + ' pe switch kar diya'
+  }
+  function docFmtRate(bps) {
+    var b = Number(bps) || 0
+    if (b <= 0) return '\u2014'
+    if (b >= 1000000) return (b / 1000000).toFixed(b >= 10000000 ? 0 : 1) + ' Mbps'
+    if (b >= 1000) return Math.round(b / 1000) + ' kbps'
+    return Math.round(b) + ' bps'
+  }
+  function docFmtSec(sec) {
+    var s = Number(sec)
+    if (!isFinite(s) || s < 0) s = 0
+    return (s >= 10 ? String(Math.round(s)) : s.toFixed(1)) + 's'
+  }
+  function docFmtCount(n) { n = Math.round(Number(n) || 0); return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n) }
+
+  /* ------------------------------------------------------------------ *
+   *  Player / engine readers
+   * ------------------------------------------------------------------ */
+  function docBridge() {
+    var b = window.__luciferPlayerBridge
+    if (!b || !b.video || !document.contains(b.video)) return null
+    if (!document.querySelector('.screen.player')) return null
+    return b
+  }
+  function docBufferedAhead(video) {
+    if (!video) return 0
+    try {
+      var t = Number(video.currentTime) || 0, b = video.buffered
+      if (!b || !b.length) return 0
+      for (var i = 0; i < b.length; i++) {
+        if (t >= b.start(i) - 0.25 && t <= b.end(i) + 0.25) return Math.max(0, b.end(i) - t)
+      }
+      if (t < b.start(0)) return Math.max(0, b.start(0) - t)
+      return 0
+    } catch (e) { return 0 }
+  }
+  function docLevels(tech) {
+    var out = []
+    try {
+      if (tech && tech.hls && typeof tech.levels === 'function') {
+        var lv = tech.levels() || []
+        for (var i = 0; i < lv.length; i++) out.push({ index: lv[i].index, height: Number(lv[i].height) || 0, bitrate: Number(lv[i].bitrate) || 0 })
+        out.sort(function (a, b) { return b.height - a.height || b.bitrate - a.bitrate })
+        return out
+      }
+      if (tech && tech.shaka && tech.shaka.getVariantTracks) {
+        var seen = {}, trs = tech.shaka.getVariantTracks() || []
+        for (var j = 0; j < trs.length; j++) {
+          var h = Number(trs[j].height) || 0
+          if (!h || seen[h]) continue
+          seen[h] = 1
+          out.push({ index: trs[j].id, height: h, bitrate: Number(trs[j].bandwidth) || 0, raw: trs[j] })
+        }
+        out.sort(function (a, b) { return b.height - a.height || b.bitrate - a.bitrate })
+      }
+    } catch (e) { /* ignore */ }
+    return out
+  }
+  function docHeight(tech, video, ch) {
+    try {
+      if (tech && tech.hls && tech.hls.levels && tech.hls.currentLevel >= 0 && tech.hls.levels[tech.hls.currentLevel]) {
+        var h = Number(tech.hls.levels[tech.hls.currentLevel].height) || 0
+        if (h) return h
+      }
+      if (tech && tech.shaka && tech.shaka.getVariantTracks) {
+        var act = (tech.shaka.getVariantTracks() || []).filter(function (t) { return t.active })[0]
+        if (act && Number(act.height)) return Number(act.height)
+      }
+    } catch (e) { /* ignore */ }
+    return Number(video && video.videoHeight) || 0
+  }
+  function docWidth(tech, video) {
+    try {
+      if (tech && tech.hls && tech.hls.levels && tech.hls.currentLevel >= 0 && tech.hls.levels[tech.hls.currentLevel]) {
+        var w = Number(tech.hls.levels[tech.hls.currentLevel].width) || 0
+        if (w) return w
+      }
+    } catch (e) { /* ignore */ }
+    return Number(video && video.videoWidth) || 0
+  }
+  function docBitrate(tech, height) {
+    try {
+      if (tech && tech.hls && tech.hls.levels && tech.hls.levels.length) {
+        var lv = null
+        if (tech.hls.currentLevel >= 0) lv = tech.hls.levels[tech.hls.currentLevel]
+        if (!lv && height) for (var i = 0; i < tech.hls.levels.length; i++) if (Number(tech.hls.levels[i].height) === Number(height)) { lv = tech.hls.levels[i]; break }
+        if (lv && Number(lv.bitrate)) return Number(lv.bitrate)
+      }
+      if (tech && tech.shaka && tech.shaka.getStats) {
+        var st = tech.shaka.getStats()
+        if (st && Number(st.streamBandwidth)) return Number(st.streamBandwidth)
+      }
+      if (tech && tech.shaka && tech.shaka.getVariantTracks) {
+        var act = (tech.shaka.getVariantTracks() || []).filter(function (t) { return t.active })[0]
+        if (act && Number(act.bandwidth)) return Number(act.bandwidth)
+      }
+    } catch (e) { /* ignore */ }
+    return 0
+  }
+  function docSpeed(tech) {
+    try {
+      if (tech && tech.hls && Number(tech.hls.bandwidthEstimate) > 0) return Number(tech.hls.bandwidthEstimate)
+      if (tech && tech.shaka && tech.shaka.getStats) {
+        var st = tech.shaka.getStats()
+        if (st && Number(st.estimatedBandwidth) > 0) return Number(st.estimatedBandwidth)
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      if (navigator.connection && Number(navigator.connection.downlink) > 0) return Number(navigator.connection.downlink) * 1e6
+    } catch (e) { /* ignore */ }
+    return 0
+  }
+  function docDropped(video) {
+    try {
+      if (video && typeof video.getVideoPlaybackQuality === 'function') {
+        var q = video.getVideoPlaybackQuality()
+        if (q) return { dropped: Number(q.droppedVideoFrames) || 0, total: Number(q.totalVideoFrames) || 0 }
+      }
+    } catch (e) { /* ignore */ }
+    return { dropped: 0, total: 0 }
+  }
+  function docSources(ch) {
+    var out = []
+    if (!ch) return out
+    try {
+      var ap = window.__luciferAstraPlayer
+      if (ap && typeof ap.channelSources === 'function') {
+        var l = ap.channelSources(ch)
+        if (l && l.length) return l
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      var map = ch.__srcMap || {}, cur = String(ch.__srcCurrent || ''), names = {}
+      try { var srcApi = window.__luciferSourceApi || window.__vistaarSourceApi; if (srcApi && srcApi.list) (srcApi.list() || []).forEach(function (s) { names[String(s.id)] = String(s.name || s.id) }) } catch (e2) { /* ignore */ }
+      try { if (window.__MS_SOURCES) window.__MS_SOURCES.forEach(function (s) { names[String(s.id)] = names[String(s.id)] || String(s.name || s.id) }) } catch (e3) { /* ignore */ }
+      var ids = []
+      if (ch.__srcIds && ch.__srcIds.length) ch.__srcIds.forEach(function (id) { if (ids.indexOf(String(id)) < 0) ids.push(String(id)) })
+      Object.keys(map).forEach(function (id) { if (ids.indexOf(String(id)) < 0) ids.push(String(id)) })
+      var curName = 'Direct'
+      ids.forEach(function (id) {
+        var m = map[id] || {}
+        var url = String(m.url || (id === cur ? ch.url : '') || '')
+        if (!url && id !== cur) return
+        var name = names[id] || id || 'Source'
+        if (id === cur) curName = name
+        out.push({ id: id, name: name, url: url, current: id === cur, headers: m.headers || {}, ua: m.ua || '', ref: m.ref || '', clearKeys: m.clearKeys || {}, licenseUrl: m.licenseUrl || '', dash: !!m.dash })
+      })
+      if (out.length && curName === 'Direct' && cur) {
+        for (var i = 0; i < out.length; i++) if (out[i].id === cur) out[i].current = true
+      }
+      if (!out.length && ch.url) out.push({ id: cur || 'direct', name: cur ? (names[cur] || cur) : 'Direct', url: ch.url, current: true })
+    } catch (e) { /* ignore */ }
+    return out
+  }
+  function docMirrorInfo(ch) {
+    var srcs = docSources(ch)
+    var cur = ''
+    for (var i = 0; i < srcs.length; i++) if (srcs[i].current) cur = srcs[i].name
+    if (!cur && srcs.length) cur = srcs[0].name
+    if (!cur) cur = ch && ch.url ? 'Direct' : 'Stream'
+    return { name: cur, count: srcs.length || 1, id: String((ch && ch.__srcCurrent) || (srcs[0] && srcs[0].id) || '') }
+  }
+  function docSourceHealth(id) {
+    try {
+      if (window.__luciferSourceHealth && typeof window.__luciferSourceHealth.get === 'function') return window.__luciferSourceHealth.get(id) || null
+    } catch (e) { /* ignore */ }
+    return null
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Live stats snapshot
+   * ------------------------------------------------------------------ */
+  function docStats() {
+    var b = docBridge()
+    if (!b) return null
+    var video = b.video, tech = b.tech, ch = typeof b.current === 'function' ? b.current() : null
+    var h = docHeight(tech, video, ch), w = docWidth(tech, video)
+    var bitrate = docBitrate(tech, h)
+    var speed = docSpeed(tech)
+    var buffer = docBufferedAhead(video)
+    var dropped = docDropped(video)
+    var levels = docLevels(tech)
+    var mirror = docMirrorInfo(ch)
+    var now = docNow()
+    var playing = !!(video && !video.paused && !video.ended && video.readyState >= 2)
+    var stallDur = doc.stallStart ? now - doc.stallStart : 0
+    var state = 'idle'
+    if (doc.stallStart && stallDur > 600) state = 'buffering'
+    else if (doc.lastAction && now - (doc.lastAction.at || 0) < 20000) state = 'slow'
+    else if (doc.episodes > 0 && doc.actions.length && now - (doc.actions[doc.actions.length - 1].at || 0) < 45000) state = 'slow'
+    else if (playing) state = 'healthy'
+    var auto = true
+    try { if (tech && tech.hls) auto = !!tech.autoLevelEnabled; else if (tech && tech.shaka && tech.shaka.getConfiguration && tech.shaka.getConfiguration().abr) auto = !!tech.shaka.getConfiguration().abr.enabled } catch (e) { /* ignore */ }
+    return {
+      channel: ch ? String(ch.name || ch.id || '') : '',
+      channelId: ch ? String(ch.id || '') : '',
+      width: w, height: h, quality: h ? docQualityTag(h) : '', short: h ? docQualityShort(h) : '',
+      bitrate: bitrate, bitrateText: docFmtRate(bitrate),
+      speed: speed, speedText: docFmtRate(speed),
+      buffer: buffer, bufferText: docFmtSec(buffer),
+      dropped: dropped.dropped, totalFrames: dropped.total, droppedText: dropped.dropped > 0 ? docFmtCount(dropped.dropped) + (dropped.total ? ' / ' + docFmtCount(dropped.total) : '') : '0',
+      levels: levels.length, autoLevel: auto,
+      mirror: mirror.name, mirrorCount: mirror.count, mirrorId: mirror.id,
+      source: ch && ch.url ? 'Direct / Free' : 'StreamBox',
+      playing: playing, readyState: video ? video.readyState : 0,
+      stalled: !!doc.stallStart, stallMs: Math.round(stallDur), stallEpisodes: doc.episodes, stallsInWindow: doc.stalls.length,
+      state: state, actions: doc.actions.length,
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Message banner + actions log
+   * ------------------------------------------------------------------ */
+  function docEnsureBanner() {
+    var scr = document.querySelector('.screen.player')
+    if (!scr) return null
+    if (doc.el.banner && doc.el.banner.parentNode === scr) return doc.el.banner
+    var old = scr.querySelector('.vs-doc-banner')
+    if (old) old.parentNode.removeChild(old)
+    var el = docEl('div', 'vs-doc-banner')
+    el.setAttribute('role', 'status')
+    el.innerHTML = '<span class="vs-doc-bicon">' + docSvg('M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z', 22) + '</span><span class="vs-doc-btxt"></span>'
+    el.style.display = 'none'
+    scr.appendChild(el)
+    doc.el.banner = el
+    return el
+  }
+  function docBanner(text, kind) {
+    text = String(text == null ? '' : text)
+    if (!text) return false
+    doc.bannerText = text
+    doc.bannerKind = kind || 'ok'
+    doc.bannerUntil = docNow() + 5600
+    var el = docEnsureBanner()
+    if (!el) return false
+    el.className = 'vs-doc-banner on' + (kind === 'warn' ? ' warn' : kind === 'info' ? ' info' : ' ok')
+    var t = el.querySelector('.vs-doc-btxt')
+    if (t) t.textContent = text
+    el.style.display = 'flex'
+    return true
+  }
+  function docHideBanner() {
+    doc.bannerUntil = 0
+    if (doc.el.banner) { doc.el.banner.classList.remove('on'); doc.el.banner.style.display = 'none' }
+  }
+  function docNoteAction(a) {
+    a = a || {}
+    a.at = a.at || docNow()
+    doc.lastAction = a
+    doc.actions.push(a)
+    if (doc.actions.length > 24) doc.actions.shift()
+    doc.state = 'slow'
+    try { if (window.__luciferDiag && typeof window.__luciferDiag.logs === 'function') { /* no-op: diagnostics log stays read-only */ } } catch (e) { /* ignore */ }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Failover engine
+   * ------------------------------------------------------------------ */
+  function docSwitchMirror(ch, src, reason) {
+    var b = docBridge()
+    if (!b || !ch || !src) return false
+    try {
+      var ap = window.__luciferAstraPlayer
+      if (ap && typeof ap.switchSource === 'function') {
+        ap.switchSource(ch, src)
+      } else {
+        var arr = typeof b.channels === 'function' ? b.channels() : null
+        var idx = typeof b.index === 'function' ? b.index() : -1
+        if (!arr || idx < 0 || !arr[idx]) return false
+        var next = Object.assign({}, arr[idx])
+        next.url = src.url
+        next.ua = src.ua || ''
+        next.ref = src.ref || ''
+        next.headers = Object.assign({}, src.headers || {})
+        next.clearKeys = Object.assign({}, src.clearKeys || {})
+        next.licenseUrl = src.licenseUrl || ''
+        next.dash = !!src.dash
+        next.__srcCurrent = src.id
+        arr[idx] = next
+        if (typeof b.reload === 'function') b.reload()
+      }
+      var cur = typeof b.current === 'function' ? b.current() : null
+      var applied = !!(cur && String(cur.__srcCurrent || '') === String(src.id))
+      if (applied) {
+        doc.started = false; doc.stallStart = 0; doc.softAt = 0; doc.stalls = []; doc.lastTime = null; doc.lastProgressAt = 0
+        doc.cooldownUntil = docNow() + CFG.cooldownMs + 2500
+        return true
+      }
+    } catch (e) { /* ignore */ }
+    return false
+  }
+  function docSetQuality(tech, level) {
+    if (!tech || !level) return false
+    try {
+      if (tech.hls) { tech.setLevel(level.index); return true }
+      if (tech.shaka && level.raw) {
+        tech.shaka.configure({ abr: { enabled: false } })
+        tech.shaka.selectVariantTrack(level.raw, false)
+        return true
+      }
+    } catch (e) { /* ignore */ }
+    return false
+  }
+  function docLowerLevel(tech, curH) {
+    var levels = docLevels(tech)
+    if (levels.length < 2) return null
+    var lower = null
+    for (var i = 0; i < levels.length; i++) {
+      var lv = levels[i]
+      if (!lv.height) continue
+      if (curH && lv.height < curH - 30) { if (!lower || lv.height > lower.height) lower = lv }
+    }
+    if (!lower && !curH) lower = levels[levels.length - 1]
+    return lower
+  }
+
+  // Automatic failover after buffering: quality first, then mirror. Returns true if an action was taken.
+  function docFailover(reason) {
+    var b = docBridge()
+    if (!b) return false
+    var now = docNow()
+    if (now < doc.cooldownUntil) return false
+    var tech = b.tech, video = b.video, ch = typeof b.current === 'function' ? b.current() : null
+    if (!ch) return false
+    var curH = docHeight(tech, video, ch)
+    var lower = docLowerLevel(tech, curH)
+    if (lower && docSetQuality(tech, lower)) {
+      var fromH = curH
+      if (!fromH) {
+        var levels = docLevels(tech)
+        for (var i = 0; i < levels.length; i++) if (levels[i].height > lower.height) { fromH = levels[i].height; break }
+      }
+      var qmsg = docQualityMessage(fromH || 1080, lower.height)
+      docNoteAction({ kind: 'quality', from: fromH, to: lower.height, message: qmsg, why: reason || '' })
+      doc.cooldownUntil = now + CFG.cooldownMs
+      doc.autoCount++
+      doc.stallStart = 0; doc.softAt = 0; doc.stalls = []
+      docBanner(qmsg, 'ok')
+      return true
+    }
+    var srcs = docSources(ch)
+    if (srcs.length > 1) {
+      var curId = String(ch.__srcCurrent || '')
+      var idx = 0
+      for (var k = 0; k < srcs.length; k++) if (String(srcs[k].id) === curId) { idx = k; break }
+      var cand = []
+      for (var j = 1; j < srcs.length; j++) { var s = srcs[(idx + j) % srcs.length]; if (s && String(s.id) !== curId) cand.push(s) }
+      cand.sort(function (a, b2) {
+        var ha = docSourceHealth(a.id) || {}, hb = docSourceHealth(b2.id) || {}
+        var ba = (ha.expired || ha.error) ? 1 : 0, bb = (hb.expired || hb.error) ? 1 : 0
+        return ba - bb
+      })
+      var target = cand[0]
+      if (target && docSwitchMirror(ch, target, reason)) {
+        var label = docQualityTag(curH) || 'Stream'
+        var mmsg = label + ' slow tha, mirror "' + target.name + '" pe switch kar diya'
+        docNoteAction({ kind: 'mirror', from: curId, to: target.id, name: target.name, message: mmsg, why: reason || '' })
+        doc.autoCount++
+        docBanner(mmsg, 'ok')
+        return true
+      }
+    }
+    return false
+  }
+
+  function docDeadEnd() {
+    var now = docNow()
+    if (now - doc.deadAt < 15000) return
+    doc.deadAt = now
+    docBanner('Stream slow hai — "Fix My Stream" dabao ya channel badlo', 'warn')
+  }
+
+  // One-tap Fix My Stream: healthiest mirror / quality fitting the measured speed / clean reload.
+  function docFixNow() {
+    var b = docBridge()
+    var now = docNow()
+    if (!b) {
+      return { ok: false, kind: 'no_player', message: 'Player khulne par Fix My Stream kaam karega' }
+    }
+    if (now - doc.fixAt < 900) return { ok: false, kind: 'busy', message: 'Fix ho raha hai\u2026' }
+    doc.fixAt = now
+    var tech = b.tech, video = b.video, ch = typeof b.current === 'function' ? b.current() : null
+    if (!ch) return { ok: false, kind: 'no_channel', message: 'Koi channel nahi chal raha' }
+    var result = null
+    var curH = docHeight(tech, video, ch)
+    var srcs = docSources(ch)
+    var curId = String(ch.__srcCurrent || '')
+    var curFailed = false
+    try {
+      var hcur = docSourceHealth(curId)
+      if (hcur && (hcur.error || hcur.expired)) curFailed = true
+    } catch (e) { /* ignore */ }
+  if (srcs.length > 1) {
+      var others = srcs.filter(function (s) { return String(s.id) !== curId })
+      var healthy = others.filter(function (s) { var h = docSourceHealth(s.id); return !(h && (h.error || h.expired)) })
+      var pool = healthy.length ? healthy : others
+      pool.sort(function (a, b2) {
+        var ha = docSourceHealth(a.id) || {}, hb = docSourceHealth(b2.id) || {}
+        var la = Number(ha.latencyMs) >= 0 ? Number(ha.latencyMs) : 9999
+        var lb = Number(hb.latencyMs) >= 0 ? Number(hb.latencyMs) : 9999
+        return la - lb
+      })
+      var target = pool[0]
+      if (target && (curFailed || doc.stalls.length > 0 || (doc.lastAction && doc.lastAction.kind === 'mirror'))) {
+        if (docSwitchMirror(ch, target, 'fix')) {
+          var mm = 'Stream fix: mirror "' + target.name + '" pe switch kar diya'
+          docNoteAction({ kind: 'fix-mirror', from: curId, to: target.id, name: target.name, message: mm, why: 'fix' })
+          doc.lastFix = { at: now, kind: 'mirror', message: mm }
+          docBanner(mm, 'ok')
+          docRender(true)
+          return { ok: true, kind: 'mirror', message: mm, mirror: target.name }
+        }
+      }
+    }
+    var levels = docLevels(tech)
+    if (levels.length > 1) {
+      var speed = docSpeed(tech)
+      var wanted = null
+      if (speed > 0) {
+        for (var i = levels.length - 1; i >= 0; i--) {
+          var lv = levels[i]
+          if (!lv.height) continue
+          if (!lv.bitrate || lv.bitrate <= speed * 0.72) { wanted = lv; break }
+        }
+        if (wanted && wanted.height >= curH) wanted = null
+      } else if (doc.stalls.length > 0 || (doc.lastAction && (doc.lastAction.kind === 'quality' || doc.lastAction.kind === 'fix-reload'))) {
+        wanted = docLowerLevel(tech, curH)
+      }
+      if (wanted && docSetQuality(tech, wanted)) {
+        var fm = 'Stream fix: ' + (docQualityTag(curH) || 'Auto') + ' \u2192 ' + docQualityShort(wanted.height) + ' (speed ke hisaab se)'
+        docNoteAction({ kind: 'fix-quality', from: curH, to: wanted.height, message: fm, why: 'fix' })
+        doc.lastFix = { at: now, kind: 'quality', message: fm }
+        doc.cooldownUntil = now + CFG.cooldownMs
+        doc.stallStart = 0; doc.softAt = 0; doc.stalls = []
+        docBanner(fm, 'ok')
+        docRender(true)
+        return { ok: true, kind: 'quality', message: fm, height: wanted.height }
+      }
+    }
+    try {
+      if (typeof b.reload === 'function') {
+        var rm = 'Stream reload kar diya \u2014 dobara connect ho raha hai\u2026'
+        docNoteAction({ kind: 'fix-reload', message: rm, why: 'fix' })
+        doc.lastFix = { at: now, kind: 'reload', message: rm }
+        doc.cooldownUntil = now + CFG.cooldownMs + 1500
+        doc.stallStart = 0; doc.softAt = 0; doc.stalls = []; doc.started = false; doc.lastTime = null; doc.lastProgressAt = 0
+        b.reload()
+        docBanner(rm, 'info')
+        docRender(true)
+        return { ok: true, kind: 'reload', message: rm }
+      }
+    } catch (e) { /* ignore */ }
+    return { ok: false, kind: 'none', message: 'Stream fix nahi ho paya' }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  HUD UI (buttons in Astra Player top bar + live stats panel + error card)
+   * ------------------------------------------------------------------ */
+  function docEnsureStyle() {
+    if (document.getElementById('vs-doctor-style')) return
+    var st = document.createElement('style')
+    st.id = 'vs-doctor-style'
+    st.textContent = [
+      '.vs-ap-doc-group{position:absolute;left:42px;top:24px;display:flex;align-items:center;gap:10px;pointer-events:auto;z-index:5}',
+      '.vs-doc-btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px 0 12px;border-radius:22px;border:1px solid rgba(255,255,255,.16);background:rgba(18,20,28,.84);color:#fff;font:650 15px/1 system-ui,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap;transition:background .15s ease,box-shadow .15s ease,transform .15s ease}',
+      '.vs-doc-btn:hover{background:rgba(40,44,60,.96)}',
+      '.vs-doc-btn.vs-ap-focus,.vs-doc-btn:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(255,255,255,.95),0 0 0 6px rgba(229,50,107,.6)!important}',
+      '.vs-doc-btn svg{flex:none}',
+      '.vs-doc-btn.vs-doc-fix{background:linear-gradient(135deg,#22c55e,#0d9488);border-color:transparent;color:#03150c;font-weight:800}',
+      '.vs-doc-btn.vs-doc-fix:hover{filter:brightness(1.08)}',
+      '.vs-doc-btn.vs-doc-on{background:linear-gradient(135deg,#e5326b,#b91c5c);border-color:transparent;color:#fff}',
+      '.vs-doc-dot{width:9px;height:9px;border-radius:50%;background:#34d399;flex:none;box-shadow:0 0 0 3px rgba(52,211,153,.22)}',
+      '.vs-ap-doc-group.is-slow .vs-doc-dot{background:#f5b83d;box-shadow:0 0 0 3px rgba(245,184,61,.25)}',
+      '.vs-ap-doc-group.is-buffering .vs-doc-dot{background:#fb7185;box-shadow:0 0 0 3px rgba(251,113,133,.28);animation:vsDocPulse .9s ease-in-out infinite alternate}',
+      '@keyframes vsDocPulse{from{transform:scale(.82);opacity:.7}to{transform:scale(1.18);opacity:1}}',
+      '.vs-doc-banner{position:absolute;left:50%;top:86px;transform:translateX(-50%);z-index:70;display:none;align-items:center;gap:12px;max-width:1080px;padding:13px 22px 13px 16px;border-radius:16px;background:linear-gradient(135deg,rgba(8,12,20,.97),rgba(17,26,44,.97));border:1px solid rgba(56,232,255,.45);color:#fff;font:650 19px/1.25 system-ui,"Segoe UI",sans-serif;box-shadow:0 16px 44px rgba(0,0,0,.55);pointer-events:none}',
+      '.vs-doc-banner .vs-doc-bicon{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:11px;background:rgba(52,211,153,.18);color:#34d399;flex:none}',
+      '.vs-doc-banner.warn{border-color:rgba(245,184,61,.65)}',
+      '.vs-doc-banner.warn .vs-doc-bicon{background:rgba(245,184,61,.18);color:#f5b83d}',
+      '.vs-doc-banner.info{border-color:rgba(125,211,252,.55)}',
+      '.vs-doc-banner.info .vs-doc-bicon{background:rgba(125,211,252,.16);color:#7dd3fc}',
+      '.vs-doc-hud{position:absolute;left:42px;top:84px;z-index:62;display:none;width:372px;box-sizing:border-box;padding:14px 16px 14px;border-radius:18px;background:rgba(7,10,17,.88);border:1px solid rgba(255,255,255,.16);box-shadow:0 18px 48px rgba(0,0,0,.5);color:#fff;font-family:system-ui,"Segoe UI",sans-serif;pointer-events:auto}',
+      '.vs-doc-hud.on{display:block}',
+      '.vs-doc-hud-head{display:flex;align-items:center;gap:9px;margin-bottom:10px}',
+      '.vs-doc-hud-title{font-size:15px;font-weight:750;letter-spacing:.02em;flex:1}',
+      '.vs-doc-state{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;border-radius:14px;background:rgba(52,211,153,.16);color:#34d399}',
+      '.vs-doc-state.slow{background:rgba(245,184,61,.18);color:#f5b83d}',
+      '.vs-doc-state.buffering{background:rgba(251,113,133,.2);color:#fb7185}',
+      '.vs-doc-state.idle{background:rgba(148,163,184,.18);color:#94a3b8}',
+      '.vs-doc-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}',
+      '.vs-doc-cell{padding:8px 10px;border-radius:11px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.07);min-width:0}',
+      '.vs-doc-cell b{display:block;font-size:10.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#90a1b9;margin-bottom:3px}',
+      '.vs-doc-cell span{display:block;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-doc-last{margin-top:9px;font-size:12.5px;line-height:1.35;color:#a8b6cb;min-height:16px}',
+      '.vs-doc-hudbtns{display:flex;gap:8px;margin-top:10px}',
+      '.vs-doc-hudbtns button{flex:1;height:34px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);color:#fff;font:700 13px/1 system-ui,"Segoe UI",sans-serif;cursor:pointer}',
+      '.vs-doc-hudbtns button.vs-doc-hudfix{background:linear-gradient(135deg,#22c55e,#0d9488);border-color:transparent;color:#03150c}',
+      '.vs-doc-fixcard{background:linear-gradient(135deg,#22c55e,#0d9488)!important;color:#03150c!important;font-weight:800!important}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+
+  function docEnsureGroup() {
+    var top = document.querySelector('.screen.player .vs-ap .vs-ap-top')
+    if (!top) return null
+    if (doc.el.group && top.contains(doc.el.group)) return doc.el.group
+    var old = top.querySelector('.vs-ap-doc-group')
+    if (old && old.parentNode) old.parentNode.removeChild(old)
+    var g = docEl('div', 'vs-ap-doc-group')
+    g.setAttribute('role', 'group')
+    g.setAttribute('aria-label', 'Smart Stream Doctor')
+    var fix = document.createElement('button')
+    fix.type = 'button'; fix.className = 'vs-doc-btn vs-doc-fix'
+    fix.setAttribute('data-f', ''); fix.setAttribute('data-ap-key', 'doc-fix'); fix.setAttribute('data-doc-btn', 'fix')
+    fix.setAttribute('title', 'Fix My Stream: pick the healthiest mirror / quality or reload (X)')
+    fix.innerHTML = docSvg('M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z', 19) + '<span>Fix My Stream</span>'
+    fix.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); docFixNow() })
+    var tog = document.createElement('button')
+    tog.type = 'button'; tog.className = 'vs-doc-btn vs-doc-toggle'
+    tog.setAttribute('data-f', ''); tog.setAttribute('data-ap-key', 'doc-toggle'); tog.setAttribute('data-doc-btn', 'stats')
+    tog.setAttribute('title', 'Stream Doctor live stats (I)')
+    tog.innerHTML = '<i class="vs-doc-dot"></i><span>Doctor</span>'
+    tog.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); docToggleHud() })
+    g.appendChild(fix); g.appendChild(tog)
+    top.insertBefore(g, top.firstChild)
+    doc.el.group = g
+    return g
+  }
+
+  function docEnsureHudPanel() {
+    var scr = document.querySelector('.screen.player')
+    if (!scr) return null
+    if (doc.el.hud && doc.el.hud.parentNode === scr) return doc.el.hud
+    var old = scr.querySelector('.vs-doc-hud')
+    if (old && old.parentNode) old.parentNode.removeChild(old)
+    var p = docEl('div', 'vs-doc-hud')
+    p.id = 'vsDocHud'
+    p.setAttribute('role', 'region')
+    p.setAttribute('aria-label', 'Stream Doctor live stats')
+    p.innerHTML =
+      '<div class="vs-doc-hud-head"><span class="vs-doc-dot"></span><span class="vs-doc-hud-title">Stream Doctor</span><span class="vs-doc-state" data-doc="state">IDLE</span></div>' +
+      '<div class="vs-doc-grid">' +
+        '<div class="vs-doc-cell"><b>Resolution</b><span data-doc="res">\u2014</span></div>' +
+        '<div class="vs-doc-cell"><b>Bitrate</b><span data-doc="bitrate">\u2014</span></div>' +
+        '<div class="vs-doc-cell"><b>Buffer</b><span data-doc="buffer">\u2014</span></div>' +
+        '<div class="vs-doc-cell"><b>Speed</b><span data-doc="speed">\u2014</span></div>' +
+        '<div class="vs-doc-cell"><b>Dropped frames</b><span data-doc="dropped">0</span></div>' +
+        '<div class="vs-doc-cell"><b>Mirror / Source</b><span data-doc="mirror">\u2014</span></div>' +
+      '</div>' +
+      '<div class="vs-doc-last" data-doc="last"></div>' +
+      '<div class="vs-doc-hudbtns"><button type="button" class="vs-doc-hudfix" data-doc-hudfix="1">Fix My Stream</button><button type="button" data-doc-hudreload="1">Reconnect</button></div>'
+    scr.appendChild(p)
+    doc.el.hud = p
+    doc.hudRefs = {}
+    var cells = p.querySelectorAll('[data-doc]')
+    for (var i = 0; i < cells.length; i++) doc.hudRefs[cells[i].getAttribute('data-doc')] = cells[i]
+    var fb = p.querySelector('[data-doc-hudfix]')
+    if (fb) fb.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); docFixNow() })
+    var rb = p.querySelector('[data-doc-hudreload]')
+    if (rb) rb.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation()
+      var b = docBridge()
+      if (b && typeof b.reload === 'function') { doc.lastFix = { at: docNow(), kind: 'reload', message: 'Stream reload kar diya' }; docBanner('Stream reload kar diya \u2014 dobara connect ho raha hai\u2026', 'info'); b.reload() }
+    })
+    docRender(true)
+    return p
+  }
+  function docRender(force) {
+    var now = docNow()
+    if (!force && now - doc.lastHudPaint < 240) return
+    doc.lastHudPaint = now
+    var st = null
+    try { st = docStats() } catch (e) { st = null }
+    doc.stats = st
+    if (st) doc.state = st.state
+    if (doc.el.group) {
+      doc.el.group.classList.toggle('is-slow', !!(st && (st.state === 'slow' || st.state === 'buffering')))
+      doc.el.group.classList.toggle('is-buffering', !!(st && st.state === 'buffering'))
+    }
+    var tog = doc.el.group ? doc.el.group.querySelector('.vs-doc-toggle') : null
+    if (tog) tog.classList.toggle('vs-doc-on', !!CFG.hudOpen)
+    var p = doc.el.hud
+    if (p && document.contains(p)) {
+      var on = !!CFG.hudOpen
+      p.classList.toggle('on', on)
+      p.style.display = on ? 'block' : 'none'
+      if (on && st) {
+        var r = doc.hudRefs
+        if (r.res) r.res.textContent = (st.width && st.height ? st.width + '\u00d7' + st.height + ' \u00b7 ' : '') + (st.quality || st.short || '\u2014')
+        if (r.bitrate) r.bitrate.textContent = st.bitrateText
+        if (r.buffer) r.buffer.textContent = st.bufferText
+        if (r.speed) r.speed.textContent = st.speedText
+        if (r.dropped) r.dropped.textContent = st.droppedText
+        if (r.mirror) r.mirror.textContent = st.mirror + (st.mirrorCount > 1 ? ' (' + st.mirrorCount + ' mirrors)' : '')
+        if (r.state) { r.state.textContent = st.state.toUpperCase(); r.state.className = 'vs-doc-state' + (st.state === 'healthy' ? '' : ' ' + st.state) }
+        if (r.last) {
+          var txt = ''
+          if (st.state === 'buffering') txt = 'Buffering aa raha hai\u2026 doctor dekhta rahega'
+          else if (doc.lastFix && doc.lastFix.message) txt = 'Fix: ' + doc.lastFix.message
+          else if (doc.lastAction && doc.lastAction.message) txt = 'Auto: ' + doc.lastAction.message
+          else txt = st.state === 'healthy' ? 'Stream healthy hai · koi buffering nahi' : '\u2014'
+          r.last.textContent = txt
+        }
+      }
+    }
+  }
+  function docToggleHud(v) {
+    CFG.hudOpen = typeof v === 'boolean' ? v : !CFG.hudOpen
+    docSaveCfg()
+    docEnsureHudPanel()
+    docRender(true)
+    return CFG.hudOpen
+  }
+
+  function docEnsureErrBtn() {
+    var card = document.querySelector('.screen.player .errcard')
+    if (!card) return
+    var bs = card.querySelector('.bs')
+    if (!bs) return
+    if (bs.querySelector('[data-doc-fixcard]')) return
+    var btn = document.createElement('div')
+    btn.className = 'btn vs-doc-fixcard'
+    btn.setAttribute('data-f', ''); btn.setAttribute('data-doc-fixcard', '1')
+    btn.textContent = 'Fix My Stream'
+    btn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); docFixNow() })
+    if (bs.firstChild) bs.insertBefore(btn, bs.firstChild); else bs.appendChild(btn)
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Per-video listeners + tick
+   * ------------------------------------------------------------------ */
+  function docBindVideo(video) {
+    if (!video || (doc.boundVideos && doc.boundVideos.has(video))) return
+    try { if (doc.boundVideos) doc.boundVideos.add(video) } catch (e) { /* ignore */ }
+    try {
+      video.addEventListener('playing', function () {
+        if (doc.video !== video) return
+        doc.started = true
+        doc.stallStart = 0
+        doc.lastTime = Number(video.currentTime) || 0
+        doc.lastProgressAt = docNow()
+      })
+      video.addEventListener('emptied', function () { if (doc.video === video) { doc.started = false; doc.stallStart = 0; doc.lastTime = null; doc.lastProgressAt = 0 } })
+      video.addEventListener('waiting', function () {
+        if (doc.video !== video) return
+        if (!doc.stallStart && CFG.enabled) doc.stallStart = docNow()
+      })
+    } catch (e) { /* ignore */ }
+  }
+
+  function docResetFor(ch, tech) {
+    doc.channel = ch || null
+    doc.tech = tech || null
+    doc.started = false
+    doc.stallStart = 0
+    doc.softAt = 0
+    doc.stalls = []
+    doc.episodes = 0
+    doc.autoCount = 0
+    doc.cooldownUntil = 0
+    doc.deadAt = 0
+    doc.lastTime = null
+    doc.lastProgressAt = 0
+  }
+
+  function docOnLeave() {
+    if (doc.el.banner) { try { doc.el.banner.parentNode.removeChild(doc.el.banner) } catch (e) { /* ignore */ } doc.el.banner = null }
+    if (doc.el.hud) { try { doc.el.hud.parentNode.removeChild(doc.el.hud) } catch (e) { /* ignore */ } doc.el.hud = null }
+    doc.el.group = null
+    doc.hudRefs = {}
+    doc.video = null; doc.tech = null; doc.channel = null; doc.key = ''
+    doc.started = false; doc.stallStart = 0; doc.stalls = []; doc.lastTime = null; doc.lastProgressAt = 0
+    doc.bannerText = ''; doc.bannerUntil = 0; doc.leftAt = docNow()
+  }
+
+  function docTick() {
+    var b = docBridge()
+    if (!b) { if (doc.key || doc.el.banner || doc.el.hud) docOnLeave(); return }
+    var video = b.video, tech = b.tech || null, ch = typeof b.current === 'function' ? b.current() : null
+    if (!ch) return
+    doc.video = video; doc.tech = tech
+    docBindVideo(video)
+    var key = String(ch.id || '') + '|' + String(ch.__srcCurrent || '') + '|' + (tech ? (tech.__vsDocId || (tech.__vsDocId = ++docTechSeq)) : 0)
+    if (key !== doc.key) {
+      var sameChannel = doc.channel && ch && doc.channel.id === ch.id
+      doc.key = key
+      var prevAuto = sameChannel ? doc.autoCount : 0
+      docResetFor(ch, tech)
+      doc.autoCount = prevAuto
+      if (doc.el.banner && doc.el.banner.style.display !== 'none') docHideBanner()
+      doc.lastHudPaint = 0
+    } else {
+      doc.channel = ch; doc.tech = tech
+    }
+    docEnsureStyle()
+    docEnsureGroup()
+    docEnsureHudPanel()
+    docEnsureErrBtn()
+
+    var now = docNow()
+    var st = null
+    try { st = docStats() } catch (e) { st = null }
+    doc.stats = st
+    var bad = false
+    var curTime = Number(video.currentTime) || 0
+    if (!doc.started) {
+      if (video.readyState >= 3 || curTime > 0.15) { doc.started = true; doc.lastTime = curTime; doc.lastProgressAt = now }
+    }
+    if (doc.started && !video.paused && !video.ended && !video.seeking && CFG.enabled) {
+      var progressed = doc.lastTime == null || Math.abs(curTime - doc.lastTime) > 0.02
+      if (progressed) { doc.lastTime = curTime; doc.lastProgressAt = now }
+      var stalledNow = video.readyState < 3
+      var frozenNow = video.readyState >= 3 && doc.lastProgressAt && (now - doc.lastProgressAt > 1300)
+      bad = stalledNow || frozenNow
+    }
+    if (!bad) {
+      if (doc.stallStart && doc.started && !video.paused && !video.ended) {
+        // stall resolved by itself; keep short stall memory only
+      }
+      doc.stallStart = 0
+      doc.softAt = 0
+    } else {
+      if (!doc.stallStart) doc.stallStart = now
+      var dur = now - doc.stallStart
+      if (!doc.softAt && dur >= CFG.softMs) {
+        doc.softAt = now
+        doc.episodes++
+        doc.stalls.push({ at: now, height: st ? st.height : 0 })
+      }
+      // prune old stalls
+      while (doc.stalls.length && now - doc.stalls[0].at > CFG.stallWindowMs) doc.stalls.shift()
+      var trigger = dur >= CFG.stallMs || doc.stalls.length >= 2
+      if (trigger && CFG.enabled && CFG.autoFailover && now >= doc.cooldownUntil && doc.autoCount < CFG.maxAuto) {
+        var busy = false
+        try { var ap = window.__luciferAstraPlayer; if (ap && typeof ap.state === 'function' && ap.state().switching) busy = true } catch (e) { /* ignore */ }
+        if (!busy) {
+          var did = false
+          try { did = docFailover('buffer ' + Math.round(dur) + 'ms') } catch (e) { did = false }
+          if (!did) docDeadEnd()
+        }
+      } else if (trigger && now >= doc.cooldownUntil && (doc.autoCount >= CFG.maxAuto)) {
+        docDeadEnd()
+      }
+    }
+    // banner auto-hide
+    if (doc.bannerUntil && now > doc.bannerUntil) docHideBanner()
+    docRender(false)
+  }
+  var docTechSeq = 0
+
+  /* ------------------------------------------------------------------ *
+   *  Public API
+   * ------------------------------------------------------------------ */
+  function docState() {
+    var st = doc.stats
+    try { st = docStats() || st } catch (e) { /* ignore */ }
+    return {
+      cfg: { enabled: CFG.enabled, autoFailover: CFG.autoFailover, hudOpen: CFG.hudOpen },
+      key: doc.key, onPlayer: !!docBridge(),
+      channel: doc.channel ? { id: String(doc.channel.id || ''), name: String(doc.channel.name || ''), mirror: docMirrorInfo(doc.channel).name, mirrorCount: docMirrorInfo(doc.channel).count, srcCurrent: String(doc.channel.__srcCurrent || '') } : null,
+      stats: st, state: st ? st.state : 'idle',
+      stalls: doc.stalls.length, stallEpisodes: doc.episodes, stallMs: doc.stallStart ? Math.round(docNow() - doc.stallStart) : 0,
+      autoCount: doc.autoCount, cooldownMs: Math.max(0, doc.cooldownUntil - docNow()),
+      actions: doc.actions.slice(-12), lastAction: doc.lastAction, lastFix: doc.lastFix,
+      banner: { text: doc.bannerText, visible: !!(doc.el.banner && doc.el.banner.classList.contains('on')), kind: doc.bannerKind },
+      hudOpen: !!CFG.hudOpen, hudVisible: !!(doc.el.hud && document.contains(doc.el.hud) && doc.el.hud.classList.contains('on')),
+      group: !!(doc.el.group && document.contains(doc.el.group)),
+    }
+  }
+
+  window.__luciferDoctor = {
+    state: docState,
+    stats: docStats,
+    fix: docFixNow,
+    failover: docFailover,
+    openHud: function () { return docToggleHud(true) },
+    closeHud: function () { return docToggleHud(false) },
+    toggleHud: docToggleHud,
+    setConfig: function (next) {
+      next = next || {}
+      if (typeof next.enabled === 'boolean') CFG.enabled = next.enabled
+      if (typeof next.autoFailover === 'boolean') CFG.autoFailover = next.autoFailover
+      if (typeof next.stallMs === 'number' && next.stallMs >= 400) CFG.stallMs = next.stallMs
+      if (typeof next.cooldownMs === 'number' && next.cooldownMs >= 0) CFG.cooldownMs = next.cooldownMs
+      if (typeof next.maxAuto === 'number' && next.maxAuto >= 0) CFG.maxAuto = next.maxAuto
+      docSaveCfg()
+      return { enabled: CFG.enabled, autoFailover: CFG.autoFailover, hudOpen: CFG.hudOpen, stallMs: CFG.stallMs, cooldownMs: CFG.cooldownMs, maxAuto: CFG.maxAuto }
+    },
+    _test: {
+      qualityTag: docQualityTag,
+      qualityShort: docQualityShort,
+      qualityMessage: docQualityMessage,
+      formatRate: docFmtRate,
+      formatSec: docFmtSec,
+      sources: docSources,
+      levels: function () { var b = docBridge(); return b ? docLevels(b.tech) : [] },
+      bufferedAhead: function () { var b = docBridge(); return b ? docBufferedAhead(b.video) : 0 },
+      reset: function () { doc.actions = []; doc.lastAction = null; doc.lastFix = null; doc.episodes = 0; doc.stalls = []; doc.autoCount = 0; doc.cooldownUntil = 0; doc.deadAt = 0; docHideBanner(); docRender(true) },
+    },
+  }
+
+  /* Expose one helper on the sources object too (diagnostics panels may call it). */
+  try { window.__luciferDoctorBanner = docBanner } catch (e) { /* ignore */ }
+
+  doc.tickTimer = setInterval(function () { try { docTick() } catch (e) { /* ignore */ } }, 250)
+  if (document.readyState === 'loading') { try { document.addEventListener('DOMContentLoaded', function () { try { docTick() } catch (e) { /* ignore */ } }) } catch (e) { /* ignore */ } }
+})();
+
+/* LUCIFER_DOCTOR_END */

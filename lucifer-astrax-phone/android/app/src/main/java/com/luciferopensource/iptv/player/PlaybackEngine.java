@@ -66,6 +66,12 @@ public interface PlaybackEngine {
     /** Real, human-readable diagnostic lines for the diagnostics dialog (never fake data). */
     List<String> diagnosticLines();
 
+    /** Buffered media ahead of the current position in ms, or -1 when the engine cannot report it. */
+    default long bufferAheadMs() { return -1L; }
+
+    /** Measured download throughput in bits per second, or 0 when unknown. */
+    default long bandwidthEstimateBps() { return 0L; }
+
     interface Listener {
         void onReady(PlaybackEngine engine);
         void onBuffering(PlaybackEngine engine, boolean buffering);

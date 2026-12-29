@@ -166,6 +166,16 @@ public class PlayerActivity extends BaseActivity {
     private int reconnectAttempts;
     private Runnable reconnectRunnable;
     private long stallSince;
+    private long doctorBufferSince;
+    private long doctorBootstrapAt;
+    private long doctorLastActionAt;
+    private long doctorSheetTickAt;
+    private int doctorAutoCount;
+    private String doctorForChannelId = "";
+    private String doctorLastMessage = "";
+    private boolean doctorSheetOpen;
+    private final Map<String, TextView> doctorVals = new LinkedHashMap<>();
+    private TextView doctorLastView;
     private long reconnectShownAt;
 
     // VOD resume / Continue watching.
@@ -1622,6 +1632,14 @@ public class PlayerActivity extends BaseActivity {
 
     private void buildPlayer() {
         releasePlayer();
+        doctorBootstrapAt = System.currentTimeMillis();
+        if (channel != null && channel.id != null && !channel.id.equals(doctorForChannelId)) {
+            doctorForChannelId = channel.id;
+            doctorAutoCount = 0;
+            doctorLastActionAt = 0;
+            doctorBufferSince = 0;
+            doctorLastMessage = "";
+        }
         final int gen = playGeneration.get();
         if (pendingFallbackEngine == null) autoFallbackTried = false;
         errorBox.setVisibility(View.GONE);
@@ -2819,6 +2837,7 @@ public class PlayerActivity extends BaseActivity {
         long now = System.currentTimeMillis();
         tickSleep(now);
         tickStall(now);
+        if (doctorSheetOpen && now - doctorSheetTickAt >= 1000L) { doctorSheetTickAt = now; updateDoctorSheet(); }
         if (engine != null && engine.isPlaying()) saveVodProgress(false);
         if (engine != null && engine.isPlaying()) saveLastPlayed(false);
         if (partyHost != null && partyHost.isRunning() && now - lastPartyHostSyncAt >= 400L) {
@@ -2859,16 +2878,201 @@ public class PlayerActivity extends BaseActivity {
         boolean buffering = engine.isBuffering() && engine.getPlayWhenReady();
         if (!buffering || reconnectPending || reconnectWaiting || resumingVod) {
             stallSince = 0;
+            doctorBufferSince = 0;
             return;
         }
-        if (stallSince == 0) {
-            stallSince = now;
-            return;
+        if (stallSince == 0) stallSince = now;
+        if (doctorBufferSince == 0) doctorBufferSince = now;
+        // Smart Stream Doctor: ~2.2s of buffering triggers a quality / mirror failover before the 11s reconnect.
+        if (now - doctorBufferSince > 2200L && now - doctorBootstrapAt > 4500L && now - doctorLastActionAt > 12000L && doctorAutoCount < 3 && prefs.autoReconnect()) {
+            doctorBufferSince = 0;
+            if (doctorAutoFailover(now)) { stallSince = 0; return; }
         }
         if (now - stallSince > 11000L && prefs.autoReconnect()) {
             stallSince = 0;
             scheduleReconnect("Stream stalled while buffering");
         }
+    }
+
+    /* ---------------- Smart Stream Doctor (auto buffering failover + live stats + Fix My Stream) ---------------- */
+    private String doctorHeightLabel(int h) { return h > 0 ? (h >= 720 ? "HD " + h + "p" : h + "p") : "Stream"; }
+    private String doctorShortLabel(int h) { return h > 0 ? h + "p" : "lower quality"; }
+    private String doctorQualityMsg(int fromH, int toH) { return doctorHeightLabel(fromH) + " slow tha, " + doctorShortLabel(toH) + " pe switch kar diya"; }
+
+    private int doctorCurrentHeight() {
+        try {
+            if (engine == null) return 0;
+            Map<String, String> md = engine.streamMetadata();
+            if (md == null) return 0;
+            String res = md.get("resolution");
+            if (res != null) {
+                Matcher m = Pattern.compile("(\\d{2,4})\\s*[\\u00d7x]\\s*(\\d{2,4})").matcher(res);
+                if (m.find()) {
+                    int h = Integer.parseInt(m.group(2));
+                    if (h > 0) return h;
+                }
+            }
+        } catch (Exception ignored) { }
+        return 0;
+    }
+    private String doctorFormatRate(long bps) {
+        if (bps <= 0) return "\u2014";
+        if (bps >= 1000000L) return String.format(Locale.US, bps >= 10000000L ? "%.0f Mbps" : "%.1f Mbps", bps / 1000000.0);
+        if (bps >= 1000L) return Math.round(bps / 1000.0) + " kbps";
+        return bps + " bps";
+    }
+    private String doctorFormatSec(long ms) {
+        if (ms < 0) return "\u2014";
+        double sec = ms / 1000.0;
+        return (sec >= 10 ? String.valueOf(Math.round(sec)) : String.format(Locale.US, "%.1f", sec)) + "s";
+    }
+    private String doctorStatusLabel() {
+        if (reconnectPending || reconnectWaiting) return "Reconnecting";
+        if (engine == null) return "Idle";
+        if (engine.isBuffering()) return "Buffering";
+        return engine.isPlaying() ? "Healthy" : "Paused";
+    }
+    private String doctorMirrorLabel() {
+        if (candidates == null || candidates.isEmpty()) return "Direct";
+        String nm = currentCandidate == null ? "Direct" : currentCandidate.sourceName;
+        return nm + " (" + (candidateIndex + 1) + "/" + candidates.size() + ")";
+    }
+    private int doctorLowerHeight() {
+        try {
+            if (engine == null) return 0;
+            int cur = doctorCurrentHeight();
+            if (cur <= 0) return 0;
+            List<PlaybackEngine.TrackInfo> tracks = engine.getTracks();
+            if (tracks == null || tracks.isEmpty()) return 0;
+            int best = 0;
+            for (PlaybackEngine.TrackInfo t : tracks) {
+                if (t == null || t.type != PlaybackEngine.TYPE_VIDEO || t.height <= 0) continue;
+                if (t.height >= cur - 30) continue;
+                if (t.height > best) best = t.height;
+            }
+            return best;
+        } catch (Exception ignored) { return 0; }
+    }
+    private void doctorNotify(String msg) {
+        doctorLastMessage = msg == null ? "" : msg;
+        try { prefs.setDoctorLast(doctorLastMessage); } catch (Exception ignored) { }
+        DiagLog.log("doctor", doctorLastMessage);
+        Ui.toast(this, doctorLastMessage);
+        updateDoctorSheet();
+    }
+    private boolean doctorStepQuality(boolean fix) {
+        int cur = doctorCurrentHeight();
+        int lower = doctorLowerHeight();
+        if (lower <= 0) return false;
+        prefs.setPlayerQuality(lower);
+        tracksSig = "";
+        try { applyTrackPreferences(true); } catch (Exception ignored) { }
+        if (fix) doctorNotify("Stream fix: " + doctorHeightLabel(cur) + " \u2192 " + doctorShortLabel(lower) + " (speed ke hisaab se)");
+        else doctorNotify(doctorQualityMsg(cur, lower));
+        return true;
+    }
+    private boolean doctorSwitchMirror(boolean fix) {
+        if (candidates == null || candidateIndex + 1 >= candidates.size()) return false;
+        StreamCandidate old = currentCandidate;
+        candidateIndex = candidateIndex + 1;
+        currentCandidate = candidates.get(candidateIndex);
+        candidateReadyReported = false;
+        tracksSig = "";
+        String nm = currentCandidate.sourceName;
+        String msg = fix ? ("Stream fix: mirror \"" + nm + "\" pe switch kar diya")
+                : (doctorHeightLabel(doctorCurrentHeight()) + " slow tha, mirror \"" + nm + "\" pe switch kar diya");
+        DiagLog.log("doctor", msg + " [" + (old == null ? "?" : old.sourceName) + " \u2192 " + nm + "]");
+        doctorLastMessage = msg;
+        try { prefs.setDoctorLast(msg); } catch (Exception ignored) { }
+        Ui.toast(this, msg);
+        handler.post(() -> { buildPlayer(); updateDoctorSheet(); });
+        return true;
+    }
+    private boolean doctorAutoFailover(long now) {
+        if (engine == null || channel == null || catchupSession) return false;
+        if (doctorStepQuality(false)) { doctorAutoCount++; doctorLastActionAt = now; return true; }
+        if (doctorSwitchMirror(false)) { doctorAutoCount++; doctorLastActionAt = now; return true; }
+        if (now - doctorLastActionAt > 16000L) {
+            doctorLastActionAt = now;
+            doctorLastMessage = "Stream slow hai \u2014 \"Fix My Stream\" try karo";
+            Ui.toast(this, doctorLastMessage);
+            updateDoctorSheet();
+        }
+        return false;
+    }
+    private void doctorFixNow() {
+        if (engine == null && (candidates == null || candidates.isEmpty())) { Ui.toast(this, "Pehle koi channel chalao"); return; }
+        doctorLastActionAt = System.currentTimeMillis();
+        if (doctorSwitchMirror(true)) { updateDoctorSheet(); return; }
+        if (doctorStepQuality(true)) { updateDoctorSheet(); return; }
+        doctorLastMessage = "Stream reload kar diya \u2014 dobara connect ho raha hai\u2026";
+        try { prefs.setDoctorLast(doctorLastMessage); } catch (Exception ignored) { }
+        DiagLog.log("doctor", doctorLastMessage);
+        Ui.toast(this, doctorLastMessage);
+        try { dismissSheet(); } catch (Exception ignored) { }
+        retry();
+        updateDoctorSheet();
+    }
+    private void doctorStatRow(LinearLayout body, String key, String label) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 2), Ui.dp(this, 5));
+        TextView kl = Ui.text(this, label, 12, CLR_MUTED);
+        row.addView(kl, new LinearLayout.LayoutParams(Ui.dp(this, 112), ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView vl = Ui.text(this, "\u2014", 13, CLR_TEXT);
+        vl.setTypeface(vl.getTypeface(), Typeface.BOLD);
+        row.addView(vl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        body.addView(row);
+        doctorVals.put(key, vl);
+    }
+    private void doctorSetVal(String key, String val) {
+        TextView t = doctorVals.get(key);
+        if (t != null && val != null && !val.contentEquals(t.getText())) t.setText(val);
+    }
+    private void updateDoctorSheet() {
+        if (!doctorSheetOpen || doctorVals.isEmpty()) return;
+        try {
+            Map<String, String> md = engine == null ? new HashMap<>() : engine.streamMetadata();
+            if (md == null) md = new HashMap<>();
+            int h = doctorCurrentHeight();
+            String res = md.get("resolution");
+            String resTxt = "\u2014";
+            if (res != null && !res.isEmpty()) resTxt = res.replace(" \u00d7 ", "\u00d7") + (h > 0 ? " \u00b7 " + doctorHeightLabel(h) : "");
+            else if (h > 0) resTxt = doctorHeightLabel(h);
+            doctorSetVal("status", doctorStatusLabel());
+            doctorSetVal("res", resTxt);
+            doctorSetVal("bitrate", md.get("videoBitrate") != null ? md.get("videoBitrate") : "\u2014");
+            doctorSetVal("buffer", engine == null ? "\u2014" : doctorFormatSec(engine.bufferAheadMs()));
+            doctorSetVal("speed", engine == null ? "\u2014" : doctorFormatRate(engine.bandwidthEstimateBps()));
+            doctorSetVal("source", doctorMirrorLabel());
+            doctorSetVal("engine", engine == null ? "\u2014" : engine.displayName());
+            if (doctorLastView != null) doctorLastView.setText(doctorLastMessage.isEmpty() ? "Abhi tak koi doctor action nahi" : doctorLastMessage);
+        } catch (Exception ignored) { }
+    }
+    private void showDoctorPanel() {
+        LinearLayout card = sheetOpen("Stream Doctor");
+        LinearLayout body = sheetBody();
+        doctorVals.clear();
+        doctorSheetOpen = true;
+        doctorLastView = null;
+        body.addView(sheetNote((channel != null && channel.name != null ? channel.name : "Stream") + " \u2014 live stats, auto buffering failover aur one-tap fix."));
+        sheetSection(body, "LIVE STATS");
+        doctorStatRow(body, "status", "Status");
+        doctorStatRow(body, "res", "Resolution");
+        doctorStatRow(body, "bitrate", "Bitrate");
+        doctorStatRow(body, "buffer", "Buffer");
+        doctorStatRow(body, "speed", "Speed");
+        doctorStatRow(body, "source", "Mirror / Source");
+        doctorStatRow(body, "engine", "Engine");
+        sheetSection(body, "LAST DOCTOR ACTION");
+        doctorLastView = Ui.text(this, doctorLastMessage.isEmpty() ? "Abhi tak koi doctor action nahi" : doctorLastMessage, 13, CLR_TEXT);
+        doctorLastView.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 8));
+        body.addView(doctorLastView);
+        sheetSection(body, "FIX");
+        body.addView(sheetRow("Fix My Stream", "Healthiest mirror / lower quality ya clean reload", false, false, this::doctorFixNow));
+        body.addView(sheetRow("Reset mirrors & retry", "Fresh link resolve + replay", false, false, () -> { dismissSheet(); retry(); }));
+        sheetScroll(card, body);
+        updateDoctorSheet();
     }
 
     // ------------------------------------------------------------------
@@ -3742,6 +3946,9 @@ public class PlayerActivity extends BaseActivity {
 
     /* ---------------- Shared dark sheet dialog ---------------- */
     private void dismissSheet() {
+        doctorSheetOpen = false;
+        doctorVals.clear();
+        doctorLastView = null;
         if (sheetDlg != null) { try { sheetDlg.dismiss(); } catch (Exception ignored) { } sheetDlg = null; }
         partyHostStatusView = null;
         subScrollView = null;
@@ -3786,7 +3993,7 @@ public class PlayerActivity extends BaseActivity {
             w.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT);
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xF20B0D12));
         }
-        d.setOnDismissListener(z -> { if (sheetDlg == d) sheetDlg = null; handler.removeCallbacks(hide); showControls(); });
+        d.setOnDismissListener(z -> { if (sheetDlg == d) sheetDlg = null; doctorSheetOpen = false; doctorVals.clear(); doctorLastView = null; handler.removeCallbacks(hide); showControls(); });
         d.show();
         sheetDlg = d;
         return card;
@@ -4522,6 +4729,7 @@ public class PlayerActivity extends BaseActivity {
         if (vodDownloading || (isDownloadablePlayback() && DvrRecorder.canSave(this, activeStreamRef()))) {
             labels.add(vodDownloading ? "Cancel download" : "Download video"); actions.add(this::toggleVodDownload);
         }
+        labels.add("Stream Doctor  \u00b7  live stats + Fix My Stream"); actions.add(this::showDoctorPanel);
         labels.add("Retry stream"); actions.add(this::retry);
         labels.add("Auto-rotate screen  \u00b7  " + (prefs.playerAutoRotate() ? "ON" : "OFF"));
         actions.add(() -> setAutoRotate(!prefs.playerAutoRotate()));
