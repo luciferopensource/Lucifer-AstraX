@@ -152,10 +152,16 @@ public class PlayerActivity extends BaseActivity {
     private final Runnable hideTapIndicator = () -> { if (tapIndicator != null) tapIndicator.animate().alpha(0f).setDuration(220).start(); };
     private final Runnable hideGestureBubble = () -> { if (gestureBubble != null) gestureBubble.animate().alpha(0f).setDuration(220).start(); };
 
-    // Sleep timer.
+    // Sleep timer 2.0 (fixed time / movie end / channel end + gentle volume fade).
+    private static final int SLEEP_OFF = 0, SLEEP_FIXED = 1, SLEEP_MOVIE = 2, SLEEP_CHANNEL = 3;
     private long sleepAt;
     private long sleepShownMinute = -1;
     private int sleepChoiceMinutes;
+    private int sleepMode = SLEEP_OFF;
+    private boolean sleepFading = false;
+    private long sleepFadeStart = 0L;
+    private float sleepFadeStartVol = 1f;
+    private static final int SLEEP_FADE_MS = 5000;
 
     // Auto-reconnect and buffer state.
     private ConnectivityManager connectivityManager;
@@ -2138,6 +2144,7 @@ public class PlayerActivity extends BaseActivity {
 
         @Override public void onEnded(PlaybackEngine e) {
             if (stale(e)) return;
+            if (sleepMode == SLEEP_MOVIE || sleepMode == SLEEP_CHANNEL) startSleepFade("ended");
             saveVodProgress(true);
             prefs.clearVodProgress(vodKey);
             showControls();
@@ -2787,24 +2794,54 @@ public class PlayerActivity extends BaseActivity {
 
     private void sleepDialog() {
         final int[] mins = {0, 15, 30, 45, 60, 90};
-        final String[] labels = {"Off", "15 minutes", "30 minutes", "45 minutes", "60 minutes", "90 minutes"};
+        final String[] labels = {"Off", "15 minutes", "30 minutes", "45 minutes", "60 minutes", "90 minutes", "Movie khatam hone par", "Channel band hone par TV off"};
         int selected = 0;
-        for (int i = 0; i < mins.length; i++) if (mins[i] == sleepChoiceMinutes && sleepAt > 0) selected = i;
-        Dialogs.options(this, "Sleep timer", labels, selected, i -> {
-            int m = mins[Math.max(0, Math.min(mins.length - 1, i))];
-            if (m <= 0) {
-                sleepAt = 0;
-                sleepChoiceMinutes = 0;
+        if (sleepMode == SLEEP_FIXED) for (int i = 0; i < mins.length; i++) if (mins[i] == sleepChoiceMinutes && sleepAt > 0) selected = i;
+        else if (sleepMode == SLEEP_MOVIE) selected = 6;
+        else if (sleepMode == SLEEP_CHANNEL) selected = 7;
+        Dialogs.options(this, "Sleep Timer 2.0", labels, selected, i -> {
+            int idx = Math.max(0, Math.min(labels.length - 1, i));
+            sleepFading = false;
+            if (idx == 0) {
+                sleepMode = SLEEP_OFF; sleepAt = 0; sleepChoiceMinutes = 0;
                 Ui.toast(this, "Sleep timer off");
-            } else {
+            } else if (idx == 6) {
+                sleepMode = SLEEP_MOVIE; sleepAt = 0; sleepChoiceMinutes = 0;
+                Ui.toast(this, "Movie khatam hote hi TV off — gentle fade ke saath");
+            } else if (idx == 7) {
+                sleepMode = SLEEP_CHANNEL; sleepAt = 0; sleepChoiceMinutes = 0;
+                Ui.toast(this, "Channel band hote hi TV off — gentle fade ke saath");
+            } else if (idx >= 1 && idx <= 5) {
+                int m = mins[idx];
+                sleepMode = SLEEP_FIXED;
                 sleepAt = System.currentTimeMillis() + m * 60000L;
                 sleepChoiceMinutes = m;
-                Ui.toast(this, "Sleep timer: " + m + " minutes");
+                Ui.toast(this, "Sleep timer: " + m + " minutes — gentle fade ke saath");
             }
             sleepShownMinute = -1;
             updateSleepUi();
             showControls();
         });
+    }
+
+    private String sleepMenuLabel() {
+        if (sleepFading) return "Sleep timer  \u00b7  fading\u2026";
+        if (sleepMode == SLEEP_FIXED && sleepAt > 0) return "Sleep timer  \u00b7  " + Math.max(1L, (sleepAt - System.currentTimeMillis() + 59999L) / 60000L) + " min left";
+        if (sleepMode == SLEEP_MOVIE) return "Sleep timer  \u00b7  movie khatam hone par";
+        if (sleepMode == SLEEP_CHANNEL) return "Sleep timer  \u00b7  channel band hone par";
+        return "Sleep timer";
+    }
+
+    private void startSleepFade(String reason) {
+        if (sleepFading) return;
+        sleepFading = true;
+        sleepFadeStart = System.currentTimeMillis();
+        sleepFadeStartVol = engine != null ? Math.max(0.05f, Math.min(1f, engine.getVolume())) : 1f;
+        sleepAt = 0;
+        sleepShownMinute = -1;
+        updateSleepUi();
+        Ui.toast(this, "Good night \u2014 gentle fade shuru");
+        showControls();
     }
 
     private void updateProgress() {
@@ -2840,35 +2877,54 @@ public class PlayerActivity extends BaseActivity {
         if (doctorSheetOpen && now - doctorSheetTickAt >= 1000L) { doctorSheetTickAt = now; updateDoctorSheet(); }
         if (engine != null && engine.isPlaying()) saveVodProgress(false);
         if (engine != null && engine.isPlaying()) saveLastPlayed(false);
-        if (partyHost != null && partyHost.isRunning() && now - lastPartyHostSyncAt >= 400L) {
-            lastPartyHostSyncAt = now;
-            partyHostSyncTick();
+        if (partyHost != null && partyHost.isRunning()) {
+            if (now - lastPartyHostSyncAt >= 400L) {
+                lastPartyHostSyncAt = now;
+                partyHostSyncTick();
+            }
+            tickPartyHostEvents();
         }
     }
 
     private void tickSleep(long now) {
-        if (sleepAt <= 0) return;
-        if (now >= sleepAt) {
-            sleepAt = 0;
-            sleepChoiceMinutes = 0;
-            if (engine != null) engine.pause();
-            updateSleepUi();
-            Ui.toast(this, "Sleep timer ended \u2014 paused");
-            showControls();
+        if (sleepFading) {
+            float p = Math.min(1f, (now - sleepFadeStart) / (float) SLEEP_FADE_MS);
+            if (engine != null) {
+                try { engine.setVolume(Math.max(0f, sleepFadeStartVol * (1f - p))); } catch (Exception ignored) { }
+            }
+            if (p >= 1f) {
+                sleepFading = false;
+                sleepMode = SLEEP_OFF; sleepChoiceMinutes = 0; sleepAt = 0;
+                if (engine != null) {
+                    try { engine.pause(); engine.setVolume(sleepFadeStartVol); } catch (Exception ignored) { }
+                }
+                updateSleepUi();
+                Ui.toast(this, "Sleep timer ended \u2014 TV off (paused)");
+                showControls();
+            }
             return;
         }
-        updateSleepUi();
+        if (sleepMode == SLEEP_FIXED && sleepAt > 0 && now >= sleepAt) {
+            startSleepFade("fixed");
+            return;
+        }
+        if (sleepMode != SLEEP_OFF || sleepAt > 0) updateSleepUi();
     }
 
     private void updateSleepUi() {
         if (sleepChip == null) return;
-        if (sleepAt <= 0) {
+        String text = null;
+        if (sleepFading) text = "Sleep\u2026";
+        else if (sleepMode == SLEEP_FIXED && sleepAt > 0) {
+            long left = Math.max(0L, sleepAt - System.currentTimeMillis());
+            long totalMin = (left + 59999L) / 60000L;
+            text = totalMin <= 1 ? "Sleep <1m" : "Sleep " + totalMin + "m";
+        } else if (sleepMode == SLEEP_MOVIE) text = "Sleep \u00b7 movie end";
+        else if (sleepMode == SLEEP_CHANNEL) text = "Sleep \u00b7 channel end";
+        if (text == null) {
             sleepChip.setVisibility(View.GONE);
             return;
         }
-        long left = Math.max(0L, sleepAt - System.currentTimeMillis());
-        long totalMin = (left + 59999L) / 60000L;
-        String text = totalMin <= 1 ? "Sleep <1m" : "Sleep " + totalMin + "m";
         if (!text.contentEquals(sleepChip.getText())) sleepChip.setText(text);
         sleepChip.setVisibility(View.VISIBLE);
     }
@@ -3641,6 +3697,7 @@ public class PlayerActivity extends BaseActivity {
     @Override
     protected void onDestroy() {
         if (partyHost != null) { try { partyHost.stop(); } catch (Exception ignored) { } partyHost = null; }
+        partySeenReacts.clear();
         if (partyUiTick != null) { handler.removeCallbacks(partyUiTick); partyUiTick = null; }
         // VOD downloads keep running in the background so they can be managed
         // (progress, speed, time left, cancel) from Downloads & recordings.
@@ -3682,9 +3739,17 @@ public class PlayerActivity extends BaseActivity {
     private String sourceOverrideId = "";
     private boolean partyJoinRunning;
     private PartyHost partyHost;
-    private TextView partyHostStatusView, partyStartBtn;
+    private TextView partyHostStatusView, partyStartBtn, partyEventView;
     private Runnable partyUiTick;
     private long lastPartyHostSyncAt;
+    // Watch Party 2.0: guest state + reactions/remote controls (and host event feed).
+    private String partyGuestToken = "", partyGuestBase = "";
+    private boolean partyGuestRxInit = false;
+    private long partyGuestLastReactionId = 0L;
+    private final java.util.Set<Long> partySeenReacts = new java.util.HashSet<>();
+    private android.widget.EditText partyAddrInput, partyCodeInput, partyNameInput;
+    private TextView partyJoinStatusView;
+    private static final int REQ_PARTY_SCAN = 7421;
 
     private GradientDrawable oval(int color, int strokeColor) {
         GradientDrawable g = new GradientDrawable();
@@ -3951,17 +4016,17 @@ public class PlayerActivity extends BaseActivity {
         doctorLastView = null;
         if (sheetDlg != null) { try { sheetDlg.dismiss(); } catch (Exception ignored) { } sheetDlg = null; }
         partyHostStatusView = null;
+        partyEventView = null;
+        partyAddrInput = null; partyCodeInput = null; partyNameInput = null; partyJoinStatusView = null;
         subScrollView = null;
         partyStartBtn = null;
         if (partyUiTick != null) { handler.removeCallbacks(partyUiTick); partyUiTick = null; }
-        if (partyStopPoll != null) { handler.removeCallbacks(partyStopPoll); partyStopPoll = null; }
-        partyJoinRunning = false;
+        // Guest party polling keeps running while the sheet is closed; it is stopped on Leave / finish.
         handler.removeCallbacks(hide); showControls();
     }
 
     private LinearLayout sheetOpen(String title) {
         dismissSheet();
-        if (partyStopPoll != null) { handler.removeCallbacks(partyStopPoll); partyStopPoll = null; }
         handler.removeCallbacks(hide);
         android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
@@ -4507,14 +4572,28 @@ public class PlayerActivity extends BaseActivity {
         renderSubtitleSheet(0);
     }
 
-    /* ---------------- Watch Together / Party panel ---------------- */
+    /* ---------------- Watch Party 2.0 (host QR + guest remote + reactions) ---------------- */
+    private static final String[] PARTY_EMOJIS = {"\u2764\uFE0F", "\uD83D\uDE02", "\uD83D\uDD25", "\uD83D\uDC4F", "\uD83D\uDE2E"};
+
+    private TextView partyWeighted(TextView t) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.rightMargin = Ui.dp(this, 4);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
     private void showPartyPanel() {
         LinearLayout card = sheetOpen("Watch party");
         LinearLayout body = sheetBody();
-        body.addView(sheetNote("Watch together"));
-        TextView d = Ui.text(this, "Invite your friends. Everyone plays from their own sources and stays in sync.", 13, 0xFFD5DAE4);
-        d.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 12));
+        body.addView(sheetNote("Watch Party 2.0 \u00b7 Host / Join"));
+        TextView d = Ui.text(this, "Host karo ya join karo \u2014 same Wi-Fi par sab synced. Guests phone se play/pause, seek aur reactions bhej sakte hain.", 13, 0xFFD5DAE4);
+        d.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 10));
         body.addView(d);
+        TextView scan = sheetPill("Scan invite QR", false, this::scanPartyInvite);
+        scan.setGravity(Gravity.CENTER);
+        scan.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scan.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        body.addView(scan);
         TextView start = sheetPill("Start watch party", true, null);
         start.setGravity(Gravity.CENTER);
         start.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -4530,6 +4609,10 @@ public class PlayerActivity extends BaseActivity {
         hostStatus.setBackground(Ui.rounded(0x14FFFFFF, Ui.dp(this, 10)));
         body.addView(hostStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         partyHostStatusView = hostStatus;
+        TextView ev = Ui.text(this, "", 12, 0xFFFFD98A);
+        ev.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
+        body.addView(ev);
+        partyEventView = ev;
         updatePartyHostUi();
         if (partyUiTick == null) {
             partyUiTick = new Runnable() {
@@ -4542,7 +4625,8 @@ public class PlayerActivity extends BaseActivity {
         }
         handler.removeCallbacks(partyUiTick);
         handler.postDelayed(partyUiTick, 1500);
-        body.addView(sheetNote("Join with a room code"));
+
+        body.addView(sheetNote("Join a party"));
         android.widget.EditText addr = new android.widget.EditText(this);
         addr.setHint("Host address e.g. 192.168.0.5:47831");
         addr.setTextColor(Color.WHITE); addr.setHintTextColor(CLR_MUTED);
@@ -4550,22 +4634,152 @@ public class PlayerActivity extends BaseActivity {
         code.setHint("6-digit room code"); code.setTextColor(Color.WHITE); code.setHintTextColor(CLR_MUTED); code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); code.setMaxLines(1);
         android.widget.EditText name = new android.widget.EditText(this);
         name.setHint("Your name"); name.setTextColor(Color.WHITE); name.setHintTextColor(CLR_MUTED); name.setMaxLines(1);
+        partyAddrInput = addr; partyCodeInput = code; partyNameInput = name;
         body.addView(addr); body.addView(code); body.addView(name);
-        TextView status = Ui.text(this, "Watch parties are experimental and may not work as expected.", 12, CLR_MUTED);
+        TextView status = Ui.text(this, partyJoinRunning && !partyGuestToken.isEmpty() ? "Joined \u00b7 syncing with host (guest remote active)" : "Scan QR ya address + 6-digit room code daalein. Join ke baad guest remote active ho jata hai.", 12, CLR_MUTED);
         status.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 8));
+        partyJoinStatusView = status;
         body.addView(status);
-        TextView join = sheetPill("Join", true, () -> {
-            String a = addr.getText().toString().trim(), c = code.getText().toString().trim(), n = name.getText().toString().trim();
-            if (a.isEmpty() || !c.matches("\\d{6}")) { status.setText("Enter the host address and 6-digit room code."); return; }
-            if (n.isEmpty()) n = "Guest";
-            status.setText("Joining room…");
-            startPartyJoin(a, c, n, status);
-        });
+        TextView join = sheetPill("Join", true, this::joinPartyFromSheet);
         join.setGravity(Gravity.CENTER);
         join.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         join.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11));
         body.addView(join);
+        TextView leave = sheetPill("Leave party", false, this::leavePartyGuest);
+        leave.setGravity(Gravity.CENTER);
+        leave.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        body.addView(leave);
+
+        body.addView(sheetNote("Guest remote (phone)"));
+        LinearLayout ctrlRow = new LinearLayout(this);
+        ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
+        ctrlRow.addView(partyWeighted(sheetPill("\u221210s", false, () -> sendPartyControl("seekRel", -10.0))));
+        ctrlRow.addView(partyWeighted(sheetPill("Play / Pause", true, () -> sendPartyControl("toggle", 0.0))));
+        ctrlRow.addView(partyWeighted(sheetPill("+10s", false, () -> sendPartyControl("seekRel", 10.0))));
+        body.addView(ctrlRow);
+        LinearLayout rxRow = new LinearLayout(this);
+        rxRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (String emoji : PARTY_EMOJIS) rxRow.addView(partyWeighted(sheetPill(emoji, false, () -> sendPartyReaction(emoji))));
+        body.addView(rxRow);
+        TextView rnote = Ui.text(this, "Join karne ke baad yeh buttons host ka playback control karte hain aur reactions bhejte hain. Reaction host ki screen par floating dikhta hai.", 11, CLR_MUTED);
+        rnote.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+        body.addView(rnote);
         sheetScroll(card, body);
+    }
+
+    private void scanPartyInvite() {
+        try {
+            android.content.Intent i = new android.content.Intent(this, com.luciferopensource.iptv.remote.QrScanActivity.class);
+            i.putExtra(com.luciferopensource.iptv.remote.QrScanActivity.EXTRA_MODE, "party");
+            startActivityForResult(i, REQ_PARTY_SCAN);
+        } catch (Exception e) { Ui.toast(this, "QR scanner available nahi hai"); }
+    }
+
+    static String[] parsePartyInvite(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.isEmpty()) return null;
+        try {
+            android.net.Uri u = android.net.Uri.parse(s);
+            if (u != null) {
+                String addr = u.getQueryParameter("addr");
+                String code = u.getQueryParameter("code");
+                if (addr == null) addr = u.getQueryParameter("host");
+                if (code == null) code = u.getQueryParameter("c");
+                if (addr != null && code != null) {
+                    addr = addr.trim().replaceAll("^https?://", "").replaceAll("/+$", "");
+                    code = code.replaceAll("[^0-9]", "");
+                    if (!addr.isEmpty() && code.length() == 6) return new String[]{addr, code};
+                }
+            }
+        } catch (Exception ignored) { }
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("([0-9A-Za-z_.-]+(?::\\d+)?)[\\s,;]+(\\d{6})").matcher(s);
+            if (m.find()) return new String[]{m.group(1), m.group(2)};
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PARTY_SCAN && resultCode == RESULT_OK && data != null) {
+            String text = data.getStringExtra(com.luciferopensource.iptv.remote.QrScanActivity.EXTRA_RESULT);
+            String[] pc = parsePartyInvite(text);
+            if (pc == null) { Ui.toast(this, "Yeh Watch Party QR nahi hai"); return; }
+            if (partyAddrInput != null) partyAddrInput.setText(pc[0]);
+            if (partyCodeInput != null) partyCodeInput.setText(pc[1]);
+            if (partyJoinStatusView != null) partyJoinStatusView.setText("Invite scanned \u00b7 joining " + pc[0]);
+            joinPartyFromSheet();
+        }
+    }
+
+    private void joinPartyFromSheet() {
+        String a = partyAddrInput == null ? "" : partyAddrInput.getText().toString().trim();
+        String c = partyCodeInput == null ? "" : partyCodeInput.getText().toString().trim();
+        String n = partyNameInput == null ? "" : partyNameInput.getText().toString().trim();
+        if (a.isEmpty() || !c.matches("\\d{6}")) {
+            if (partyJoinStatusView != null) partyJoinStatusView.setText("Enter the host address and 6-digit room code.");
+            Ui.toast(this, "Host address aur 6-digit room code daalein");
+            return;
+        }
+        if (n.isEmpty()) n = "Guest";
+        if (partyJoinStatusView != null) partyJoinStatusView.setText("Joining room\u2026");
+        startPartyJoin(a, c, n, partyJoinStatusView);
+    }
+
+    private void leavePartyGuest() {
+        if (partyStopPoll != null) { handler.removeCallbacks(partyStopPoll); partyStopPoll = null; }
+        final String base = partyGuestBase, token = partyGuestToken;
+        partyJoinRunning = false; partyGuestToken = ""; partyGuestBase = ""; partyGuestRxInit = false; partyGuestLastReactionId = 0L;
+        if (!base.isEmpty() && !token.isEmpty()) {
+            new Thread(() -> { try { okhttp3.OkHttpClient cl = new okhttp3.OkHttpClient(); org.json.JSONObject b = new org.json.JSONObject().put("token", token); okhttp3.Request rq = new okhttp3.Request.Builder().url(base + "/api/party/leave").post(okhttp3.RequestBody.create(b.toString(), okhttp3.MediaType.parse("application/json"))).build(); cl.newCall(rq).execute().close(); } catch (Exception ignored) { } }, "lucifer-party-leave").start();
+        }
+        if (partyJoinStatusView != null) partyJoinStatusView.setText("Left party. Join again with a room code.");
+        if (partyEventView != null) partyEventView.setText("");
+        Ui.toast(this, "Watch party left");
+    }
+
+    private void sendPartyControl(final String action, final double value) {
+        if (!partyJoinRunning || partyGuestToken.isEmpty() || partyGuestBase.isEmpty()) { Ui.toast(this, "Pehle kisi party me join karein"); return; }
+        final String base = partyGuestBase, token = partyGuestToken;
+        new Thread(() -> {
+            try {
+                org.json.JSONObject b = new org.json.JSONObject().put("token", token).put("action", action);
+                if ("seek".equals(action)) b.put("positionSec", value);
+                else if ("seekRel".equals(action)) b.put("deltaSec", value);
+                okhttp3.OkHttpClient cl = new okhttp3.OkHttpClient();
+                okhttp3.Request rq = new okhttp3.Request.Builder().url(base + "/api/party/control").post(okhttp3.RequestBody.create(b.toString(), okhttp3.MediaType.parse("application/json"))).build();
+                okhttp3.Response resp = cl.newCall(rq).execute();
+                String body = resp.body() == null ? "" : resp.body().string();
+                org.json.JSONObject jo = new org.json.JSONObject(body);
+                if (!jo.optBoolean("ok", false)) throw new Exception(jo.optString("error", "failed"));
+                handler.post(() -> { if (partyEventView != null) partyEventView.setText("Sent remote: " + action + (value != 0 ? " " + (value > 0 ? "+" : "") + (int) value + "s" : "")); Ui.toast(this, "Party remote: " + action); });
+            } catch (Exception e) { handler.post(() -> Ui.toast(this, "Party remote nahi gaya")); }
+        }, "lucifer-party-ctl").start();
+    }
+
+    private void sendPartyReaction(final String emoji) {
+        if (!partyJoinRunning || partyGuestToken.isEmpty() || partyGuestBase.isEmpty()) { Ui.toast(this, "Pehle kisi party me join karein"); return; }
+        final String base = partyGuestBase, token = partyGuestToken;
+        new Thread(() -> {
+            try {
+                org.json.JSONObject b = new org.json.JSONObject().put("token", token).put("emoji", emoji);
+                okhttp3.OkHttpClient cl = new okhttp3.OkHttpClient();
+                okhttp3.Request rq = new okhttp3.Request.Builder().url(base + "/api/party/react").post(okhttp3.RequestBody.create(b.toString(), okhttp3.MediaType.parse("application/json"))).build();
+                okhttp3.Response resp = cl.newCall(rq).execute();
+                String body = resp.body() == null ? "" : resp.body().string();
+                org.json.JSONObject jo = new org.json.JSONObject(body);
+                if (!jo.optBoolean("ok", false)) throw new Exception(jo.optString("error", "failed"));
+                handler.post(() -> { if (partyEventView != null) partyEventView.setText("Sent reaction " + emoji); Ui.toast(this, "Reaction bheja " + emoji); });
+            } catch (Exception e) { handler.post(() -> Ui.toast(this, "Reaction nahi gaya")); }
+        }, "lucifer-party-react").start();
+    }
+
+    private void showPartyReaction(String emoji, String from) {
+        if (partyEventView != null) partyEventView.setText("Reaction " + emoji + " from " + from);
+        if (partyJoinStatusView != null && partyJoinRunning) partyJoinStatusView.setText("Synced with host \u00b7 reaction " + emoji + " from " + from);
+        Ui.toast(this, "Party reaction " + emoji + " \u2014 " + from);
     }
 
     private void startPartyHost() {
@@ -4574,10 +4788,12 @@ public class PlayerActivity extends BaseActivity {
             String name = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim();
             if (name.isEmpty() || name.equalsIgnoreCase("unknown")) name = "AstraX phone";
             PartyHost.Room r = partyHost.start(name);
+            partySeenReacts.clear();
             lastPartyHostSyncAt = 0L;
             partyHostSyncTick();
+            if (partyEventView != null) partyEventView.setText("Hosting \u00b7 Room " + r.code + " \u00b7 QR scan karwao ya address share karo");
             updatePartyHostUi();
-            Ui.toast(this, "Watch party started: room " + r.code);
+            Ui.toast(this, "Watch Party started: room " + r.code);
         } catch (Exception e) {
             partyHost = null;
             Ui.toast(this, "Could not start watch party" + (e.getMessage() == null ? "" : ": " + e.getMessage()));
@@ -4588,6 +4804,8 @@ public class PlayerActivity extends BaseActivity {
     private void stopPartyHost() {
         if (partyHost != null) { try { partyHost.stop(); } catch (Exception ignored) { } }
         partyHost = null;
+        partySeenReacts.clear();
+        if (partyEventView != null) partyEventView.setText("");
         updatePartyHostUi();
         Ui.toast(this, "Watch party stopped");
     }
@@ -4596,7 +4814,7 @@ public class PlayerActivity extends BaseActivity {
         if (partyStartBtn != null) partyStartBtn.setText(partyHost != null && partyHost.isRunning() ? "Stop watch party" : "Start watch party");
         if (partyHostStatusView == null) return;
         if (partyHost == null || !partyHost.isRunning() || partyHost.room() == null) {
-            partyHostStatusView.setText("Not hosting. Start a party so friends on the same Wi-Fi can join with the room code. Everyone plays from their own source.");
+            partyHostStatusView.setText("Not hosting. Start a party so friends on the same Wi-Fi can join with the room code or QR. Guests can control play/pause, seek and send reactions.");
             return;
         }
         PartyHost.Room r = partyHost.room();
@@ -4606,7 +4824,7 @@ public class PlayerActivity extends BaseActivity {
         sb.append("Participants ").append(partyHost.participants());
         List<String> names = partyHost.guestNames();
         if (!names.isEmpty()) sb.append(" \u00b7 ").append(android.text.TextUtils.join(", ", names));
-        sb.append("\nShare the address and room code with friends on the same Wi-Fi.");
+        sb.append("\nGuest phone remote: play/pause, \u00b1 10s aur reactions host par live aate hain.");
         partyHostStatusView.setText(sb.toString());
     }
 
@@ -4617,9 +4835,42 @@ public class PlayerActivity extends BaseActivity {
         partyHost.sync(channel.name, channel.id, !seekable, engine.getPosition() / 1000.0, !engine.isPlaying(), dur > 0 ? dur / 1000.0 : 0.0);
     }
 
+    private void tickPartyHostEvents() {
+        if (partyHost == null || !partyHost.isRunning()) return;
+        try {
+            List<org.json.JSONObject> ctrls = partyHost.takeControls();
+            for (org.json.JSONObject c : ctrls) applyPartyControl(c);
+            List<org.json.JSONObject> reacts = partyHost.recentReactions();
+            for (org.json.JSONObject r : reacts) {
+                long rid = r.optLong("id", 0L);
+                if (rid > 0 && partySeenReacts.add(rid)) showPartyReaction(r.optString("emoji", ""), r.optString("name", "Guest"));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void applyPartyControl(org.json.JSONObject c) {
+        if (c == null || engine == null) return;
+        String action = c.optString("action", "");
+        double value = c.optDouble("value", 0.0);
+        String from = c.optString("from", "Guest");
+        if ("play".equals(action)) engine.play();
+        else if ("pause".equals(action)) engine.pause();
+        else if ("toggle".equals(action)) { if (engine.isPlaying()) engine.pause(); else engine.play(); }
+        else if ("seek".equals(action) || "seekRel".equals(action)) {
+            long dur = engine.getDuration();
+            long target = "seek".equals(action) ? Math.round(value * 1000.0) : engine.getPosition() + Math.round(value * 1000.0);
+            if (dur > 0) target = Math.max(0, Math.min(Math.max(0, dur - 500), target));
+            engine.seekTo(Math.max(0, target));
+        }
+        if (partyEventView != null) partyEventView.setText("Remote " + action + " from " + from);
+        Ui.toast(this, "Party remote: " + action + " (" + from + ")");
+        lastPartyHostSyncAt = 0L;
+    }
+
     private void startPartyJoin(String host, String code, String name, TextView status) {
         if (partyStopPoll != null) { handler.removeCallbacks(partyStopPoll); partyStopPoll = null; }
         partyJoinRunning = true;
+        partyGuestToken = ""; partyGuestBase = ""; partyGuestRxInit = false; partyGuestLastReactionId = 0L;
         new Thread(() -> {
             try {
                 okhttp3.OkHttpClient client = new okhttp3.OkHttpClient();
@@ -4633,11 +4884,13 @@ public class PlayerActivity extends BaseActivity {
                 if (!jo.optBoolean("ok", false)) throw new Exception(jo.optString("error", "join failed"));
                 final String token = jo.optString("token", "");
                 final String room = jo.optString("room", "");
-                handler.post(() -> { if (status != null) status.setText("Connected to host · syncing playback"); Ui.toast(this, "Watch party joined"); });
+                partyGuestToken = token; partyGuestBase = base;
+                handler.post(() -> { if (status != null) status.setText("Connected to host \u00b7 syncing playback \u00b7 guest remote ready"); if (partyEventView != null) partyEventView.setText("Guest remote active \u00b7 Play/Pause, \u221210s / +10s aur reactions bhejein"); Ui.toast(this, "Watch party joined"); });
                 startPartyPolling(client, base, token, room, status);
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? "Could not join the party" : e.getMessage();
-                handler.post(() -> { if (status != null) status.setText("Could not join: " + msg); partyJoinRunning = false; });
+                partyJoinRunning = false;
+                handler.post(() -> { if (status != null) status.setText("Could not join: " + msg); });
             }
         }, "lucifer-party-join").start();
     }
@@ -4663,7 +4916,18 @@ public class PlayerActivity extends BaseActivity {
     private void applyPartyState(String body, String room, TextView status) {
         try {
             org.json.JSONObject j = new org.json.JSONObject(body);
-            if (!j.optBoolean("ok", false)) { if (status != null) status.setText("Room closed by host"); partyJoinRunning = false; return; }
+            if (!j.optBoolean("ok", false)) { if (status != null) status.setText("Room closed by host"); partyJoinRunning = false; partyGuestToken = ""; partyGuestBase = ""; return; }
+            org.json.JSONArray rx = j.optJSONArray("reactions");
+            if (rx != null) {
+                for (int i = 0; i < rx.length(); i++) {
+                    org.json.JSONObject r = rx.optJSONObject(i);
+                    if (r == null) continue;
+                    long rid = r.optLong("id", 0L);
+                    if (partyGuestRxInit && rid > partyGuestLastReactionId) showPartyReaction(r.optString("emoji", ""), r.optString("name", "Guest"));
+                    if (rid > partyGuestLastReactionId) partyGuestLastReactionId = rid;
+                }
+                partyGuestRxInit = true;
+            }
             org.json.JSONObject st = j.optJSONObject("state");
             if (st == null) return;
             String name = st.optString("name", "");
@@ -4671,7 +4935,7 @@ public class PlayerActivity extends BaseActivity {
             boolean live = st.optBoolean("live", false);
             double posSec = st.optDouble("position", 0);
             boolean paused = st.optBoolean("paused", false);
-            if (status != null) status.setText("Synced with host · " + name + (live ? " (live)" : ""));
+            if (status != null) status.setText("Synced with host \u00b7 " + name + (live ? " (live)" : "") + " \u00b7 guest remote ready");
             if (channel != null && !id.isEmpty() && !channel.id.equals(id)) {
                 Channel match = null;
                 if (name != null && !name.isEmpty()) {
@@ -4681,12 +4945,12 @@ public class PlayerActivity extends BaseActivity {
                     switchPartyChannel(match);
                     return;
                 }
-                if (status != null) status.setText("Host is watching \"" + name + "\" — not found in your sources");
+                if (status != null) status.setText("Host is watching \"" + name + "\" \u2014 not found in your sources");
                 return;
             }
-            if (engine == null || live) return;
+            if (engine == null) return;
             long target = Math.round(posSec * 1000.0);
-            if (engine.supportsSeek() && Math.abs(engine.getPosition() - target) > 1500) engine.seekTo(target);
+            if (!live && engine.supportsSeek() && Math.abs(engine.getPosition() - target) > 1500) engine.seekTo(target);
             if (paused && engine.isPlaying()) engine.pause();
             else if (!paused && !engine.isPlaying()) engine.play();
         } catch (Exception ignored) { }
@@ -4722,7 +4986,7 @@ public class PlayerActivity extends BaseActivity {
         labels.add("Troubleshooting");
         actions.add(this::troubleshootingDialog);
         if (isSeekablePlayback()) { labels.add("Playback speed  ·  " + speedLabel(playbackSpeed)); actions.add(this::showSpeedPanel); }
-        labels.add(sleepAt > 0 ? "Sleep timer  ·  " + Math.max(1L, (sleepAt - System.currentTimeMillis() + 59999L) / 60000L) + " min left" : "Sleep timer");
+        labels.add(sleepMenuLabel());
         actions.add(this::sleepDialog);
         labels.add(dvrRecording ? "Stop recording" : "Record stream");
         actions.add(this::toggleDvrRecording);
@@ -4730,6 +4994,7 @@ public class PlayerActivity extends BaseActivity {
             labels.add(vodDownloading ? "Cancel download" : "Download video"); actions.add(this::toggleVodDownload);
         }
         labels.add("Stream Doctor  \u00b7  live stats + Fix My Stream"); actions.add(this::showDoctorPanel);
+        labels.add("Watch party  \u00b7  QR invite + guest remote"); actions.add(this::showPartyPanel);
         labels.add("Retry stream"); actions.add(this::retry);
         labels.add("Auto-rotate screen  \u00b7  " + (prefs.playerAutoRotate() ? "ON" : "OFF"));
         actions.add(() -> setAutoRotate(!prefs.playerAutoRotate()));

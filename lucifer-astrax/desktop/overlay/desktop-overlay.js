@@ -7325,6 +7325,8 @@ function qgActionFromKey(k, keyName) {
   return ''
 }
 function qgOnKeyDown(ev) {
+  var __lk = Number(ev.keyCode || ev.which || 0)
+  if (__lk >= 403 && __lk <= 406 && ev.__labsColourHandled !== true && window.__luciferLabs && typeof window.__luciferLabs.colourKey === 'function' && window.__luciferLabs.colourKey(__lk, ev)) return
   if (!qgState || !qgState.open) { qgPlayerColorKey(ev); return }
   if (document.querySelector('.vs-epg-modal-bg')) return
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return
@@ -7358,6 +7360,7 @@ function qgPlayerColorKey(ev) {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return
   var k = ev.keyCode || ev.which || 0
   if (k < 403 || k > 406) return
+  if (window.__luciferLabs && typeof window.__luciferLabs.colourKey === 'function' && window.__luciferLabs.colourKey(k, ev)) return
   if (document.querySelector('.vs-epg-modal-bg') || document.querySelector('.dlg-bg') || document.getElementById('lucifer-tv-update')) return
   var player = document.querySelector('.screen.player')
   if (!player) return
@@ -22635,3 +22638,3013 @@ try {
 })();
 
 /* LUCIFER_DOCTOR_END */
+
+/* LUCIFER_LABS_BEGIN */
+/* LUCIFER_LABS_CORE_BEGIN */
+/* Lucifer Labs core (TV / Desktop overlay):
+ * - experimental feature toggles (Multiview, Copilot, Ambient Mode, mini player, Watch Party, Mood Rows, Search 3.0, Sleep 2.0)
+ * - new UI skins (Aurora Glass / Neon Pulse / Cinema Gold / Graphite Mono)
+ * - custom LG Magic Remote colour buttons (Red / Green / Yellow / Blue -> user action)
+ * - Settings rows + the Lucifer Labs screen, shared helpers and modal/ticker framework used by the labs modules.
+ * Self-contained IIFE appended after the Doctor section; talks to other modules through window globals. */
+;(function () {
+  if (window.__labsCore) return
+  var VERSION = '2.8.0-labs'
+  var KEY = 'lucifer.labs.v1'
+  var SKINS = [
+    { id: 'aurora', name: 'Aurora Glass', desc: 'Default AstraX glass look', swatch: '#38e8ff' },
+    { id: 'neon', name: 'Neon Pulse', desc: 'Electric magenta + cyan glow', swatch: '#ff4fd8' },
+    { id: 'cinema', name: 'Cinema Gold', desc: 'Warm theatre gold on deep black', swatch: '#f5b83d' },
+    { id: 'mono', name: 'Graphite Mono', desc: 'Minimal graphite + crisp white', swatch: '#e5e7eb' },
+  ]
+  var ACTIONS = [
+    { id: 'guide', label: 'Guide' },
+    { id: 'favourites', label: 'Favourites' },
+    { id: 'multiview', label: 'Multiview' },
+    { id: 'sleep', label: 'Sleep timer' },
+    { id: 'party', label: 'Watch Party' },
+    { id: 'copilot', label: 'Copilot' },
+    { id: 'search', label: 'Search' },
+    { id: 'none', label: 'None' },
+  ]
+  var COLOURS = [
+    { id: 'red', label: 'Red', dot: '#ff4d4d', key: 403, fkey: 112 },
+    { id: 'green', label: 'Green', dot: '#31d67b', key: 404, fkey: 113 },
+    { id: 'yellow', label: 'Yellow', dot: '#ffd23f', key: 405, fkey: 114 },
+    { id: 'blue', label: 'Blue', dot: '#4d8dff', key: 406, fkey: 115 },
+  ]
+  var DEFAULTS = {
+    multiview: true, copilot: true, ambient: true, miniEverywhere: true, moodRows: true,
+    search3: true, party: true, parental: true, sleep2: true, customColours: true,
+    skin: 'aurora',
+    colours: { red: 'guide', green: 'favourites', yellow: 'multiview', blue: 'sleep' },
+  }
+  function validAction(v) { for (var i = 0; i < ACTIONS.length; i++) if (ACTIONS[i].id === v) return v; return '' }
+  function validSkin(v) { for (var i = 0; i < SKINS.length; i++) if (SKINS[i].id === v) return v; return '' }
+  var cfg = JSON.parse(JSON.stringify(DEFAULTS))
+  try {
+    var raw = JSON.parse(localStorage.getItem(KEY) || '{}')
+    if (raw && typeof raw === 'object') {
+      Object.keys(DEFAULTS).forEach(function (k) {
+        if (k === 'skin' || k === 'colours') return
+        if (typeof raw[k] === 'boolean') cfg[k] = raw[k]
+      })
+      if (validSkin(raw.skin)) cfg.skin = raw.skin
+      if (raw.colours && typeof raw.colours === 'object') {
+        COLOURS.forEach(function (c) { var v = validAction(raw.colours[c.id]); if (v) cfg.colours[c.id] = v })
+      }
+    }
+  } catch (e) { /* ignore */ }
+  function saveCfg() { try { localStorage.setItem(KEY, JSON.stringify(cfg)) } catch (e) { /* ignore */ } }
+
+  function $(sel, root) { try { return (root || document).querySelector(sel) } catch (e) { return null } }
+  function $$(sel, root) { try { return Array.prototype.slice.call((root || document).querySelectorAll(sel)) } catch (e) { return [] } }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] }) }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e }
+  function svg(path, size) { var s = size || 20; return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="currentColor" aria-hidden="true" focusable="false"><path d="' + path + '"/></svg>' }
+  function clamp(v, a, b) { v = Number(v); if (!isFinite(v)) v = a; return Math.max(a, Math.min(b, v)) }
+  function pad2(n) { n = Number(n) || 0; return (n < 10 ? '0' : '') + n }
+  function fmtDur(sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0))
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60
+    if (h > 0) return h + 'h ' + m + 'm'
+    if (m > 0) return m + 'm' + (s && m < 10 ? ' ' + s + 's' : '')
+    return s + 's'
+  }
+  function dayKey(d) { d = d || new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) }
+  function toast(msg) {
+    var host = document.querySelector('.screen') || document.body || document.documentElement
+    if (!host) return
+    var old = document.getElementById('vsLabsToast')
+    if (old && old.parentNode) old.parentNode.removeChild(old)
+    var t = el('div', 'vs-labs-toast', String(msg == null ? '' : msg).slice(0, 220))
+    t.id = 'vsLabsToast'
+    host.appendChild(t)
+    clearTimeout(toast._t)
+    toast._t = setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t) }, 2400)
+  }
+  function focusEl(e) { try { if (e && window.__v && typeof window.__v.focus === 'function') window.__v.focus(e) } catch (x) { /* ignore */ } }
+  function isTyping(ev) {
+    var t = ev && ev.target
+    if (t && t.tagName && /^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName)) return true
+    if (t && t.isContentEditable) return true
+    var a = document.activeElement
+    if (a && a.tagName && /^(INPUT|TEXTAREA)$/i.test(a.tagName)) return true
+    if (a && a.isContentEditable) return true
+    return false
+  }
+  function isBackKey(ev) {
+    var k = String(ev && ev.key || ''), c = Number(ev && (ev.keyCode || ev.which) || 0)
+    return c === 27 || c === 461 || c === 10009 || k === 'Escape' || k === 'GoBack' || k === 'BrowserBack'
+  }
+  function whenApp(cb) {
+    var tries = 0
+    var tick = function () {
+      if (window.__v && window.__v.App && window.__v.App.register) { try { cb(window.__v.App) } catch (e) { /* ignore */ } return }
+      if (++tries > 400) return
+      setTimeout(tick, 80)
+    }
+    tick()
+  }
+  function ensureStyle() {
+    if (document.getElementById('vs-labs-style')) return
+    var st = document.createElement('style')
+    st.id = 'vs-labs-style'
+    st.textContent = [
+      /* base tokens/skins */
+      'html[data-labs-skin="neon"]{--bg:#04050c!important;--surface:#0c1024!important;--surface2:#070b18!important;--glass:rgba(9,14,34,.72)!important;--hair:rgba(120,240,255,.24)!important;--fill:rgba(120,240,255,.16)!important;--sel:rgba(255,79,216,.26)!important;--accent:#ff4fd8!important;--accent-dk:#9d174d!important;--text:#f6f2ff!important;--text2:#dcd3ff!important;--muted:#a8a0cc!important}',
+      'html[data-labs-skin="neon"] .screen{background-image:radial-gradient(1200px 620px at 86% -12%,rgba(255,79,216,.18),transparent 62%),radial-gradient(900px 520px at -4% 112%,rgba(56,232,255,.14),transparent 62%)}',
+      'html[data-labs-skin="neon"] .nav,html[data-labs-skin="neon"] .pill.on{box-shadow:0 0 26px rgba(255,79,216,.25)}',
+      'html[data-labs-skin="cinema"]{--bg:#0b0805!important;--surface:#1d160d!important;--surface2:#120d07!important;--glass:rgba(29,22,13,.74)!important;--hair:rgba(245,184,61,.22)!important;--fill:rgba(245,184,61,.15)!important;--sel:rgba(245,184,61,.24)!important;--accent:#f5b83d!important;--accent-dk:#8a5a08!important;--text:#fff7e6!important;--text2:#f0dfc2!important;--muted:#c2ac88!important}',
+      'html[data-labs-skin="cinema"] .screen{background-image:radial-gradient(1100px 560px at 50% -18%,rgba(245,184,61,.18),transparent 64%),linear-gradient(180deg,rgba(245,184,61,.05),transparent 40%)}',
+      'html[data-labs-skin="cinema"] .card,html[data-labs-skin="cinema"] .btn,html[data-labs-skin="cinema"] .srow,html[data-labs-skin="cinema"] .sec{border-color:rgba(245,184,61,.18)}',
+      'html[data-labs-skin="mono"]{--bg:#08090a!important;--surface:#151719!important;--surface2:#0d0f10!important;--glass:rgba(20,22,24,.74)!important;--hair:rgba(255,255,255,.14)!important;--fill:rgba(255,255,255,.12)!important;--sel:rgba(255,255,255,.2)!important;--accent:#f4f4f5!important;--accent-dk:#71717a!important;--text:#fafafa!important;--text2:#d4d4d8!important;--muted:#a1a1aa!important}',
+      'html[data-labs-skin="mono"] .screen{background-image:linear-gradient(135deg,#0b0c0d,#111214 55%,#08090a)}',
+      'html[data-labs-skin="mono"] *{text-shadow:none!important}',
+      /* generic lab screen */
+      '.vs-lab-screen{background:var(--bg)!important;color:var(--text);overflow:hidden!important;padding:0!important}',
+      '.vs-lab-head{position:absolute;left:54px;right:54px;top:32px;height:64px;display:flex;align-items:center;gap:16px;z-index:6}',
+      '.vs-lab-back{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 16px;border-radius:23px;background:var(--fill);border:1px solid var(--hair);font-size:17px;font-weight:650;cursor:pointer;color:var(--text)}',
+      '.vs-lab-back.focus,.vs-lab-back:hover{background:#fff;color:#0a0d12}',
+      '.vs-lab-title{font-size:30px;font-weight:820;letter-spacing:-.01em}',
+      '.vs-lab-tag{font-size:12px;font-weight:800;letter-spacing:.14em;padding:5px 10px;border-radius:10px;background:rgba(56,232,255,.16);color:#8cecff;border:1px solid rgba(56,232,255,.35)}',
+      '.vs-lab-ver{margin-left:auto;font-size:13px;color:var(--muted);font-family:Consolas,monospace}',
+      '.vs-lab-scroll{position:absolute;left:54px;right:54px;top:112px;bottom:0;overflow-y:auto;padding:6px 8px 70px 2px;scrollbar-width:thin}',
+      '.vs-lab-sec{margin:0 0 18px;background:var(--surface2);border:1px solid var(--hair);border-radius:20px;padding:16px 20px}',
+      '.vs-lab-sec h2{margin:0 0 4px;font-size:22px;font-weight:760;display:flex;align-items:center;gap:10px}',
+      '.vs-lab-sec h2 small{font-size:12px;font-weight:800;letter-spacing:.1em;color:#8cecff;border:1px solid rgba(56,232,255,.35);border-radius:8px;padding:3px 7px}',
+      '.vs-lab-desc{font-size:14.5px;color:var(--muted);line-height:1.45;margin-bottom:8px}',
+      '.vs-lab-row{display:flex;align-items:center;gap:14px;min-height:62px;padding:8px 12px;border-radius:14px;border:1px solid transparent;cursor:pointer;box-sizing:border-box}',
+      '.vs-lab-row.focus,.vs-lab-row:hover{background:#fff;color:#0a0d12}',
+      '.vs-lab-row.focus .vs-lab-rowdesc,.vs-lab-row:hover .vs-lab-rowdesc{color:#414957}',
+      '.vs-lab-row.focus .vs-lab-rowval,.vs-lab-row:hover .vs-lab-rowval{color:#1f2937}',
+      '.vs-lab-rowmain{flex:1;min-width:0}',
+      '.vs-lab-rowlabel{font-size:18px;font-weight:660;display:flex;align-items:center;gap:8px}',
+      '.vs-lab-rowdesc{font-size:13.5px;color:var(--muted);margin-top:2px;line-height:1.35}',
+      '.vs-lab-rowval{font-size:14px;color:var(--text2);white-space:nowrap;max-width:480px;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-lab-toggle{width:56px;height:30px;border-radius:15px;background:rgba(255,255,255,.16);position:relative;flex:none;box-sizing:border-box;border:1px solid var(--hair)}',
+      '.vs-lab-toggle.on{background:#38e8ff;border-color:transparent}',
+      '.vs-lab-toggle:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}',
+      '.vs-lab-toggle.on:after{left:29px}',
+      '.vs-lab-skins{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:8px}',
+      '.vs-lab-skin{position:relative;border-radius:18px;border:1px solid var(--hair);background:var(--surface);padding:14px 16px;cursor:pointer;display:flex;flex-direction:column;gap:6px;min-height:118px;box-sizing:border-box}',
+      '.vs-lab-skin.focus,.vs-lab-skin:hover{background:#fff;color:#0a0d12}',
+      '.vs-lab-skin.on{border:2px solid #38e8ff;background:rgba(56,232,255,.09)}',
+      '.vs-lab-skin.on.focus,.vs-lab-skin.on:hover{background:#fff;color:#0a0d12}',
+      '.vs-lab-skin-sw{width:42px;height:42px;border-radius:14px;box-shadow:0 6px 18px rgba(0,0,0,.35)}',
+      '.vs-lab-skin-name{font-size:18px;font-weight:760}',
+      '.vs-lab-skin-desc{font-size:12.5px;color:var(--muted);line-height:1.3}',
+      '.vs-lab-skin.focus .vs-lab-skin-desc,.vs-lab-skin:hover .vs-lab-skin-desc{color:#414957}',
+      '.vs-lab-skin-badge{position:absolute;right:12px;top:12px;font-size:10.5px;font-weight:850;letter-spacing:.1em;padding:4px 8px;border-radius:9px;background:#38e8ff;color:#04141a}',
+      '.vs-lab-cdot{width:18px;height:18px;border-radius:50%;display:inline-block;flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.25)}',
+      '.vs-lab-btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}',
+      '.vs-lab-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 18px;border-radius:14px;background:var(--fill);border:1px solid var(--hair);color:var(--text);font:650 15px/1 system-ui,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}',
+      '.vs-lab-btn.primary{background:linear-gradient(135deg,#38e8ff,#6b7dff);color:#061018;border-color:transparent;font-weight:800}',
+      '.vs-lab-btn.good{background:linear-gradient(135deg,#22c55e,#0d9488);color:#03150c;border-color:transparent;font-weight:800}',
+      '.vs-lab-btn.danger{background:rgba(255,92,122,.18);color:#ffb3c1;border-color:rgba(255,92,122,.4)}',
+      '.vs-lab-btn.focus,.vs-lab-btn:hover{background:#fff;color:#0a0d12}',
+      /* generic modal */
+      '.vs-lab-mbg{position:fixed!important;inset:0!important;z-index:2147483200!important;display:flex!important;align-items:center;justify-content:center!important;background:rgba(3,6,12,.72)!important;backdrop-filter:blur(8px);padding:24px;box-sizing:border-box;font-family:system-ui,"Segoe UI",Roboto,sans-serif;color:#fff}',
+      '.vs-lab-mbg .vs-lab-dlg{position:relative;width:min(760px,92vw);max-height:88vh;overflow-y:auto;background:linear-gradient(155deg,rgba(13,18,31,.99),rgba(9,12,22,.99));border:1px solid rgba(255,255,255,.18);border-radius:24px;box-shadow:0 30px 90px rgba(0,0,0,.62);padding:26px 30px 24px;box-sizing:border-box}',
+      '.vs-lab-mbg .vs-lab-dlg.wide{width:min(960px,94vw)}',
+      '.vs-lab-dlg h3{margin:0 0 6px;font-size:27px;font-weight:820}',
+      '.vs-lab-dlg .vs-lab-lead{margin:0 0 16px;font-size:15px;line-height:1.45;color:#b9c4d6}',
+      '.vs-lab-dlg-x{position:absolute;right:18px;top:18px;width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center}',
+      '.vs-lab-dlg-x.focus,.vs-lab-dlg-x:hover{background:#fff;color:#0a0d12}',
+      '.vs-lab-toast{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);z-index:2147483600;max-width:82%;background:rgba(10,14,24,.96);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:14px;padding:12px 20px;font:650 17px/1.3 system-ui,"Segoe UI",sans-serif;box-shadow:0 14px 40px rgba(0,0,0,.5);pointer-events:none;text-align:center}',
+      /* colour key legend tweaks */
+      '.vs-col-hint{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}',
+      '.vs-col-chip{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 11px;border-radius:17px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);font:650 13px/1 system-ui,"Segoe UI",sans-serif;color:#e8edf7}',
+      '.vs-col-chip i{width:11px;height:11px;border-radius:50%;display:inline-block}',
+      /* mood rows on home */
+      '.vs-mood-sec{margin-bottom:22px}',
+      '.vs-mood-hero{margin:0 96px 14px;padding:18px 22px;border-radius:22px;background:linear-gradient(135deg,rgba(56,232,255,.14),rgba(107,125,255,.12) 50%,rgba(255,79,216,.12));border:1px solid rgba(255,255,255,.14);display:flex;align-items:center;gap:18px;box-sizing:border-box}',
+      '.vs-mood-hero h1{margin:0;font-size:29px;font-weight:840;letter-spacing:-.01em}',
+      '.vs-mood-hero p{margin:4px 0 0;font-size:15px;color:var(--text2)}',
+      '.vs-mood-row{margin-bottom:28px}',
+      '.vs-mood-row h2{font-size:calc(30px * var(--vs-font-scale,1));font-weight:600;margin:0 0 12px 96px}',
+      '.vs-mood-strip{display:flex;padding:8px 96px 12px;overflow:visible}',
+      '.vs-mood-strip .card{margin-right:32px}',
+      '.vs-mood-row h2{display:flex;align-items:center;gap:10px}',
+      '.vs-mood-row h2 .vs-mood-pill{font-size:11px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;padding:4px 9px;border-radius:9px;background:rgba(56,232,255,.16);color:#8cecff;border:1px solid rgba(56,232,255,.32)}',
+      '.vs-mood-card .vs-mood-why{position:absolute;left:12px;top:12px;font-size:11px;font-weight:800;letter-spacing:.06em;padding:4px 8px;border-radius:8px;background:rgba(6,12,22,.78);color:#9cecff;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.vs-mood-card .vs-mood-now{font-size:12px;color:#cdd6e6;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}',
+      /* parental */
+      '.vs-parent-bars{display:flex;align-items:flex-end;gap:12px;height:170px;padding:14px 6px 0;box-sizing:border-box}',
+      '.vs-parent-barcol{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;height:100%;justify-content:flex-end}',
+      '.vs-parent-barmin{font-size:12px;font-weight:700;color:#cdd6e6;white-space:nowrap}',
+      '.vs-parent-bar{width:100%;max-width:56px;border-radius:10px 10px 4px 4px;background:linear-gradient(180deg,#38e8ff,#6b7dff);min-height:4px}',
+      '.vs-parent-barcol.today .vs-parent-bar{background:linear-gradient(180deg,#22c55e,#0d9488)}',
+      '.vs-parent-barlbl{font-size:12px;color:#9aa6ba}',
+      '.vs-parent-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}',
+      '.vs-parent-stat{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:10px 14px}',
+      '.vs-parent-stat b{display:block;font-size:22px;font-weight:800;color:#fff}',
+      '.vs-parent-stat span{font-size:12.5px;color:#9aa6ba}',
+      '.vs-parent-lock{position:fixed!important;inset:0!important;z-index:2147483640!important;display:flex!important;align-items:center;justify-content:center!important;background:radial-gradient(900px 600px at 50% 20%,rgba(16,24,48,.98),rgba(2,4,10,.99))!important;backdrop-filter:blur(14px);color:#fff;padding:24px;box-sizing:border-box;font-family:system-ui,"Segoe UI",Roboto,sans-serif}',
+      '.vs-parent-lock-card{width:min(520px,92vw);text-align:center;padding:30px 28px 26px;border-radius:26px;background:rgba(12,16,28,.88);border:1px solid rgba(255,255,255,.18);box-shadow:0 30px 90px rgba(0,0,0,.6);box-sizing:border-box}',
+      '.vs-parent-lock-emoji{font-size:46px;line-height:1}',
+      '.vs-parent-lock-card h2{margin:10px 0 6px;font-size:28px;font-weight:840}',
+      '.vs-parent-lock-card p{margin:0 0 14px;font-size:15px;line-height:1.45;color:#b9c4d6}',
+      '.vs-parent-pin-disp{height:62px;line-height:62px;border-radius:16px;background:rgba(56,232,255,.08);border:1px solid rgba(56,232,255,.35);font-size:32px;letter-spacing:.35em;color:#38e8ff;font-weight:800;margin:8px 0 6px}',
+      '.vs-parent-pin-msg{min-height:20px;font-size:13px;color:#ffb3c1;margin-bottom:8px}',
+      '.vs-parent-keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}',
+      '.vs-parent-keys .vs-lab-btn{height:48px;font-size:19px;font-weight:750}',
+      /* sleep timer 2.0 */
+      '.vs-sleep-opts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0 14px}',
+      '.vs-sleep-opt{border-radius:16px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);padding:12px 14px;cursor:pointer;color:#fff}',
+      '.vs-sleep-opt.focus,.vs-sleep-opt:hover{background:#fff;color:#0a0d12}',
+      '.vs-sleep-opt.on{border-color:#38e8ff;background:rgba(56,232,255,.12)}',
+      '.vs-sleep-opt b{display:block;font-size:16px;font-weight:780;margin-bottom:4px}',
+      '.vs-sleep-opt span{font-size:12.5px;color:#a8b6cb;line-height:1.35;display:block}',
+      '.vs-sleep-opt.focus span,.vs-sleep-opt:hover span{color:#414957}',
+      '.vs-sleep-chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}',
+      '.vs-sleep-chipbtn{height:42px;padding:0 16px;border-radius:21px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font:650 14px/1 system-ui,"Segoe UI",sans-serif;cursor:pointer}',
+      '.vs-sleep-chipbtn.focus,.vs-sleep-chipbtn:hover{background:#fff;color:#0a0d12}',
+      '.vs-sleep-badge{position:fixed;right:26px;top:22px;z-index:2147482100;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:18px;background:rgba(9,12,22,.88);border:1px solid rgba(255,255,255,.18);color:#ffe6a8;font:700 13px/1 system-ui,"Segoe UI",sans-serif;pointer-events:none;box-shadow:0 8px 28px rgba(0,0,0,.4)}',
+      '.vs-sleep-fade{position:fixed;inset:0;z-index:2147483650;background:#000;opacity:0;pointer-events:none;transition:none}',
+      '.vs-sleep-off{position:fixed;inset:0;z-index:2147483650;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-family:system-ui,"Segoe UI",Roboto,sans-serif;text-align:center}',
+      '.vs-sleep-off b{font-size:40px;font-weight:800}',
+      '.vs-sleep-off span{font-size:16px;color:#9aa6ba}',
+      /* search 3.0 */
+      '.vs-us3-hints{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 0}',
+      '.vs-us3-hints>span{font-size:12.5px;color:#9aa6ba;font-weight:650}',
+      '.vs-us3-chip{height:34px;padding:0 13px;border-radius:17px;border:1px solid rgba(56,232,255,.32);background:rgba(56,232,255,.1);color:#bfeaff;font:650 13px/1 system-ui,"Segoe UI",sans-serif;cursor:pointer}',
+      '.vs-us3-chip.focus,.vs-us3-chip:hover{background:#fff;color:#0b1220}',
+      '.vs-us3-voice{display:inline-flex;align-items:center;gap:6px}',
+      '.vs-us3-panel{margin:10px 0 14px;border-radius:18px;border:1px solid rgba(56,232,255,.32);background:linear-gradient(140deg,rgba(56,232,255,.1),rgba(107,125,255,.08));padding:12px 14px}',
+      '.vs-us3-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}',
+      '.vs-us3-title{font-size:15px;font-weight:820;color:#fff}',
+      '.vs-us3-interp{font-size:12.5px;font-weight:750;color:#061018;background:linear-gradient(135deg,#38e8ff,#6b7dff);padding:4px 10px;border-radius:10px}',
+      '.vs-us3-sub{font-size:12.5px;color:#a8b6cb;margin-left:auto}',
+      '.vs-us3-grid{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 6px}',
+      '.vs-us3-card{flex:0 0 250px;border-radius:15px;border:1px solid rgba(255,255,255,.16);background:rgba(8,12,22,.7);padding:10px 12px;cursor:pointer;color:#fff;box-sizing:border-box}',
+      '.vs-us3-card.focus,.vs-us3-card:hover{background:#fff;color:#0a0d12}',
+      '.vs-us3-card.focus .vs-us3-meta,.vs-us3-card.focus .vs-us3-now,.vs-us3-card:hover .vs-us3-meta,.vs-us3-card:hover .vs-us3-now{color:#414957}',
+      '.vs-us3-name{font-size:15px;font-weight:780;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-us3-meta{font-size:12px;color:#9aa6ba;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-us3-now{font-size:12px;color:#9cecff;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-us3-why{display:inline-block;margin-top:6px;font-size:11px;font-weight:800;letter-spacing:.05em;padding:3px 7px;border-radius:7px;background:rgba(56,232,255,.16);color:#8cecff}',
+      '.vs-us3-empty{font-size:13px;color:#ffd98a;padding:6px 2px}',
+      /* watch party */
+      '.vs-party-grid{display:flex;gap:22px;align-items:flex-start}',
+      '.vs-party-qr{flex:0 0 244px;width:244px;height:244px;border-radius:18px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:8px;box-sizing:border-box;color:#111}',
+      '.vs-party-qr svg{width:100%!important;height:100%!important;display:block}',
+      '.vs-party-info{flex:1;min-width:0}',
+      '.vs-party-code{font:850 36px/1.1 Consolas,monospace;letter-spacing:.16em;color:#38e8ff;margin:4px 0 8px}',
+      '.vs-party-addr{font:600 15px/1.35 Consolas,monospace;color:#dbe6f7;word-break:break-all;margin-bottom:8px}',
+      '.vs-party-meta{font-size:14px;color:#b9c4d6;line-height:1.45}',
+      '.vs-party-live{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:750;color:#9cecff;margin-bottom:6px}',
+      '.vs-party-live i{width:9px;height:9px;border-radius:50%;background:#22c55e;box-shadow:0 0 10px #22c55e}',
+      '.vs-party-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}',
+      '.vs-party-join{display:grid;grid-template-columns:1.4fr .7fr;gap:10px;margin-top:12px}',
+      '.vs-party-join input,.vs-lab-input{height:46px;border-radius:13px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.07);color:#fff;padding:0 14px;font:600 15px/1 system-ui,"Segoe UI",sans-serif;outline:none;box-sizing:border-box;width:100%}',
+      '.vs-party-join input:focus,.vs-lab-input:focus{border-color:#38e8ff;box-shadow:0 0 0 3px rgba(56,232,255,.2)}',
+      '.vs-party-rxrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}',
+      '.vs-party-rx{width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);font-size:22px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}',
+      '.vs-party-rx.focus,.vs-party-rx:hover{background:#fff;transform:scale(1.06)}',
+      '.vs-party-float{position:fixed;z-index:2147483400;font-size:44px;pointer-events:none;animation:vsPartyFloat 2.2s ease-out forwards;filter:drop-shadow(0 8px 16px rgba(0,0,0,.45))}',
+      '@keyframes vsPartyFloat{0%{opacity:0;transform:translateY(20px) scale(.6)}15%{opacity:1;transform:translateY(0) scale(1.15)}100%{opacity:0;transform:translateY(-170px) scale(1.05)}}',
+      '.vs-party-hud{position:absolute;right:42px;top:24px;display:flex;align-items:center;gap:8px;pointer-events:auto;z-index:5}',
+      '.vs-party-btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:22px;border:1px solid rgba(255,255,255,.16);background:rgba(18,20,28,.84);color:#fff;font:700 14px/1 system-ui,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}',
+      '.vs-party-btn:hover{background:rgba(40,44,60,.96)}',
+      '.vs-party-btn.on{background:linear-gradient(135deg,#f472b6,#8b5cf6);border-color:transparent;color:#fff}',
+      '.vs-party-btn.vs-ap-focus,.vs-party-btn:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(255,255,255,.95),0 0 0 6px rgba(244,114,182,.55)!important}',
+      '.vs-party-bar{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147482200;display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:26px;background:rgba(9,12,22,.9);border:1px solid rgba(255,255,255,.18);box-shadow:0 10px 30px rgba(0,0,0,.45);font-family:system-ui,"Segoe UI",sans-serif}',
+      '.vs-party-bar .vs-party-rx{width:38px;height:38px;font-size:18px;border-color:transparent;background:transparent}',
+      '.vs-party-bar .vs-party-rx.focus,.vs-party-bar .vs-party-rx:hover{background:#fff}',
+      '.vs-party-bar-lbl{font-size:12px;font-weight:750;color:#9cecff;padding:0 6px;white-space:nowrap}',
+      '.vs-party-bar-ctrl{height:34px;padding:0 10px;border-radius:17px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;font:700 12px/1 system-ui,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}',
+      '.vs-party-bar-ctrl.focus,.vs-party-bar-ctrl:hover{background:#fff;color:#0a0d12}',
+      /* mini player everywhere */
+      '.vs-labs-mini{position:fixed!important;right:26px!important;bottom:26px!important;left:auto!important;top:auto!important;width:380px!important;height:222px!important;z-index:2147482300!important;border-radius:18px!important;overflow:hidden;background:#04060c!important;border:1px solid rgba(255,255,255,.22)!important;box-shadow:0 22px 60px rgba(0,0,0,.62)!important;display:flex!important;flex-direction:column}',
+      '.vs-labs-mini video{width:100%;height:100%;object-fit:cover;background:#000;flex:1;min-height:0}',
+      '.vs-labs-mini .vs-mini-bar{display:flex;align-items:center;gap:8px;padding:7px 10px;background:rgba(8,11,20,.92);color:#fff;font:650 12.5px/1 system-ui,"Segoe UI",sans-serif;flex:none}',
+      '.vs-labs-mini .vs-mini-dot{width:8px;height:8px;border-radius:50%;background:#ff4d6d;box-shadow:0 0 8px #ff4d6d;flex:none}',
+      '.vs-labs-mini .vs-mini-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-labs-mini .vs-mini-btn{padding:5px 9px;border-radius:9px;background:rgba(255,255,255,.12);cursor:pointer;white-space:nowrap}',
+      '.vs-labs-mini .vs-mini-btn:hover{background:#fff;color:#0a0d12}',
+    ].join('\n')
+    ;(document.head || document.documentElement).appendChild(st)
+  }
+  ensureStyle()
+
+  /* ------------------------------------------------------------------ */
+  /*  Modal helpers                                                      */
+  /* ------------------------------------------------------------------ */
+  var modals = {}
+  var modalOrder = []
+  function openModal(id, cls, html, onClose) {
+    closeModal(id, true)
+    ensureStyle()
+    var prevFocus = null
+    try { prevFocus = (document.activeElement && document.activeElement !== document.body) ? document.activeElement : (document.querySelector('.focus') || null) } catch (e) { prevFocus = null }
+    var bg = document.createElement('div')
+    bg.className = 'vs-lab-mbg dlg-bg ' + (cls || '')
+    bg.setAttribute('data-labs-modal', id)
+    bg.innerHTML = '<div class="vs-lab-dlg"><div class="vs-lab-dlg-x" data-f role="button" data-lab-mclose="' + esc(id) + '" aria-label="Close">✕</div>' + html + '</div>'
+    var host = document.querySelector('.screen') || document.getElementById('app') || document.body
+    host.appendChild(bg)
+    bg.addEventListener('mousedown', function (ev) { if (ev.target === bg) closeModal(id) })
+    modals[id] = { bg: bg, onClose: onClose || null, prevFocus: prevFocus }
+    modalOrder.push(id)
+    var x = bg.querySelector('[data-lab-mclose]')
+    if (x) x.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); closeModal(id) })
+    var first = bg.querySelector('.vs-lab-row,.vs-lab-btn,.vs-sleep-opt,.vs-party-btn,.vs-lab-skin,[data-f]')
+    setTimeout(function () { focusEl(first) }, 30)
+    return bg
+  }
+  function closeModal(id, keepFocus) {
+    var m = modals[id]
+    if (!m) return false
+    delete modals[id]
+    modalOrder = modalOrder.filter(function (x) { return x !== id })
+    try { if (m.bg && m.bg.parentNode) m.bg.parentNode.removeChild(m.bg) } catch (e) { /* ignore */ }
+    try { if (typeof m.onClose === 'function') m.onClose() } catch (e) { /* ignore */ }
+    if (!keepFocus) {
+      var pf = m.prevFocus
+      setTimeout(function () {
+        try {
+          if (modalOrder.length) return
+          if (pf && document.contains(pf) && window.__v && typeof window.__v.focus === 'function') window.__v.focus(pf)
+          else if (window.__v && typeof window.__v.focus === 'function') {
+            var cand = document.querySelector('.set-main .srow.focus, .screen .srow, .screen [data-f]')
+            if (cand) window.__v.focus(cand)
+          }
+        } catch (x) { /* ignore */ }
+      }, 60)
+    }
+    return true
+  }
+  function closeTopModal() {
+    if (!modalOrder.length) return false
+    return closeModal(modalOrder[modalOrder.length - 1])
+  }
+  function hasModal() { return modalOrder.length > 0 }
+
+  /* ------------------------------------------------------------------ */
+  /*  Gate other modules via Lucifer Labs toggles                        */
+  /* ------------------------------------------------------------------ */
+  function blockedToast(name) { toast(name + ' Lucifer Labs me off hai — Settings → Lucifer Labs se on karein') }
+  function wrapGate(obj, fn, allow, name) {
+    if (!obj || typeof obj[fn] !== 'function') return
+    var hold = obj.__labsGated || (obj.__labsGated = {})
+    if (hold[fn]) return
+    var orig = obj[fn]
+    hold[fn] = orig
+    obj[fn] = function () {
+      if (!allow()) { blockedToast(name); return false }
+      return orig.apply(this, arguments)
+    }
+  }
+  function applyColoursUi() {
+    if (!cfg.customColours) return
+    var map = { r: 'red', g: 'green', y: 'yellow', b: 'blue' }
+    Object.keys(map).forEach(function (c) {
+      var item = document.querySelector('.vs-qg-legend .vs-qg-lg-' + c)
+      if (!item) return
+      var want = actionLabel(cfg.colours[map[c]])
+      var done = false
+      for (var n = item.firstChild; n; n = n.nextSibling) { if (n.nodeType === 3 && String(n.nodeValue || '').trim()) { if (n.nodeValue !== want) n.nodeValue = want; done = true } }
+      if (!done) { var sp = item.querySelector('span'); if (sp && sp.textContent !== want) sp.textContent = want }
+    })
+  }
+  function installGates() {
+    var mv = window.__luciferMultiview
+    if (mv) ['open', 'add', 'addChannel', 'addFromGuide', 'showHub', 'showGrid'].forEach(function (n) { wrapGate(mv, n, function () { return !!cfg.multiview }, 'Multiview') })
+    var cp = window.__luciferCopilot
+    if (cp) ['open', 'askFromRemote'].forEach(function (n) { wrapGate(cp, n, function () { return !!cfg.copilot }, 'Copilot') })
+    var ch = window.__luciferChameleon
+    if (ch) ['openAmbient', 'startAmbient'].forEach(function (n) { wrapGate(ch, n, function () { return !!cfg.ambient }, 'Ambient Mode') })
+  }
+  function applySkin() {
+    try {
+      if (cfg.skin && cfg.skin !== 'aurora') document.documentElement.setAttribute('data-labs-skin', cfg.skin)
+      else document.documentElement.removeAttribute('data-labs-skin')
+    } catch (e) { /* ignore */ }
+  }
+  function applyGates() {
+    installGates()
+    var hideMv = !cfg.multiview, hideCp = !cfg.copilot
+    $$('.vs-mv-navpill').forEach(function (e) { e.style.display = hideMv ? 'none' : '' })
+    $$('.vs-cp-navpill, #vsCpSearchBtn').forEach(function (e) { e.style.display = hideCp ? 'none' : '' })
+    if (hideMv) { try { var mv = window.__luciferMultiview; if (mv && mv.isOpen && mv.isOpen()) mv.close() } catch (e) { /* ignore */ } }
+    if (hideCp) { try { var cp = window.__luciferCopilot; if (cp && cp.isOpen && cp.isOpen()) cp.close() } catch (e) { /* ignore */ } }
+    if (!cfg.ambient) { try { var ch = window.__luciferChameleon; if (ch && ch.isAmbientOpen && ch.isAmbientOpen()) ch.closeAmbient() } catch (e) { /* ignore */ } }
+  }
+  function setConfig(partial, opts) {
+    if (partial && typeof partial === 'object') {
+      Object.keys(partial).forEach(function (k) {
+        if (k === 'colours') {
+          if (partial.colours && typeof partial.colours === 'object') COLOURS.forEach(function (c) { var v = validAction(partial.colours[c.id]); if (v) cfg.colours[c.id] = v })
+          return
+        }
+        if (k === 'skin') { if (validSkin(partial.skin)) cfg.skin = partial.skin; return }
+        if (k in DEFAULTS && typeof partial[k] === 'boolean') cfg[k] = partial[k]
+      })
+    }
+    saveCfg()
+    applySkin()
+    applyGates()
+    refreshSettingsRows()
+    if (screenRoot && !(opts && opts.silent)) renderLabs()
+    return JSON.parse(JSON.stringify(cfg))
+  }
+  function setFeature(k, v) {
+    if (!(k in DEFAULTS) || k === 'skin' || k === 'colours') return false
+    return setConfig((function () { var o = {}; o[k] = !!v; return o })())
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Colour buttons                                                     */
+  /* ------------------------------------------------------------------ */
+  function colourById(id) { for (var i = 0; i < COLOURS.length; i++) if (COLOURS[i].id === id) return COLOURS[i]; return null }
+  function actionLabel(id) { for (var i = 0; i < ACTIONS.length; i++) if (ACTIONS[i].id === id) return ACTIONS[i].label; return 'None' }
+  function currentChannel() {
+    try {
+      if (window.__luciferPlayerBridge && typeof window.__luciferPlayerBridge.current === 'function') return window.__luciferPlayerBridge.current()
+    } catch (e) { /* ignore */ }
+    return null
+  }
+  function isPlayerNow() { return !!(document.querySelector('.screen.player')) }
+  function runColourAction(act, meta) {
+    var who = meta && meta.colour ? (colourById(meta.colour) || {}).label + ' → ' : ''
+    act = validAction(act) || 'none'
+    if (act === 'none') { toast((who || 'Colour key → ') + 'koi action set nahi hai'); return { ok: true, action: 'none' } }
+    try {
+      if (act === 'guide') {
+        if (window.__luciferQuickGuide && window.__luciferQuickGuide.isOpen()) { toast('Guide pehle se khula hai'); return { ok: true, action: act } }
+        if (window.__luciferQuickGuide && typeof window.__luciferQuickGuide.open === 'function') window.__luciferQuickGuide.open({})
+        else window.__v.App.go('guide')
+        setTimeout(applyColoursUi, 60); setTimeout(applyColoursUi, 300)
+        toast(who + 'Guide')
+        return { ok: true, action: act }
+      }
+      if (act === 'favourites') {
+        var ch = currentChannel()
+        if (ch && isPlayerNow() && window.__v && window.__v.Catalog && typeof window.__v.Catalog.toggleFav === 'function') {
+          var added = !!window.__v.Catalog.toggleFav(ch.id)
+          toast(who + (added ? 'Favourites me add: ' : 'Favourites se remove: ') + (ch.name || 'Channel'))
+          return { ok: true, action: act, added: added }
+        }
+        if (window.__v && window.__v.App) window.__v.App.go('favs')
+        toast(who + 'Favourites')
+        return { ok: true, action: act }
+      }
+      if (act === 'multiview') {
+        if (!cfg.multiview) { blockedToast('Multiview'); return { ok: false, action: act, blocked: true } }
+        var cur = currentChannel()
+        if (cur && isPlayerNow() && window.__luciferMultiview && typeof window.__luciferMultiview.addChannel === 'function') window.__luciferMultiview.addChannel(cur.id)
+        else if (window.__luciferMultiview) window.__luciferMultiview.open({})
+        toast(who + 'Multiview')
+        return { ok: true, action: act }
+      }
+      if (act === 'sleep') {
+        if (window.__luciferSleep2 && typeof window.__luciferSleep2.open === 'function') window.__luciferSleep2.open()
+        else toast('Sleep Timer 2.0 load ho raha hai')
+        return { ok: true, action: act }
+      }
+      if (act === 'party') {
+        if (window.__luciferParty && typeof window.__luciferParty.open === 'function') window.__luciferParty.open()
+        else toast('Watch Party load ho raha hai')
+        return { ok: true, action: act }
+      }
+      if (act === 'copilot') {
+        if (!cfg.copilot) { blockedToast('Copilot'); return { ok: false, action: act, blocked: true } }
+        if (window.__luciferCopilot) window.__luciferCopilot.open()
+        return { ok: true, action: act }
+      }
+      if (act === 'search') {
+        if (window.__v && window.__v.App) { if (window.__luciferQuickGuide && window.__luciferQuickGuide.isOpen()) window.__luciferQuickGuide.close(); window.__v.App.go('search') }
+        return { ok: true, action: act }
+      }
+    } catch (e) { toast('Colour button action fail: ' + String(e && e.message || e).slice(0, 80)); return { ok: false, action: act, error: String(e && e.message || e) } }
+    return { ok: false, action: act }
+  }
+  function colourKey(k, ev) {
+    if (k < 403 || k > 406) return false
+    if (!cfg.customColours) return false
+    if (ev && (ev.ctrlKey || ev.metaKey || ev.altKey)) return false
+    if (ev && isTyping(ev)) return false
+    if (ev && ev.__labsColourHandled) return true
+    if (parentalLocked()) return true
+    if (hasModal()) return false
+    if (ev) {
+      try { ev.__labsColourHandled = true } catch (e) { /* ignore */ }
+      try { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+    }
+    var c = colourById(k === 403 ? 'red' : k === 404 ? 'green' : k === 405 ? 'yellow' : 'blue')
+    var act = cfg.colours[c.id] || 'none'
+    runColourAction(act, { colour: c.id, key: k })
+    return true
+  }
+  function cycleColour(col) {
+    var c = colourById(col); if (!c) return ''
+    var idx = 0
+    for (var i = 0; i < ACTIONS.length; i++) if (ACTIONS[i].id === cfg.colours[col]) idx = i
+    var next = ACTIONS[(idx + 1) % ACTIONS.length].id
+    cfg.colours[col] = next
+    saveCfg()
+    refreshSettingsRows()
+    if (screenRoot) renderLabs()
+    return next
+  }
+  function colourSummary() { return COLOURS.map(function (c) { return c.label + ' ' + actionLabel(cfg.colours[c.id]) }).join(' · ') }
+
+  /* ------------------------------------------------------------------ */
+  /*  Lucifer Labs screen                                                */
+  /* ------------------------------------------------------------------ */
+  var screenRoot = null
+  var activeSkinSection = false
+  function rowHtml(opts) {
+    var value = opts.value != null ? '<div class="vs-lab-rowval">' + esc(opts.value) + '</div>' : ''
+    var toggle = opts.toggle != null ? '<div class="vs-lab-toggle' + (opts.toggle ? ' on' : '') + '"></div>' : ''
+    var dot = opts.dot ? '<i class="vs-lab-cdot" style="background:' + esc(opts.dot) + '"></i>' : ''
+    return '<div class="vs-lab-row" data-f role="button" data-labs-act="' + esc(opts.act) + '" data-labs-key="' + esc(opts.key) + '">' +
+      '<div class="vs-lab-rowmain"><div class="vs-lab-rowlabel">' + dot + esc(opts.label) + '</div>' +
+      (opts.desc ? '<div class="vs-lab-rowdesc">' + esc(opts.desc) + '</div>' : '') + '</div>' + value + toggle + '</div>'
+  }
+  function renderLabs(keepKey) {
+    if (!screenRoot) return
+    ensureStyle()
+    var host = screenRoot.querySelector('.vs-lab-content')
+    if (!host) return
+    var cur = keepKey || ''
+    if (!cur) { var foc = screenRoot.querySelector('.vs-lab-row.focus,.vs-lab-skin.focus'); if (foc) cur = foc.getAttribute('data-labs-key') || '' }
+    var onCount = 0
+    ;['multiview', 'copilot', 'ambient', 'miniEverywhere', 'moodRows', 'search3', 'party', 'parental', 'sleep2', 'customColours'].forEach(function (k) { if (cfg[k]) onCount++ })
+    var html = ''
+    html += '<div class="vs-lab-sec"><h2>Experimental Features <small>LABS</small></h2><div class="vs-lab-desc">Naye features ko yahan se on/off karein. Sab kuch is device par save rehta hai; default sab on hain.</div>'
+    html += rowHtml({ act: 'toggle:multiview', key: 'f:multiview', label: 'Multiview', desc: 'Live Sports Multiview (2x2) — Home/player entry aur Sports Hub', toggle: cfg.multiview })
+    html += rowHtml({ act: 'toggle:copilot', key: 'f:copilot', label: 'Copilot', desc: 'Free on-device AI Copilot — Hinglish voice + natural language channel control', toggle: cfg.copilot })
+    html += rowHtml({ act: 'toggle:ambient', key: 'f:ambient', label: 'Ambient Mode', desc: 'Idle screensaver — flip clock, weather aur live channel mosaic', toggle: cfg.ambient })
+    html += rowHtml({ act: 'toggle:miniEverywhere', key: 'f:miniEverywhere', label: 'Mini Player Everywhere', desc: 'Guide/Settings browse karte waqt live video corner mini player me chalta rahe', toggle: cfg.miniEverywhere })
+    html += rowHtml({ act: 'toggle:moodRows', key: 'f:moodRows', label: 'Mood Rows on Home', desc: '“Aaj kya dekhun?” — Comedy / Thriller / Family / Live Now curated rows', toggle: cfg.moodRows })
+    html += rowHtml({ act: 'toggle:search3', key: 'f:search3', label: 'Universal Search 3.0', desc: 'Natural language + voice search across channels, VOD aur EPG', toggle: cfg.search3 })
+    html += rowHtml({ act: 'toggle:party', key: 'f:party', label: 'Watch Party 2.0', desc: 'QR invite, synced play/pause, reactions aur guest phone remote', toggle: cfg.party })
+    html += rowHtml({ act: 'toggle:parental', key: 'f:parental', label: 'Parental Superpowers', desc: 'Bedtime auto-lock, daily screen-time limit, weekly report, one-tap Kids Mode', toggle: cfg.parental })
+    html += rowHtml({ act: 'toggle:sleep2', key: 'f:sleep2', label: 'Sleep Timer 2.0', desc: 'Fixed time / movie khatam / channel band + gentle fade', toggle: cfg.sleep2 })
+    html += rowHtml({ act: 'toggle:customColours', key: 'f:customColours', label: 'Custom Colour Buttons', desc: 'Magic Remote Red/Green/Yellow/Blue keys ko user-defined action dein', toggle: cfg.customColours })
+    html += '</div>'
+    html += '<div class="vs-lab-sec" id="vsLabsSkins"><h2>New UI Skins <small>LOOK</small></h2><div class="vs-lab-desc">AstraX ka look badlein — turant apply hota hai, saath hi Chameleon logo colours bhi kaam karte rehte hain.</div><div class="vs-lab-skins">'
+    SKINS.forEach(function (s) {
+      var on = cfg.skin === s.id
+      html += '<div class="vs-lab-skin' + (on ? ' on' : '') + '" data-f role="button" data-labs-act="skin:' + s.id + '" data-labs-key="skin:' + s.id + '">' +
+        (on ? '<div class="vs-lab-skin-badge">ACTIVE</div>' : '') +
+        '<div class="vs-lab-skin-sw" style="background:linear-gradient(135deg,' + s.swatch + ',rgba(255,255,255,.14))"></div>' +
+        '<div class="vs-lab-skin-name">' + esc(s.name) + '</div><div class="vs-lab-skin-desc">' + esc(s.desc) + '</div></div>'
+    })
+    html += '</div></div>'
+    html += '<div class="vs-lab-sec" id="vsLabsColours"><h2>Custom Colour Buttons <small>MAGIC REMOTE</small></h2><div class="vs-lab-desc">LG Magic Remote ke Red / Green / Yellow / Blue keys (desktop keyboard: F1–F4) ke liye action choose karein. Row par OK dabakar action badlein.</div>'
+    COLOURS.forEach(function (c) {
+      html += rowHtml({ act: 'colour:' + c.id, key: 'c:' + c.id, label: c.label + ' button' + (c.id === 'red' ? ' (F1 on PC)' : c.id === 'green' ? ' (F2 on PC)' : c.id === 'yellow' ? ' (F3 on PC)' : ' (F4 on PC)'), desc: 'Abhi: ' + actionLabel(cfg.colours[c.id]) + ' — OK se next action', value: actionLabel(cfg.colours[c.id]), dot: c.dot })
+    })
+    html += '<div class="vs-col-hint">' + COLOURS.map(function (c) { return '<span class="vs-col-chip"><i style="background:' + c.dot + '"></i>' + c.label + ' → ' + esc(actionLabel(cfg.colours[c.id])) + '</span>' }).join('') + '</div>'
+    html += '<div class="vs-lab-btnrow"><div class="vs-lab-btn" data-f role="button" data-labs-act="colours:test" data-labs-key="colours:test">' + svg('M8 5v14l11-7z', 18) + ' Test colour actions</div></div></div>'
+    html += '<div class="vs-lab-sec"><h2>About Labs</h2><div class="vs-lab-desc">' + onCount + '/10 experimental features on · active skin: ' + esc((SKINS.filter(function (s) { return s.id === cfg.skin })[0] || {}).name || cfg.skin) + '. Experimental tabs may change in future updates.</div>' +
+      '<div class="vs-lab-btnrow"><div class="vs-lab-btn danger" data-f role="button" data-labs-act="reset" data-labs-key="reset">Reset Lucifer Labs defaults</div></div></div>'
+    host.innerHTML = html
+    if (cur) {
+      var target = host.querySelector('[data-labs-key="' + cur.replace(/"/g, '') + '"]')
+      if (target) setTimeout(function () { focusEl(target) }, 20)
+    }
+  }
+  function labsAct(act, key) {
+    if (act.indexOf('toggle:') === 0) { var k = act.slice(7); setFeature(k, !cfg[k]); renderLabs(key); toast(k + ': ' + (cfg[k] ? 'On' : 'Off')); return }
+    if (act.indexOf('skin:') === 0) { setConfig({ skin: act.slice(5) }, { silent: true }); renderLabs(key); toast('Skin: ' + ((SKINS.filter(function (s) { return s.id === cfg.skin })[0] || {}).name || cfg.skin)); return }
+    if (act.indexOf('colour:') === 0) { var c = act.slice(7); var n = cycleColour(c); renderLabs(key); toast(colourById(c).label + ' button → ' + actionLabel(n)); return }
+    if (act === 'colours:test') {
+      toast('Colour buttons: ' + colourSummary())
+      return
+    }
+    if (act === 'reset') { resetLabs(); renderLabs('reset'); toast('Lucifer Labs defaults reset') }
+  }
+  function resetLabs() {
+    cfg = JSON.parse(JSON.stringify(DEFAULTS))
+    saveCfg(); applySkin(); applyGates(); refreshSettingsRows()
+  }
+  function labsScreen() {
+    ensureStyle()
+    screenRoot = document.createElement('div')
+    screenRoot.className = 'screen vs-lab-screen vs-labs-screen'
+    screenRoot.innerHTML =
+      '<div class="vs-lab-head"><div class="vs-lab-back" data-f role="button" data-labs-nav="back">' + svg('M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z', 22) + ' Settings</div>' +
+        '<div class="vs-lab-title">Lucifer Labs</div><div class="vs-lab-tag">EXPERIMENTAL</div><div class="vs-lab-ver">v' + VERSION + '</div></div>' +
+      '<div class="vs-lab-scroll"><div class="vs-lab-content"></div></div>'
+    screenRoot.addEventListener('click', function (ev) {
+      var t = ev.target
+      while (t && t !== screenRoot) {
+        if (t.getAttribute) {
+          if (t.getAttribute('data-labs-nav') === 'back') { ev.preventDefault(); ev.stopPropagation(); try { window.__v.App.go('settings') } catch (e) { /* ignore */ } return }
+          if (t.getAttribute('data-labs-act')) { ev.preventDefault(); ev.stopPropagation(); labsAct(t.getAttribute('data-labs-act'), t.getAttribute('data-labs-key') || ''); return }
+        }
+        t = t.parentNode
+      }
+    })
+    return {
+      el: screenRoot,
+      mount: function () { renderLabs(); setTimeout(function () { var f = screenRoot && screenRoot.querySelector('.vs-lab-back'); if (f) focusEl(f) }, 30) },
+      unmount: function () { screenRoot = null },
+      onBack: function () { try { window.__v.App.go('settings') } catch (e) { /* ignore */ } return true },
+      onKey: function () { return false },
+    }
+  }
+  function openLabs(section) {
+    try { window.__v.App.go('vslabs') } catch (e) { /* ignore */ }
+    if (section === 'colours') setTimeout(function () { var s = screenRoot && screenRoot.querySelector('#vsLabsColours'); if (s && s.scrollIntoView) s.scrollIntoView({ block: 'start' }); var r = screenRoot && screenRoot.querySelector('[data-labs-key="c:red"]'); if (r) focusEl(r) }, 260)
+    if (section === 'skins') setTimeout(function () { var s = screenRoot && screenRoot.querySelector('#vsLabsSkins'); if (s && s.scrollIntoView) s.scrollIntoView({ block: 'start' }); var c = screenRoot && screenRoot.querySelector('.vs-lab-skin'); if (c) focusEl(c) }, 260)
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Settings rows (Library)                                            */
+  /* ------------------------------------------------------------------ */
+  function ensureValue(row) {
+    var v = row.querySelector('.v')
+    if (!v) { v = el('div', 'v s'); var chev = row.querySelector('.chev'); if (chev && chev.parentNode) chev.parentNode.insertBefore(v, chev); else row.appendChild(v) }
+    return v
+  }
+  function makeRow(kind, label, desc, summaryFn, clickFn) {
+    var main = $('.set-main'); if (!main) return null
+    if ($('.screen.vs-lab-screen,.screen.vs-labs-screen')) return null
+    var title = String((main.querySelector('h1') || {}).textContent || '').trim()
+    if (title !== 'Library') return null
+    var host = main.lastElementChild; if (!host) return null
+    var anchor = host.querySelector('.srow') || host.querySelector('[data-f]')
+    if (!anchor) return null
+    var attr = 'data-labs-row-' + kind
+    var row = host.querySelector('[' + attr + ']')
+    if (!row) {
+      row = anchor.cloneNode(true)
+      row.setAttribute(attr, '1')
+      row.setAttribute('data-f', '')
+      ;['data-vs-appearance-row', 'data-vs-tvpro-row', 'data-vs-family-row', 'data-vs-language-row', 'data-vs-playback-row', 'data-vs-health-row', 'data-vs-epg-row', 'data-vs-remote-row', 'data-lucifer-sources', 'data-vistas-sources', 'data-vistaar-sources'].forEach(function (a) { row.removeAttribute(a) })
+      row.classList.remove('focus', 'on')
+      var l = row.querySelector('.lb'), d = row.querySelector('.ds'), v = row.querySelector('.v')
+      if (l) l.textContent = label
+      if (d) d.textContent = desc
+      if (v) v.textContent = ''
+      row.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); clickFn() })
+      host.appendChild(row)
+    }
+    var val = ensureValue(row)
+    var nxt = ''
+    try { nxt = String(summaryFn() || '') } catch (e) { nxt = '' }
+    if (val.textContent !== nxt) val.textContent = nxt
+    return row
+  }
+  function labsSummary() {
+    var on = 0
+    ;['multiview', 'copilot', 'ambient', 'miniEverywhere', 'moodRows', 'search3', 'party', 'parental', 'sleep2', 'customColours'].forEach(function (k) { if (cfg[k]) on++ })
+    var sk = (SKINS.filter(function (s) { return s.id === cfg.skin })[0] || {}).name || cfg.skin
+    return on + '/10 on · ' + sk
+  }
+  function refreshSettingsRows() {
+    ensureStyle()
+    makeRow('main', 'Lucifer Labs', 'Experimental toggles: Multiview, Copilot, Ambient Mode, mini player, Mood Rows & new UI skins', labsSummary, function () { openLabs() })
+    makeRow('colours', 'Custom Colour Buttons', 'LG Magic Remote Red / Green / Yellow / Blue keys (PC: F1–F4) ke liye action choose karein', colourSummary, function () { openLabs('colours') })
+    makeRow('parental', 'Parental Superpowers', 'Bedtime auto-lock, daily screen-time limit, weekly viewing report & one-tap Kids Mode', function () {
+      if (window.__luciferParental && window.__luciferParental.summary) return window.__luciferParental.summary()
+      return 'Open'
+    }, function () { if (window.__luciferParental) window.__luciferParental.open(); else toast('Parental module load ho raha hai') })
+    makeRow('sleep', 'Sleep Timer 2.0', 'Fixed time, “movie khatam hone par” ya “channel band hone par TV off” + gentle fade', function () {
+      if (window.__luciferSleep2 && window.__luciferSleep2.summary) return window.__luciferSleep2.summary()
+      return 'Off'
+    }, function () { if (window.__luciferSleep2) window.__luciferSleep2.open(); else toast('Sleep Timer load ho raha hai') })
+    makeRow('party', 'Watch Party 2.0', 'QR invite, TV + Phone + PC synced play/pause, reactions aur guest phone remote', function () {
+      if (window.__luciferParty && window.__luciferParty.summary) return window.__luciferParty.summary()
+      return 'Open'
+    }, function () { if (window.__luciferParty) window.__luciferParty.open(); else toast('Watch Party load ho raha hai') })
+  }
+  function parentalLocked() { try { return !!(window.__luciferParental && window.__luciferParental.isLocked && window.__luciferParental.isLocked()) } catch (e) { return false } }
+
+  /* ------------------------------------------------------------------ */
+  /*  Global keys (modal escape + colour keys outside player)            */
+  /* ------------------------------------------------------------------ */
+  function onGlobalKey(ev) {
+    if (!ev || ev.__labsCoreKey) return
+    // 1. Escape/Back closes the topmost lab modal.
+    if (hasModal() && isBackKey(ev)) {
+      ev.__labsCoreKey = true
+      try { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+      closeTopModal()
+      return
+    }
+    // 2. Magic Remote colour keys / F1-F4 when QuickGuide is not handling them.
+    var k = Number(ev.keyCode || ev.which || 0)
+    if (k >= 112 && k <= 115) k = 403 + (k - 112)
+    if (k < 403 || k > 406) return
+    if (!cfg.customColours) return
+    if (ev.__labsColourHandled) return
+    if (window.__luciferQuickGuideActive && k <= 406) return // patched QuickGuide calls labs.colourKey itself
+    if (document.querySelector('.screen.player')) return // qgPlayerColorKey hook handles player
+    colourKey(k, ev)
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Boot                                                               */
+  /* ------------------------------------------------------------------ */
+  var tickFns = []
+  function onTick(fn) { if (typeof fn === 'function') tickFns.push(fn) }
+  whenApp(function (app) {
+    if (!app.__labsRegistered) {
+      app.__labsRegistered = true
+      app.register('vslabs', labsScreen)
+    }
+    installGates(); applySkin(); applyGates(); refreshSettingsRows()
+  })
+  window.addEventListener('keydown', onGlobalKey, true)
+  // Colour-key legend inside QuickGuide follows the configured actions (capture so it wins over the default legend click).
+  document.addEventListener('click', function (ev) {
+    if (!cfg.customColours) return
+    var t = ev.target && ev.target.closest ? ev.target.closest('.vs-qg-legend .vs-qg-lg') : null
+    if (!t) return
+    var cls = String(t.className || '')
+    var col = /vs-qg-lg-r\b/.test(cls) ? 'red' : (/vs-qg-lg-g\b/.test(cls) ? 'green' : (/vs-qg-lg-y\b/.test(cls) ? 'yellow' : (/vs-qg-lg-b\b/.test(cls) ? 'blue' : '')))
+    if (!col) return
+    try { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+    runColourAction(cfg.colours[col], { colour: col, legend: true })
+  }, true)
+  setInterval(function () {
+    try { applySkin(); applyGates(); applyColoursUi() } catch (e) { /* ignore */ }
+    try { refreshSettingsRows() } catch (e) { /* ignore */ }
+    for (var i = 0; i < tickFns.length; i++) { try { tickFns[i]() } catch (e) { /* ignore */ } }
+  }, 420)
+
+  var LABS = {
+    version: VERSION,
+    core: null,
+    container: null,
+    open: openLabs,
+    openLabs: openLabs,
+    getConfig: function () { return JSON.parse(JSON.stringify(cfg)) },
+    setConfig: setConfig,
+    setFeature: setFeature,
+    reset: resetLabs,
+    skins: function () { return JSON.parse(JSON.stringify(SKINS)) },
+    setSkin: function (id) { if (!validSkin(id)) return false; setConfig({ skin: id }, { silent: true }); return true },
+    colours: {
+      list: function () { return JSON.parse(JSON.stringify(COLOURS)) },
+      actions: function () { return JSON.parse(JSON.stringify(ACTIONS)) },
+      get: function () { return JSON.parse(JSON.stringify(cfg.colours)) },
+      set: function (col, act) { if (!colourById(col) || !validAction(act)) return false; cfg.colours[col] = act; saveCfg(); refreshSettingsRows(); return true },
+      cycle: cycleColour,
+      run: runColourAction,
+      key: colourKey,
+    },
+    colourKey: colourKey,
+    onTick: onTick,
+    registerSection: function (name) { (LABS.sections || (LABS.sections = {}))[name] = true },
+  }
+  window.__labsCore = {
+    VERSION: VERSION, cfg: function () { return cfg }, setConfig: setConfig, setFeature: setFeature,
+    saveCfg: saveCfg, $: $, $$: $$, esc: esc, el: el, svg: svg, clamp: clamp, pad2: pad2, fmtDur: fmtDur,
+    dayKey: dayKey, toast: toast, focusEl: focusEl, isTyping: isTyping, isBackKey: isBackKey,
+    whenApp: whenApp, ensureStyle: ensureStyle, openModal: openModal, closeModal: closeModal,
+    closeTopModal: closeTopModal, hasModal: hasModal, modals: modals, onTick: onTick,
+    parentalLocked: parentalLocked, currentChannel: currentChannel, isPlayerNow: isPlayerNow,
+    refreshSettingsRows: refreshSettingsRows, wrapGate: wrapGate, blockedToast: blockedToast,
+    modalIds: function () { return modalOrder.slice() },
+  }
+  window.__luciferLabs = LABS
+  // Re-run ensureStyle in case head was replaced.
+  setTimeout(function () { try { ensureStyle(); refreshSettingsRows() } catch (e) { /* ignore */ } }, 900)
+})();
+/* LUCIFER_LABS_CORE_END */
+
+/* LUCIFER_LABS_PARENTAL_BEGIN */
+/* Lucifer Labs - Parental Superpowers (bedtime auto-lock, daily screen-time limit, weekly viewing report,
+ * one-tap Kids Mode) + Sleep Timer 2.0 (fixed time / movie end / channel off + gentle fade). */
+;(function () {
+  var C = window.__labsCore, LABS = window.__luciferLabs
+  if (!C || !LABS) return
+  var el = C.el, esc = C.esc, svg = C.svg
+
+  /* ================================================================== *
+   *  PARENTAL SUPERPOWERS
+   * ================================================================== */
+  var P_KEY = 'lucifer.parental.v1', U_KEY = 'lucifer.usage.v1'
+  var pcfg = { bedtimeOn: false, bedtime: '21:00', limitOn: false, limitMin: 120 }
+  var usage = { days: {}, extra: {}, bedUnlock: {} }
+  var BED_PRESETS = ['20:00', '20:30', '21:00', '21:30', '22:00', '22:30', '23:00', '23:30', '00:00']
+  var LIMIT_PRESETS = [30, 45, 60, 90, 120, 180, 240]
+  try {
+    var pr = JSON.parse(localStorage.getItem(P_KEY) || '{}')
+    if (pr && typeof pr === 'object') {
+      if (typeof pr.bedtimeOn === 'boolean') pcfg.bedtimeOn = pr.bedtimeOn
+      if (typeof pr.limitOn === 'boolean') pcfg.limitOn = pr.limitOn
+      if (typeof pr.bedtime === 'string' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(pr.bedtime)) pcfg.bedtime = normTime(pr.bedtime)
+      if (isFinite(Number(pr.limitMin))) pcfg.limitMin = C.clamp(Math.round(Number(pr.limitMin)), 5, 720)
+    }
+  } catch (e) { /* ignore */ }
+  try {
+    var ur = JSON.parse(localStorage.getItem(U_KEY) || '{}')
+    if (ur && typeof ur === 'object') {
+      if (ur.days && typeof ur.days === 'object') {
+        Object.keys(ur.days).forEach(function (k) {
+          var d = ur.days[k]; if (!d || typeof d !== 'object') return
+          var day = { sec: Math.max(0, Number(d.sec) || 0), channels: {} }
+          if (d.channels && typeof d.channels === 'object') Object.keys(d.channels).forEach(function (n) { day.channels[n] = Math.max(0, Number(d.channels[n]) || 0) })
+          usage.days[k] = day
+        })
+      }
+      if (ur.extra && typeof ur.extra === 'object') usage.extra = ur.extra
+      if (ur.bedUnlock && typeof ur.bedUnlock === 'object') usage.bedUnlock = ur.bedUnlock
+    }
+  } catch (e) { /* ignore */ }
+  function savePcfg() { try { localStorage.setItem(P_KEY, JSON.stringify(pcfg)) } catch (e) { /* ignore */ } }
+  function saveUsage() { try { localStorage.setItem(U_KEY, JSON.stringify(usage)) } catch (e) { /* ignore */ } }
+  function normTime(s) { var m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '')); if (!m) return ''; var h = Number(m[1]), mi = Number(m[2]); if (h > 23 || mi > 59) return ''; return C.pad2(h) + ':' + C.pad2(mi) }
+  function fam() { try { return window.__luciferFamily || null } catch (e) { return null } }
+  function hasPin() { try { return !!(fam() && fam().hasPin()) } catch (e) { return false } }
+  function verifyPin(pin) { try { return !!(fam() && fam().verifyPin(String(pin == null ? '' : pin))) } catch (e) { return false } }
+  function setPin(pin) {
+    pin = String(pin == null ? '' : pin).trim()
+    if (!/^\d{4}$/.test(pin)) return { ok: false, error: 'bad_pin' }
+    var f = fam(); if (!f) return { ok: false, error: 'family_unavailable' }
+    try { f.setPin(pin); return { ok: true } } catch (e) { return { ok: false, error: 'set_failed' } }
+  }
+  function parentCfg() { return JSON.parse(JSON.stringify(pcfg)) }
+  function setParentConfig(partial) {
+    if (!partial || typeof partial !== 'object') return { ok: false, error: 'bad_config' }
+    var next = JSON.parse(JSON.stringify(pcfg))
+    if ('bedtimeOn' in partial) {
+      if (!!partial.bedtimeOn && !hasPin()) return { ok: false, error: 'pin_required' }
+      next.bedtimeOn = !!partial.bedtimeOn
+    }
+    if ('bedtime' in partial) {
+      var t = normTime(partial.bedtime)
+      if (!t) return { ok: false, error: 'bad_time' }
+      next.bedtime = t
+    }
+    if ('limitOn' in partial) {
+      if (!!partial.limitOn && !hasPin()) return { ok: false, error: 'pin_required' }
+      next.limitOn = !!partial.limitOn
+    }
+    if ('limitMin' in partial) {
+      var n = Number(partial.limitMin); if (!isFinite(n)) return { ok: false, error: 'bad_limit' }
+      next.limitMin = C.clamp(Math.round(n), 5, 720)
+    }
+    pcfg = next
+    savePcfg()
+    updateParentalReport()
+    if (parentRoot) renderParentalScreen()
+    C.refreshSettingsRows()
+    return { ok: true, config: parentCfg() }
+  }
+  function daySec(key) { var d = usage.days[key]; return d ? Math.max(0, Number(d.sec) || 0) : 0 }
+  function addUsage(seconds, key, channel) {
+    var sec = Math.max(0, Number(seconds) || 0)
+    key = key || C.dayKey(new Date())
+    if (!usage.days[key]) usage.days[key] = { sec: 0, channels: {} }
+    usage.days[key].sec = Math.max(0, (Number(usage.days[key].sec) || 0) + sec)
+    if (channel) usage.days[key].channels[channel] = Math.max(0, (Number(usage.days[key].channels[channel]) || 0) + sec)
+    saveUsage()
+    updateParentalReport()
+    return { key: key, sec: usage.days[key].sec, min: usage.days[key].sec / 60 }
+  }
+  function weekReport(when) {
+    var base = when ? new Date(when) : new Date()
+    var labels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    var days = [], total = 0, chans = {}
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(base.getFullYear(), base.getMonth(), base.getDate() - i)
+      var key = C.dayKey(d)
+      var rec = usage.days[key] || { sec: 0, channels: {} }
+      var sec = Math.max(0, Math.round(Number(rec.sec) || 0))
+      total += sec
+      if (rec.channels) Object.keys(rec.channels).forEach(function (n) { chans[n] = (chans[n] || 0) + (Number(rec.channels[n]) || 0) })
+      days.push({ key: key, label: labels[d.getDay()], date: C.pad2(d.getDate()) + '/' + C.pad2(d.getMonth() + 1), sec: sec, min: Math.round(sec / 60), today: i === 0 })
+    }
+    var top = Object.keys(chans).map(function (n) { return { name: n, sec: Math.round(chans[n]), min: Math.round(chans[n] / 60) } }).sort(function (a, b) { return b.sec - a.sec }).slice(0, 5)
+    return { days: days, totalSec: total, totalMin: Math.round(total / 60), avgSec: Math.round(total / 7), avgMin: Math.round(total / 7 / 60), topChannels: top, hasData: total > 0 }
+  }
+  function reportHtml(when) {
+    var r = weekReport(when)
+    var maxMin = 1
+    r.days.forEach(function (d) { if (d.min > maxMin) maxMin = d.min })
+    return '<div class="vs-lab-desc">Last 7 days · ' + (r.hasData ? r.days.filter(function (d) { return d.sec > 0 }).length + ' active day(s)' : 'no viewing recorded yet') + '</div>' +
+      '<div class="vs-parent-bars">' + r.days.map(function (d) {
+        var pct = Math.max(4, Math.round(d.min / maxMin * 100))
+        return '<div class="vs-parent-barcol' + (d.today ? ' today' : '') + '" data-day="' + esc(d.key) + '" data-min="' + d.min + '">' +
+          '<div class="vs-parent-barmin">' + (d.min > 0 ? d.min + 'm' : '—') + '</div>' +
+          '<div class="vs-parent-bar" style="height:' + pct + '%"></div>' +
+          '<div class="vs-parent-barlbl">' + (d.today ? 'Today' : esc(d.label)) + '</div></div>'
+      }).join('') + '</div>' +
+      '<div class="vs-parent-stats">' +
+        '<div class="vs-parent-stat"><b>' + esc(C.fmtDur(r.totalSec)) + '</b><span>This week total</span></div>' +
+        '<div class="vs-parent-stat"><b>' + esc(C.fmtDur(r.avgSec)) + '</b><span>Daily average</span></div>' +
+        '<div class="vs-parent-stat"><b>' + esc(C.fmtDur((r.topChannels[0] || {}).sec || 0)) + '</b><span>' + esc((r.topChannels[0] || {}).name ? 'Top: ' + r.topChannels[0].name : 'Top channel') + '</span></div>' +
+      '</div>' +
+      (r.topChannels.length > 1 ? '<div class="vs-lab-desc" style="margin-top:10px">Top channels: ' + r.topChannels.map(function (x) { return esc(x.name) + ' (' + esc(C.fmtDur(x.sec)) + ')' }).join(' · ') + '</div>' : '')
+  }
+  function updateParentalReport() {
+    if (!parentRoot) return
+    var box = parentRoot.querySelector('#vsParentReport')
+    if (box) box.innerHTML = reportHtml()
+  }
+
+  /* ---------------- Lock overlay + PIN pad ---------------- */
+  var lock = { locked: false, reason: '', pinBuf: '', nightKey: '', el: null }
+  var parentRoot = null, parentFocusKey = ''
+  function lockTitle(r) { return r === 'bedtime' ? 'Bedtime ho gaya 🌙' : (r === 'limit' ? 'Aaj ka screen time khatam ho gaya ⏰' : 'Parental Lock 🔒') }
+  function lockSub(r) { return r === 'bedtime' ? 'Ab sone ka time hai. Parent PIN daal kar unlock karein.' : (r === 'limit' ? 'Daily limit poori ho gayi. Parent PIN se 30 minute extra lein.' : 'Parent PIN daal kar unlock karein.') }
+  function lockEmoji(r) { return r === 'bedtime' ? '🌙' : (r === 'limit' ? '⏰' : '🔒') }
+  function updateLockDisp() {
+    var d = document.getElementById('vsParentPinDisp')
+    if (!d) return
+    var s = ''
+    for (var i = 0; i < 4; i++) s += i < lock.pinBuf.length ? '●' : '·'
+    d.textContent = s
+  }
+  function setLockMsg(msg) { var m = document.getElementById('vsParentPinMsg'); if (m) m.textContent = String(msg || '') }
+  function closeOtherOverlays() {
+    try { if (window.__luciferQuickGuide && window.__luciferQuickGuide.isOpen && window.__luciferQuickGuide.isOpen()) window.__luciferQuickGuide.close({ navigating: true }) } catch (e) { /* ignore */ }
+    try { if (window.__luciferCopilot && window.__luciferCopilot.isOpen && window.__luciferCopilot.isOpen()) window.__luciferCopilot.close() } catch (e) { /* ignore */ }
+    try { if (window.__luciferMultiview && window.__luciferMultiview.isOpen && window.__luciferMultiview.isOpen()) window.__luciferMultiview.close() } catch (e) { /* ignore */ }
+    try { if (window.__luciferChameleon && window.__luciferChameleon.isAmbientOpen && window.__luciferChameleon.isAmbientOpen()) window.__luciferChameleon.closeAmbient() } catch (e) { /* ignore */ }
+    try { if (window.__luciferTuner && window.__luciferTuner.isOpen && window.__luciferTuner.isOpen()) window.__luciferTuner.closeKeypad() } catch (e) { /* ignore */ }
+    try { if (window.__luciferSleep2 && window.__luciferSleep2.cancel) window.__luciferSleep2.cancel(true) } catch (e) { /* ignore */ }
+    try { C.modalIds().forEach(function (id) { C.closeModal(id) }) } catch (e) { /* ignore */ }
+  }
+  function buildLockOverlay() {
+    var old = document.getElementById('vsParentLock')
+    if (old && old.parentNode) old.parentNode.removeChild(old)
+    var root = document.createElement('div')
+    root.className = 'vs-parent-lock dlg-bg'
+    root.id = 'vsParentLock'
+    root.setAttribute('data-parent-lock', lock.reason)
+    root.setAttribute('role', 'dialog')
+    root.setAttribute('aria-modal', 'true')
+    var keys = ''
+    var rows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['clear', '0', 'ok']]
+    rows.forEach(function (r) { r.forEach(function (k) {
+      var lbl = k === 'clear' ? 'Clear' : (k === 'ok' ? 'OK' : k)
+      keys += '<div class="vs-lab-btn' + (k === 'ok' ? ' primary' : '') + '" data-f role="button" data-parent-key="' + k + '" data-parent-knum="' + k + '">' + lbl + '</div>'
+    }) })
+    root.innerHTML =
+      '<div class="vs-parent-lock-card"><div class="vs-parent-lock-emoji">' + lockEmoji(lock.reason) + '</div>' +
+      '<h2>' + esc(lockTitle(lock.reason)) + '</h2><p>' + esc(lockSub(lock.reason)) + '</p>' +
+      '<div class="vs-parent-pin-disp" id="vsParentPinDisp">····</div><div class="vs-parent-pin-msg" id="vsParentPinMsg"></div>' +
+      '<div class="vs-parent-keys">' + keys + '</div></div>'
+    ;(document.body || document.documentElement).appendChild(root)
+    lock.el = root
+    root.addEventListener('click', function (ev) {
+      var t = ev.target
+      while (t && t !== root) {
+        if (t.getAttribute && t.getAttribute('data-parent-knum')) {
+          ev.preventDefault(); ev.stopPropagation()
+          var k = t.getAttribute('data-parent-knum')
+          if (k === 'clear') { lock.pinBuf = ''; setLockMsg(''); updateLockDisp() }
+          else if (k === 'ok') { if (lock.pinBuf.length === 4) attemptLockUnlock(lock.pinBuf); else setLockMsg('4-digit PIN daalein') }
+          else lockAddDigit(Number(k))
+          return
+        }
+        t = t.parentNode
+      }
+    })
+    updateLockDisp()
+    setTimeout(function () { try { C.focusEl(root.querySelector('[data-parent-knum="1"]')) } catch (e) { /* ignore */ } }, 30)
+  }
+  function lockAddDigit(d) {
+    if (!lock.locked || lock.pinBuf.length >= 4) return
+    lock.pinBuf += String(d)
+    setLockMsg('')
+    updateLockDisp()
+    if (lock.pinBuf.length === 4) attemptLockUnlock(lock.pinBuf)
+  }
+  function attemptLockUnlock(pin) {
+    var r = unlockWithPin(pin)
+    if (!r.ok) {
+      lock.pinBuf = ''
+      updateLockDisp()
+      setLockMsg('Galat PIN — dobara try karein')
+    }
+  }
+  function lockNow(reason, nightKey) {
+    if (lock.locked) return lockState()
+    if (!hasPin()) return { locked: false, error: 'pin_required' }
+    closeOtherOverlays()
+    try { document.querySelectorAll('video').forEach(function (v) { try { v.pause() } catch (e) { /* ignore */ } }) } catch (e) { /* ignore */ }
+    lock.locked = true; lock.reason = reason || 'manual'; lock.pinBuf = ''; lock.nightKey = nightKey || ''
+    buildLockOverlay()
+    C.refreshSettingsRows()
+    return lockState()
+  }
+  function unlockWithPin(pin) {
+    if (!lock.locked) return { ok: true, already: true }
+    if (!verifyPin(String(pin == null ? '' : pin).trim())) return { ok: false, error: 'wrong_pin' }
+    var now = new Date(), today = C.dayKey(now)
+    if (lock.reason === 'bedtime') usage.bedUnlock[lock.nightKey || today] = true
+    else if (lock.reason === 'limit') usage.extra[today] = (Number(usage.extra[today]) || 0) + 30
+    saveUsage()
+    var root = lock.el || document.getElementById('vsParentLock')
+    if (root && root.parentNode) root.parentNode.removeChild(root)
+    var wasReason = lock.reason
+    lock.locked = false; lock.reason = ''; lock.pinBuf = ''; lock.el = null; lock.nightKey = ''
+    try { window.dispatchEvent(new CustomEvent('lucifer-parental-unlocked', { detail: { reason: wasReason } })) } catch (e) { /* ignore */ }
+    if (parentRoot) renderParentalScreen()
+    C.refreshSettingsRows()
+    return { ok: true, reason: wasReason, extraMin: wasReason === 'limit' ? 30 : 0 }
+  }
+  function bedtimeOccurrence(now) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(pcfg.bedtime)
+    if (!m) return null
+    var bedMin = Number(m[1]) * 60 + Number(m[2])
+    var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    var todayBed = new Date(todayStart.getTime() + bedMin * 60000)
+    if (now.getTime() >= todayBed.getTime()) return { at: todayBed.getTime(), key: C.dayKey(now) }
+    if (now.getHours() < 6) {
+      var yStart = new Date(todayStart.getTime() - 86400000)
+      var yBed = new Date(yStart.getTime() + bedMin * 60000)
+      if (yBed.getTime() <= now.getTime()) return { at: yBed.getTime(), key: C.dayKey(yStart) }
+    }
+    return { at: todayBed.getTime(), key: C.dayKey(now) }
+  }
+  function checkNow(when) {
+    var now = when != null ? new Date(when) : new Date()
+    if (lock.locked) return lockState()
+    if (!hasPin()) return lockState()
+    if (pcfg.bedtimeOn) {
+      var occ = bedtimeOccurrence(now)
+      if (occ && occ.at <= now.getTime() && !usage.bedUnlock[occ.key]) {
+        lockNow('bedtime', occ.key)
+        return lockState()
+      }
+    }
+    if (pcfg.limitOn) {
+      var today = C.dayKey(now)
+      var eff = (Number(pcfg.limitMin) + Number(usage.extra[today] || 0)) * 60
+      if (daySec(today) >= eff) {
+        lockNow('limit')
+        return lockState()
+      }
+    }
+    return lockState()
+  }
+  function lockState() { return { locked: !!lock.locked, reason: lock.reason || '', pinLength: lock.pinBuf ? lock.pinBuf.length : 0 } }
+  function parentalSummary() {
+    if (lock.locked) return 'Locked · ' + (lock.reason || 'parental')
+    var parts = []
+    if (pcfg.bedtimeOn) parts.push('Bedtime ' + pcfg.bedtime)
+    if (pcfg.limitOn) parts.push('Limit ' + C.fmtDur(pcfg.limitMin * 60))
+    parts.push('Today ' + C.fmtDur(daySec(C.dayKey(new Date()))))
+    return parts.join(' · ')
+  }
+  function switchNonKids() {
+    var f = fam(); if (!f) return false
+    var st = f.store(); var target = null
+    ;(st.profiles || []).forEach(function (p) { if (!target && p.kind !== 'kids') target = p })
+    if (!target) { C.toast('Koi non-Kids profile nahi mila'); return false }
+    // Family's switchProfile asks for the parent PIN (when leaving Kids Mode) and reloads the UI.
+    f.switchProfile(target.id)
+    return true
+  }
+  function enterKids() {
+    var f = fam(); if (!f) return false
+    var st = f.store(); var kids = null
+    ;(st.profiles || []).forEach(function (p) { if (p.kind === 'kids') kids = p })
+    if (!kids) { var id = f.createProfile('Kids', 'kids', false); kids = { id: id } }
+    f.switchProfile(kids.id)
+    if (parentRoot) renderParentalScreen('kids')
+    C.refreshSettingsRows()
+    C.toast('Kids Mode ON — one tap')
+    return true
+  }
+  function toggleKids() {
+    var f = fam(); if (!f) { C.toast('Family profiles load nahi hue'); return false }
+    if (!f.isKids()) return enterKids()
+    return switchNonKids()
+  }
+
+  /* ---------------- PIN modals + screen ---------------- */
+  function digitsOnlyInput(inp) {
+    inp.addEventListener('input', function () { var v = String(inp.value || '').replace(/\D/g, '').slice(0, 4); if (inp.value !== v) inp.value = v })
+  }
+  function openSetPinModal() {
+    var needCur = hasPin()
+    var html = '<h3>' + (needCur ? 'Change Parent PIN' : 'Set Parent PIN') + '</h3><div class="vs-lab-lead">4-digit PIN bedtime/screen-time unlock aur Kids Mode se bahar nikalne ke liye. Sirf aap yaad rakhein.</div>' +
+      (needCur ? '<div class="vs-lab-desc">Current PIN</div><input class="vs-lab-input" id="vsPinCur" type="password" inputmode="numeric" maxlength="4" autocomplete="off" style="margin-bottom:10px">' : '') +
+      '<div class="vs-lab-desc">New 4-digit PIN</div><input class="vs-lab-input" id="vsPinNew" type="password" inputmode="numeric" maxlength="4" autocomplete="off">' +
+      '<div class="vs-parent-pin-msg" id="vsPinMsg" style="min-height:22px;margin-top:8px;color:#ffb3c1;font-size:13px"></div>' +
+      '<div class="vs-lab-btnrow"><div class="vs-lab-btn primary" data-f id="vsPinSave">Save PIN</div><div class="vs-lab-btn" data-f id="vsPinCancel">Cancel</div></div>'
+    var bg = C.openModal('parent-pin', '', html)
+    var cur = bg.querySelector('#vsPinCur'), nw = bg.querySelector('#vsPinNew'), msg = bg.querySelector('#vsPinMsg')
+    digitsOnlyInput(nw); if (cur) digitsOnlyInput(cur)
+    function save() {
+      if (cur && !verifyPin(cur.value)) { msg.textContent = 'Current PIN galat hai'; try { cur.focus() } catch (e) { /* ignore */ } return }
+      var n = String(nw.value || '').trim()
+      if (!/^\d{4}$/.test(n)) { msg.textContent = 'Naya 4-digit PIN daalein'; try { nw.focus() } catch (e) { /* ignore */ } return }
+      var r = setPin(n); if (!r.ok) { msg.textContent = 'PIN save nahi hua'; return }
+      C.closeModal('parent-pin'); C.toast('Parent PIN set'); if (parentRoot) renderParentalScreen('pin'); C.refreshSettingsRows()
+    }
+    bg.querySelector('#vsPinSave').addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); save() })
+    bg.querySelector('#vsPinCancel').addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); C.closeModal('parent-pin') })
+    ;[nw, cur].forEach(function (inp) { if (inp) inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); save() } ev.stopPropagation() }) })
+    setTimeout(function () { try { (cur || nw).focus() } catch (e) { /* ignore */ } }, 80)
+  }
+  function openVerifyModal(title, onOk) {
+    var html = '<h3>' + esc(title || 'Parent PIN') + '</h3><div class="vs-lab-lead">Parent PIN daal kar confirm karein.</div>' +
+      '<input class="vs-lab-input" id="vsPinOne" type="password" inputmode="numeric" maxlength="4" autocomplete="off">' +
+      '<div class="vs-parent-pin-msg" id="vsPinMsg" style="min-height:22px;margin-top:8px;color:#ffb3c1;font-size:13px"></div>' +
+      '<div class="vs-lab-btnrow"><div class="vs-lab-btn primary" data-f id="vsPinGo">Unlock</div><div class="vs-lab-btn" data-f id="vsPinCancel">Cancel</div></div>'
+    var bg = C.openModal('parent-verify', '', html)
+    var inp = bg.querySelector('#vsPinOne'), msg = bg.querySelector('#vsPinMsg')
+    digitsOnlyInput(inp)
+    function go() {
+      if (!verifyPin(inp.value)) { msg.textContent = 'Galat PIN'; inp.value = ''; try { inp.focus() } catch (e) { /* ignore */ } return }
+      C.closeModal('parent-verify'); if (typeof onOk === 'function') onOk()
+    }
+    bg.querySelector('#vsPinGo').addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); go() })
+    bg.querySelector('#vsPinCancel').addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); C.closeModal('parent-verify') })
+    inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); go() } ev.stopPropagation() })
+    setTimeout(function () { try { inp.focus() } catch (e) { /* ignore */ } }, 80)
+  }
+  function rowHtml(act, key, label, desc, value, toggleOn, extra) {
+    var valueHtml = value != null ? '<div class="vs-lab-rowval">' + esc(value) + '</div>' : ''
+    var toggle = toggleOn != null ? '<div class="vs-lab-toggle' + (toggleOn ? ' on' : '') + '"></div>' : ''
+    return '<div class="vs-lab-row" data-f role="button" data-parent-act="' + esc(act) + '" data-parent-key="' + esc(key) + '">' +
+      '<div class="vs-lab-rowmain"><div class="vs-lab-rowlabel">' + esc(label) + '</div>' + (desc ? '<div class="vs-lab-rowdesc">' + esc(desc) + '</div>' : '') + '</div>' + valueHtml + toggle + (extra || '') + '</div>'
+  }
+  function renderParentalScreen(keepKey) {
+    if (!parentRoot) return
+    var host = parentRoot.querySelector('.vs-lab-content'); if (!host) return
+    var foc = parentRoot.querySelector('[data-parent-key].focus,.vs-lab-back.focus')
+    var cur = keepKey || (foc && foc.getAttribute('data-parent-key')) || ''
+    var kids = false; try { kids = !!(fam() && fam().isKids()) } catch (e) { /* ignore */ }
+    var today = C.dayKey(new Date())
+    var todaySec = daySec(today)
+    var limitEff = (Number(pcfg.limitMin) + Number(usage.extra[today] || 0)) * 60
+    var html = ''
+    html += '<div class="vs-lab-sec"><h2>One-tap Kids Mode <small>SAFE</small></h2><div class="vs-lab-desc">Ek tap me Kids profile — adult/locked categories aur sources hide ho jaate hain. Wapas aane ke liye Parent PIN chahiye.</div>' +
+      rowHtml('kids', 'kids', 'Kids Mode', kids ? 'Abhi ON hai · tap karke Parent PIN se exit karein' : 'Abhi OFF hai · tap karke turant Kids Mode on karein', kids ? 'ON · Tap to exit' : 'OFF · One tap ON', !!kids) + '</div>'
+    html += '<div class="vs-lab-sec"><h2>Parent PIN <small>SECURITY</small></h2><div class="vs-lab-desc">4-digit PIN. Bedtime auto-lock, screen-time limit aur Kids Mode exit isi se unlock hote hain.</div>' +
+      rowHtml('pin', 'pin', 'Parent PIN', hasPin() ? 'PIN set hai — badalne ke liye tap karein' : 'Abhi PIN set nahi hai — pehle set karein', hasPin() ? 'Set · Change' : 'Not set · Set now') + '</div>'
+    html += '<div class="vs-lab-sec"><h2>Bedtime auto-lock <small>NIGHT</small></h2><div class="vs-lab-desc">Har raat set time par playback pause + lock screen. Parent PIN daalne tak koi video nahi chalega.</div>' +
+      rowHtml('toggle-bedtime', 'bedtime', 'Bedtime auto-lock', 'Raat ko is time par auto-lock (parent PIN se unlock)', null, pcfg.bedtimeOn) +
+      rowHtml('cycle-bedtime', 'bedtime-time', 'Bedtime', 'OK se next time chunein', pcfg.bedtime) + '</div>'
+    html += '<div class="vs-lab-sec"><h2>Daily screen-time limit <small>LIMIT</small></h2><div class="vs-lab-desc">Aaj ka total watching time (player chalu hone par count hota hai). Limit poori hote hi lock; parent PIN se +30 min extra milte hain.</div>' +
+      rowHtml('toggle-limit', 'limit', 'Daily screen-time limit', 'Aaj: ' + C.fmtDur(todaySec) + ' / ' + C.fmtDur(limitEff) + (Number(usage.extra[today] || 0) ? ' (+' + usage.extra[today] + 'm extra)' : ''), null, pcfg.limitOn) +
+      rowHtml('cycle-limit', 'limit-time', 'Daily limit', 'OK se next limit chunein', C.fmtDur(pcfg.limitMin * 60)) + '</div>'
+    html += '<div class="vs-lab-sec"><h2>Weekly viewing report <small>7 DAYS</small></h2><div id="vsParentReport">' + reportHtml() + '</div>' +
+      '<div class="vs-lab-btnrow"><div class="vs-lab-btn" data-f role="button" data-parent-act="refresh-report" data-parent-key="refresh-report">Refresh report</div></div></div>'
+    html += '<div class="vs-lab-sec"><h2>Quick actions</h2><div class="vs-lab-desc">Manual lock turant test karne ke liye, ya settings me wapas jaane ke liye.</div>' +
+      '<div class="vs-lab-btnrow"><div class="vs-lab-btn danger" data-f role="button" data-parent-act="lock-now" data-parent-key="lock-now">Lock now</div>' +
+      '<div class="vs-lab-btn" data-f role="button" data-parent-act="open-family" data-parent-key="open-family">Profiles &amp; Parental Lock</div></div></div>'
+    host.innerHTML = html
+    if (cur) { var t = host.querySelector('[data-parent-key="' + cur.replace(/"/g, '') + '"]'); if (t) setTimeout(function () { C.focusEl(t) }, 20) }
+  }
+  function parentalScreen() {
+    C.ensureStyle()
+    parentRoot = document.createElement('div')
+    parentRoot.className = 'screen vs-lab-screen vs-parental-screen'
+    parentRoot.innerHTML =
+      '<div class="vs-lab-head"><div class="vs-lab-back" data-f role="button" data-parent-nav="back">' + svg('M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z', 22) + ' Settings</div>' +
+      '<div class="vs-lab-title">Parental Superpowers</div><div class="vs-lab-tag">FAMILY</div><div class="vs-lab-ver">Bedtime · Screen time · Report · Kids</div></div>' +
+      '<div class="vs-lab-scroll"><div class="vs-lab-content"></div></div>'
+    parentRoot.addEventListener('click', function (ev) {
+      var t = ev.target
+      while (t && t !== parentRoot) {
+        if (t.getAttribute) {
+          if (t.getAttribute('data-parent-nav') === 'back') { ev.preventDefault(); ev.stopPropagation(); try { window.__v.App.go('settings') } catch (e) { /* ignore */ } return }
+          if (t.getAttribute('data-parent-act')) {
+            ev.preventDefault(); ev.stopPropagation()
+            var act = t.getAttribute('data-parent-act'), key = t.getAttribute('data-parent-key') || ''
+            parentFocusKey = key
+            if (act === 'toggle-bedtime') {
+              var r1 = setParentConfig({ bedtimeOn: !pcfg.bedtimeOn })
+              if (!r1.ok) C.toast(r1.error === 'pin_required' ? 'Pehle Parent PIN set karein' : 'Bedtime save nahi hua')
+              else C.toast('Bedtime auto-lock: ' + (pcfg.bedtimeOn ? 'On · ' + pcfg.bedtime : 'Off'))
+              renderParentalScreen(key)
+            } else if (act === 'cycle-bedtime') {
+              var bi = BED_PRESETS.indexOf(pcfg.bedtime); var nb = BED_PRESETS[(bi + 1) % BED_PRESETS.length]
+              setParentConfig({ bedtime: nb }); C.toast('Bedtime: ' + nb); renderParentalScreen(key)
+            } else if (act === 'toggle-limit') {
+              var r2 = setParentConfig({ limitOn: !pcfg.limitOn })
+              if (!r2.ok) C.toast(r2.error === 'pin_required' ? 'Pehle Parent PIN set karein' : 'Limit save nahi hua')
+              else C.toast('Screen-time limit: ' + (pcfg.limitOn ? 'On · ' + C.fmtDur(pcfg.limitMin * 60) : 'Off'))
+              renderParentalScreen(key)
+            } else if (act === 'cycle-limit') {
+              var li = LIMIT_PRESETS.indexOf(Number(pcfg.limitMin)); var nm = LIMIT_PRESETS[(li + 1) % LIMIT_PRESETS.length]
+              setParentConfig({ limitMin: nm }); C.toast('Daily limit: ' + C.fmtDur(nm * 60)); renderParentalScreen(key)
+            } else if (act === 'kids') {
+              toggleKids()
+            } else if (act === 'pin') {
+              openSetPinModal()
+            } else if (act === 'refresh-report') {
+              updateParentalReport(); C.toast('Weekly report refreshed')
+            } else if (act === 'lock-now') {
+              if (!hasPin()) C.toast('Pehle Parent PIN set karein'); else lockNow('manual')
+            } else if (act === 'open-family') {
+              try { window.__v.App.go('vsfamily') } catch (e) { /* ignore */ }
+            }
+            return
+          }
+        }
+        t = t.parentNode
+      }
+    })
+    return {
+      el: parentRoot,
+      mount: function () { renderParentalScreen('kids'); setTimeout(function () { var f = parentRoot && parentRoot.querySelector('[data-parent-key="kids"]'); if (f) C.focusEl(f) }, 40) },
+      unmount: function () { parentRoot = null },
+      onBack: function () { try { window.__v.App.go('settings') } catch (e) { /* ignore */ } return true },
+      onKey: function () { return false },
+    }
+  }
+  function openParental() { try { window.__v.App.go('vsparental') } catch (e) { /* ignore */ } }
+  C.whenApp(function (app) {
+    if (!app.__labsParentalRegistered) { app.register('vsparental', parentalScreen); app.__labsParentalRegistered = true }
+  })
+  // Lock-mode key handling: digits fill the PIN, Backspace deletes, Enter/OK checks; everything else is swallowed.
+  window.addEventListener('keydown', function (ev) {
+    if (!lock.locked) return
+    var k = String(ev.key || ''), code = Number(ev.keyCode || ev.which || 0)
+    try { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+    if (k === 'Backspace' || k === 'Delete' || code === 8 || code === 46) { lock.pinBuf = lock.pinBuf.slice(0, -1); setLockMsg(''); updateLockDisp(); return }
+    if (k === 'Enter' || code === 13 || code === 23 || code === 66) { if (lock.pinBuf.length === 4) attemptLockUnlock(lock.pinBuf); else setLockMsg('4-digit PIN daalein'); return }
+    var d = -1
+    if (code >= 48 && code <= 57) d = code - 48
+    else if (code >= 96 && code <= 105) d = code - 96
+    else if (/^[0-9]$/.test(k)) d = Number(k)
+    if (d >= 0) lockAddDigit(d)
+  }, true)
+  window.addEventListener('keyup', function (ev) {
+    if (!lock.locked) return
+    try { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+  }, true)
+
+  /* usage tracking ticker */
+  var lastTick = Date.now(), lastCheck = 0, lastSave = 0
+  C.onTick(function () {
+    var now = Date.now()
+    var dt = (now - lastTick) / 1000
+    lastTick = now
+    if (dt <= 0 || dt > 3) dt = 0
+    if (!lock.locked && dt > 0) {
+      var vid = document.querySelector('.screen.player video')
+      var app = window.__v && window.__v.App
+      if (vid && app && app.name === 'player' && !vid.paused && !vid.ended && vid.readyState >= 2) {
+        var ch = C.currentChannel()
+        var name = ch && ch.name ? String(ch.name) : 'Live TV'
+        addUsage(dt, C.dayKey(new Date(now)), name)
+        if (now - lastSave > 2000) { lastSave = now; saveUsage() }
+      }
+    }
+    if (now - lastCheck > 1000) { lastCheck = now; try { checkNow(new Date(now)) } catch (e) { /* ignore */ } }
+  })
+
+  window.__luciferParental = {
+    open: openParental,
+    summary: parentalSummary,
+    config: parentCfg,
+    setConfig: setParentConfig,
+    hasPin: hasPin,
+    setPin: setPin,
+    verifyPin: verifyPin,
+    isLocked: function () { return !!lock.locked },
+    lockState: lockState,
+    lockNow: function (reason) { return lockNow(reason || 'manual') },
+    unlock: unlockWithPin,
+    unlockWithPin: unlockWithPin,
+    checkNow: checkNow,
+    usage: function () { return JSON.parse(JSON.stringify(usage)) },
+    addUsage: addUsage,
+    today: function (when) { var k = C.dayKey(when ? new Date(when) : new Date()); return { key: k, sec: daySec(k), min: Math.round(daySec(k) / 60), extraMin: Number(usage.extra[k] || 0) } },
+    weekReport: weekReport,
+    kidsOn: function () { try { return !!(fam() && fam().isKids()) } catch (e) { return false } },
+    toggleKids: toggleKids,
+    enterKids: enterKids,
+    exitKids: function () { return switchNonKids() },
+    _test: {
+      bedtimeOccurrence: function (when) { return bedtimeOccurrence(when ? new Date(when) : new Date()) },
+      parseTime: normTime,
+      setUsageRaw: function (key, sec, channels) { usage.days[key] = { sec: Number(sec) || 0, channels: channels || {} }; saveUsage(); updateParentalReport() },
+      resetUsage: function () { usage = { days: {}, extra: {}, bedUnlock: {} }; saveUsage(); if (parentRoot) renderParentalScreen(); return true },
+      tickNow: function () { lastTick = Date.now() - 1000; if (parentRoot) updateParentalReport(); return true },
+    },
+  }
+  LABS.parental = window.__luciferParental
+
+  /* ================================================================== *
+   *  SLEEP TIMER 2.0
+   * ================================================================== */
+  var S_KEY = 'lucifer.sleep2.v1'
+  var sleep = { mode: 'off', active: false, phase: 'idle', endsAt: 0, minutes: 0, fadeMs: 6000, startedFadeAt: 0, fadeFromVol: 1, reason: '', epgEndAt: 0, _now: null, _fakeNow: null }
+  try {
+    var sr = JSON.parse(localStorage.getItem(S_KEY) || '{}')
+    if (sr && typeof sr === 'object' && isFinite(Number(sr.fadeMs))) sleep.fadeMs = C.clamp(Math.round(Number(sr.fadeMs)), 500, 20000)
+  } catch (e) { /* ignore */ }
+  function saveSleepPrefs() { try { localStorage.setItem(S_KEY, JSON.stringify({ fadeMs: sleep.fadeMs })) } catch (e) { /* ignore */ } }
+  function sleepNow() { return sleep._fakeNow != null ? Number(sleep._fakeNow) : Date.now() }
+  function sleepVideo() { return document.querySelector('.screen.player video') || document.querySelector('.screen video') || null }
+  function findBannerHost() { return document.querySelector('.screen') || document.body || document.documentElement }
+  function clearOldSleep() {
+    try {
+      var pb = window.__luciferPlayback
+      if (pb && typeof pb.prefs === 'function' && typeof pb.setPrefs === 'function') {
+        var p = pb.prefs()
+        if (p && p.sleepAt) { p.sleepAt = 0; pb.setPrefs(p) }
+      }
+    } catch (e) { /* ignore */ }
+  }
+  function removeSleepEl(id) { var e = document.getElementById(id); if (e && e.parentNode) e.parentNode.removeChild(e) }
+  function ensureBadge() {
+    var b = document.getElementById('vsSleepBadge')
+    if (!b) {
+      b = el('div', 'vs-sleep-badge'); b.id = 'vsSleepBadge'
+      findBannerHost().appendChild(b)
+    }
+    return b
+  }
+  function badgeText() {
+    if (sleep.phase === 'fading') return '🌙 Fading out…'
+    if (!sleep.active) return ''
+    var now = sleepNow()
+    if (sleep.mode === 'fixed') { var left = Math.max(0, sleep.endsAt - now); var mins = Math.max(1, Math.ceil(left / 60000)); var secs = Math.max(0, Math.ceil(left / 1000)); return '🛏 Sleep · ' + (left < 60000 ? secs + 's' : mins + 'm') }
+    if (sleep.mode === 'end_video') return '🎬 Movie khatam hote hi off'
+    if (sleep.mode === 'end_channel') return '📺 Channel band hote hi off'
+    return ''
+  }
+  function updateSleepUi() {
+    var txt = badgeText()
+    var b = document.getElementById('vsSleepBadge')
+    if (txt) { b = ensureBadge(); if (b.textContent !== txt) b.textContent = txt; b.style.display = '' }
+    else if (b && b.parentNode) b.parentNode.removeChild(b)
+    try {
+      var btns = document.querySelectorAll('.screen.player .vs-pb-hudbtn')
+      for (var i = 0; i < btns.length; i++) {
+        var sp = btns[i].querySelector('.vs-pb-lbl')
+        if (sp && /^Sleep/.test(String(sp.textContent || ''))) {
+          var lbl = 'Sleep'
+          if (sleep.phase === 'fading') lbl = 'Sleep…'
+          else if (sleep.active) {
+            lbl = sleep.mode === 'fixed' ? 'Sleep ' + Math.max(1, Math.ceil(Math.max(0, sleep.endsAt - sleepNow()) / 60000)) + 'm' : (sleep.mode === 'end_video' ? 'Sleep · movie end' : 'Sleep · channel end')
+          }
+          if (sp.textContent !== lbl) sp.textContent = lbl
+        }
+      }
+    } catch (e) { /* ignore */ }
+  }
+  function sleepSummary() {
+    if (sleep.phase === 'fading') return 'Fading out…'
+    if (sleep.phase === 'done') return 'Off · good night'
+    if (!sleep.active) return 'Off'
+    if (sleep.mode === 'fixed') return 'Fixed · ' + Math.max(1, Math.ceil(Math.max(0, sleep.endsAt - sleepNow()) / 60000)) + ' min left'
+    if (sleep.mode === 'end_video') return 'Movie khatam hone par'
+    if (sleep.mode === 'end_channel') return 'Channel band hone par'
+    return 'On'
+  }
+  function sleepState() {
+    return {
+      mode: sleep.mode, active: sleep.active, phase: sleep.phase, minutes: sleep.minutes, endsAt: sleep.endsAt,
+      remainingMs: sleep.mode === 'fixed' && sleep.active ? Math.max(0, sleep.endsAt - sleepNow()) : 0,
+      fadeMs: sleep.fadeMs, reason: sleep.reason, label: sleepSummary(), now: sleepNow(),
+    }
+  }
+  function removeFadeOverlay() { removeSleepEl('vsSleepFade') }
+  function removeOffOverlay() { removeSleepEl('vsSleepOff') }
+  function startFade(reason) {
+    if (sleep.phase === 'fading' || sleep.phase === 'done') return sleepState()
+    sleep.phase = 'fading'; sleep.active = false; sleep.reason = reason || 'timer'; sleep.startedFadeAt = sleepNow()
+    var v = sleepVideo()
+    sleep.fadeFromVol = v && isFinite(v.volume) ? v.volume : 1
+    clearOldSleep()
+    removeOffOverlay()
+    var f = document.getElementById('vsSleepFade')
+    if (!f) { f = el('div', 'vs-sleep-fade'); f.id = 'vsSleepFade'; (document.body || document.documentElement).appendChild(f) }
+    f.style.opacity = '0'
+    C.toast('Good night — gentle fade shuru 🌙')
+    updateSleepUi()
+    return sleepState()
+  }
+  function fadeStep() {
+    if (sleep.phase !== 'fading') return
+    var p = C.clamp((sleepNow() - sleep.startedFadeAt) / Math.max(1, sleep.fadeMs), 0, 1)
+    var v = sleepVideo()
+    if (v) { try { v.volume = Math.max(0, Math.min(1, sleep.fadeFromVol * (1 - p))) } catch (e) { /* ignore */ } }
+    var f = document.getElementById('vsSleepFade')
+    if (f) f.style.opacity = String(p)
+    if (p >= 1) finishFade()
+  }
+  function finishFade() {
+    if (sleep.phase !== 'fading') return sleepState()
+    var v = sleepVideo()
+    if (v) { try { v.pause() } catch (e) { /* ignore */ } }
+    sleep.phase = 'done'; sleep.reason = sleep.reason || 'timer'
+    removeFadeOverlay()
+    removeOffOverlay()
+    var off = el('div', 'vs-sleep-off'); off.id = 'vsSleepOff'
+    off.innerHTML = '<b>🌙 Good night</b><span>TV off · Sleep timer complete — OK / Back / click se wapas</span>'
+    off.addEventListener('click', function () { wakeSleep() })
+    ;(document.body || document.documentElement).appendChild(off)
+    updateSleepUi()
+    return sleepState()
+  }
+  function wakeSleep() {
+    removeOffOverlay(); removeFadeOverlay()
+    var v = sleepVideo()
+    if (v && sleep.fadeFromVol != null) { try { v.volume = C.clamp(sleep.fadeFromVol, 0, 1) } catch (e) { /* ignore */ } }
+    sleep.mode = 'off'; sleep.active = false; sleep.phase = 'idle'; sleep.endsAt = 0; sleep.minutes = 0; sleep.startedFadeAt = 0; sleep.reason = ''; sleep.epgEndAt = 0
+    updateSleepUi(); if (C.modals.sleep2) renderSleepModal()
+    return sleepState()
+  }
+  function cancelSleep(silent) {
+    removeOffOverlay(); removeFadeOverlay()
+    var v = sleepVideo()
+    if (sleep.phase === 'fading' && v && sleep.fadeFromVol != null) { try { v.volume = C.clamp(sleep.fadeFromVol, 0, 1) } catch (e) { /* ignore */ } }
+    sleep.mode = 'off'; sleep.active = false; sleep.phase = 'idle'; sleep.endsAt = 0; sleep.minutes = 0; sleep.startedFadeAt = 0; sleep.reason = ''; sleep.epgEndAt = 0
+    updateSleepUi(); if (C.modals.sleep2) renderSleepModal()
+    if (!silent) C.toast('Sleep timer off')
+    return sleepState()
+  }
+  function setFixed(min, msOverride) {
+    if (!LABS.getConfig().sleep2) { C.toast('Sleep Timer 2.0 Lucifer Labs me off hai'); return null }
+    var m = Number(min)
+    if (!msOverride && (!isFinite(m) || m <= 0)) return cancelSleep()
+    clearOldSleep()
+    sleep.mode = 'fixed'; sleep.active = true; sleep.phase = 'waiting'; sleep.reason = ''; sleep.epgEndAt = 0
+    sleep.minutes = msOverride ? Math.max(0.02, Math.round(msOverride / 600)) : m
+    sleep.endsAt = sleepNow() + (msOverride || m * 60000)
+    sleep.startedFadeAt = 0
+    removeFadeOverlay(); removeOffOverlay()
+    updateSleepUi()
+    C.toast(msOverride ? 'Sleep timer set' : 'Sleep timer: ' + m + ' min — gentle fade ke saath')
+    if (C.modals.sleep2) renderSleepModal('fixed:' + min)
+    C.refreshSettingsRows()
+    return sleepState()
+  }
+  function setSleepMode(mode) {
+    if (!LABS.getConfig().sleep2) { C.toast('Sleep Timer 2.0 Lucifer Labs me off hai'); return null }
+    if (mode === 'off') return cancelSleep()
+    if (mode !== 'end_video' && mode !== 'end_channel') return null
+    clearOldSleep()
+    sleep.mode = mode; sleep.active = true; sleep.phase = 'waiting'; sleep.endsAt = 0; sleep.epgEndAt = 0; sleep.minutes = 0; sleep.startedFadeAt = 0; sleep.reason = ''
+    if (mode === 'end_channel') {
+      var ch = C.currentChannel()
+      if (ch) { try { var t = window.__luciferTuner; var nn = t && t.nowNext ? t.nowNext(ch.id) : null; if (nn && nn.now && nn.now.end && nn.now.end > sleepNow() + 1500) { sleep.epgEndAt = nn.now.end; sleep.endsAt = nn.now.end } } catch (e) { /* ignore */ } }
+    }
+    removeFadeOverlay(); removeOffOverlay()
+    updateSleepUi()
+    C.toast(mode === 'end_video' ? 'Movie khatam hote hi TV off (gentle fade)' : 'Channel band hote hi TV off (gentle fade)')
+    if (C.modals.sleep2) renderSleepModal(mode)
+    C.refreshSettingsRows()
+    return sleepState()
+  }
+  function setSleepFade(ms) {
+    sleep.fadeMs = C.clamp(Math.round(Number(ms) || 6000), 500, 20000)
+    saveSleepPrefs()
+    if (C.modals.sleep2) renderSleepModal('fade')
+    C.toast('Gentle fade: ' + (sleep.fadeMs / 1000) + 's')
+    return sleep.fadeMs
+  }
+  function onVideoEnded() { if (sleep.active && (sleep.mode === 'end_video' || sleep.mode === 'end_channel')) startFade('video_ended') }
+  function attachVideoHooks() {
+    try {
+      var vs = document.querySelectorAll('video')
+      for (var i = 0; i < vs.length; i++) {
+        var v = vs[i]
+        if (v.__labsSleepHooked) continue
+        v.__labsSleepHooked = true
+        v.addEventListener('ended', onVideoEnded)
+      }
+    } catch (e) { /* ignore */ }
+  }
+  var sleepWasInPlayer = false, lastBadgeAt = 0
+  function sleepTick() {
+    attachVideoHooks()
+    var now = sleepNow()
+    var app = window.__v && window.__v.App
+    var inPlayer = !!(app && app.name === 'player') || !!document.querySelector('.screen.player')
+    if (sleep.active && sleepWasInPlayer && !inPlayer) {
+      if (sleep.mode === 'end_channel') startFade('channel_closed')
+      else if (sleep.mode === 'end_video') {
+        var hadMode = sleep.mode
+        cancelSleep(true)
+        if (hadMode === 'end_video' && !C.parentalLocked()) C.toast('Sleep timer cancelled — player band ho gaya')
+      }
+    }
+    sleepWasInPlayer = inPlayer
+    if (sleep.active && sleep.mode === 'fixed' && now >= sleep.endsAt) startFade('fixed')
+    if (sleep.active && sleep.mode === 'end_channel' && sleep.endsAt && now >= sleep.endsAt) startFade('programme_end')
+    if (sleep.active) {
+      var v = sleepVideo()
+      if (v && v.ended) onVideoEnded()
+    }
+    if (sleep.phase === 'fading') fadeStep()
+    if (now - lastBadgeAt > 500) { lastBadgeAt = now; updateSleepUi() }
+  }
+  // Wake from the black "TV off" screen with OK / Back / Space / click.
+  window.addEventListener('keydown', function (ev) {
+    if (sleep.phase !== 'done') return
+    var k = String(ev.key || ''), c = Number(ev.keyCode || ev.which || 0)
+    if (C.isBackKey(ev) || k === 'Enter' || c === 13 || c === 23 || k === ' ' || c === 32) {
+      try { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+      wakeSleep()
+    }
+  }, true)
+  // Intercept the existing Sleep HUD button (Playback overlay) so it opens Sleep Timer 2.0.
+  window.addEventListener('click', function (ev) {
+    if (!LABS.getConfig().sleep2) return
+    var t = ev.target
+    while (t && t !== document) {
+      if (t.classList && t.classList.contains('vs-pb-hudbtn') && /sleep/i.test(String(t.textContent || ''))) {
+        try { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+        openSleep2()
+        return
+      }
+      t = t.parentNode
+    }
+  }, true)
+
+  function sleepModalHtml() {
+    var st = sleepState()
+    var is = function (m) { return st.mode === m && (st.active || st.phase === 'fading') }
+    return '<h3>Sleep Timer 2.0</h3><div class="vs-lab-lead">Fixed time, “movie khatam hone par” ya “channel band hone par TV off” — gentle fade ke saath. Status: <b>' + esc(st.label) + '</b></div>' +
+      '<div class="vs-sleep-opts">' +
+        '<div class="vs-sleep-opt' + (is('fixed') ? ' on' : '') + '" data-f role="button" data-sleep-opt="fixed" data-sleep-key="opt:fixed"><b>Fixed time</b><span>Set minutes ke baad gentle fade + TV off</span></div>' +
+        '<div class="vs-sleep-opt' + (is('end_video') ? ' on' : '') + '" data-f role="button" data-sleep-opt="end_video" data-sleep-key="opt:end_video"><b>Movie khatam hone par</b><span>Video end hote hi fade + TV off</span></div>' +
+        '<div class="vs-sleep-opt' + (is('end_channel') ? ' on' : '') + '" data-f role="button" data-sleep-opt="end_channel" data-sleep-key="opt:end_channel"><b>Channel band hone par</b><span>Channel/stream band ya live programme khatam hote hi TV off</span></div>' +
+      '</div>' +
+      '<div class="vs-lab-desc">Fixed minutes</div><div class="vs-sleep-chips">' + [15, 30, 45, 60, 90].map(function (m) {
+        return '<div class="vs-sleep-chipbtn" data-f role="button" data-sleep-min="' + m + '" data-sleep-key="min:' + m + '">' + m + ' min</div>'
+      }).join('') + '</div>' +
+      '<div class="vs-lab-desc" style="margin-top:8px">Gentle fade</div><div class="vs-sleep-chips">' + [3000, 6000, 10000].map(function (ms) {
+        return '<div class="vs-sleep-chipbtn" data-f role="button" data-sleep-fade="' + ms + '" data-sleep-key="fade:' + ms + '">' + (ms / 1000) + ' sec' + (sleep.fadeMs === ms ? ' ✓' : '') + '</div>'
+      }).join('') + '</div>' +
+      '<div class="vs-lab-btnrow">' +
+        (st.active || st.phase === 'fading' ? '<div class="vs-lab-btn danger" data-f role="button" data-sleep-act="cancel" data-sleep-key="cancel">Cancel timer</div>' : '') +
+        '<div class="vs-lab-btn" data-f role="button" data-sleep-act="close" data-sleep-key="close">Done</div></div>'
+  }
+  function bindSleepModal() {
+    var bg = C.modals.sleep2 && C.modals.sleep2.bg
+    if (!bg || bg.__labsSleepBound) return
+    bg.__labsSleepBound = true
+    bg.addEventListener('click', function (ev) {
+      var t = ev.target
+      while (t && t !== bg) {
+        if (t.getAttribute) {
+          var opt = t.getAttribute('data-sleep-opt')
+          if (opt) { ev.preventDefault(); ev.stopPropagation(); if (opt === 'fixed') { setFixed(sleep.minutes || 30) } else setSleepMode(opt); return }
+          if (t.getAttribute('data-sleep-min')) { ev.preventDefault(); ev.stopPropagation(); setFixed(Number(t.getAttribute('data-sleep-min'))); return }
+          if (t.getAttribute('data-sleep-fade')) { ev.preventDefault(); ev.stopPropagation(); setSleepFade(Number(t.getAttribute('data-sleep-fade'))); return }
+          var act = t.getAttribute('data-sleep-act')
+          if (act === 'cancel') { ev.preventDefault(); ev.stopPropagation(); cancelSleep(); return }
+          if (act === 'close') { ev.preventDefault(); ev.stopPropagation(); C.closeModal('sleep2'); return }
+        }
+        t = t.parentNode
+      }
+    })
+  }
+  function renderSleepModal(focusKey) {
+    C.openModal('sleep2', '', sleepModalHtml())
+    bindSleepModal()
+    if (focusKey) {
+      setTimeout(function () {
+        var bg = C.modals.sleep2 && C.modals.sleep2.bg; if (!bg) return
+        var t = bg.querySelector('[data-sleep-key="' + focusKey + '"]') || bg.querySelector('.vs-sleep-opt')
+        if (t) C.focusEl(t)
+      }, 30)
+    }
+  }
+  function openSleep2() {
+    if (!LABS.getConfig().sleep2) { C.blockedToast('Sleep Timer 2.0'); return }
+    if (C.parentalLocked()) return
+    try { if (window.__luciferQuickGuide && window.__luciferQuickGuide.isOpen && window.__luciferQuickGuide.isOpen()) window.__luciferQuickGuide.close({ navigate: true }) } catch (e) { /* ignore */ }
+    clearOldSleep()
+    renderSleepModal()
+  }
+  C.onTick(function () { try { sleepTick() } catch (e) { /* ignore */ } })
+
+  window.__luciferSleep2 = {
+    open: openSleep2,
+    close: function () { C.closeModal('sleep2') },
+    state: sleepState,
+    summary: sleepSummary,
+    setFixed: setFixed,
+    setMode: setSleepMode,
+    setFade: setSleepFade,
+    cancel: cancelSleep,
+    trigger: function (reason) { return startFade(reason || 'manual') },
+    wake: wakeSleep,
+    _test: {
+      setNow: function (ms) { sleep._fakeNow = ms == null ? null : Number(ms) },
+      advance: function (ms) { var base = sleepNow(); sleep._fakeNow = base + Number(ms || 0); fadeStep(); sleepTick(); return sleepState() },
+      setFixedMs: function (ms) { return setFixed(0, Number(ms) || 1000) },
+      tick: sleepTick,
+      fadeStep: fadeStep,
+      finishFade: finishFade,
+      fadeOverlay: function () { var e = document.getElementById('vsSleepFade'); return e ? { opacity: Number(e.style.opacity || 0) } : null },
+      offOverlay: function () { return !!document.getElementById('vsSleepOff') },
+      badge: function () { var b = document.getElementById('vsSleepBadge'); return b ? b.textContent : '' },
+      video: sleepVideo,
+      clearOldSleep: clearOldSleep,
+    },
+  }
+  LABS.sleep = window.__luciferSleep2
+})();
+/* LUCIFER_LABS_PARENTAL_END */
+
+/* LUCIFER_LABS_MOODS_BEGIN */
+/* Lucifer Labs - Mood Rows (Aaj kya dekhun?) + Mini Player Everywhere. */
+;(function () {
+  var C = window.__labsCore, LABS = window.__luciferLabs
+  if (!C || !LABS) return
+  var el = C.el, esc = C.esc
+
+  /* ================================================================== *
+   *  MOOD ROWS: Comedy / Thriller / Family / Live Now on Home
+   * ================================================================== */
+  var MOODS = [
+    { id: 'comedy', title: 'Comedy', pill: 'HASI', desc: 'Halka-phulka hasi-mazak', rx: /(^|\s)(comedy|funny|hasi|hasya|majak|majja|sitcom|laugh|laughs|comic|comics|kapil)(\s|$)|comedy central|sab tv|tarang|comedy nights|comedy circus/i, catRx: /comedy|entertainment|movies|general/i, fillRx: /comedy|entertainment|movies|kids|general/i },
+    { id: 'thriller', title: 'Thriller', pill: 'SUSPENSE', desc: 'Crime, suspense aur thrill', rx: /(^|\s)(thriller|crime|suspense|mystery|detective|murder|khoon|jasoos|darr|dar|horror|action|mystery)(\s|$)|crime patrol|savdhaan|cid|adalam|star gold|sony max|zee cinema|star movies|hbo|and flix|movies now|b4u|minisode|utv action/i, catRx: /movies|action|thriller|crime|drama|entertainment/i, fillRx: /movies|action|drama|entertainment|general/i },
+    { id: 'family', title: 'Family', pill: 'PARIVAR', desc: 'Ghar-parivar ke liye family-safe picks', rx: /(^|\s)(family|parivar|ghar|gharwale|kids|kid|children|cartoon|cartoons|comedy|drama|devotional|bhakti|sanskar|festival)(\s|$)|star plus|zee tv|colors|sony sab|sab tv|star bharat|rishtey|dangal|shemaroo|cartoon network|pogo|nick|disney|hungama|chhota bheem|motu|patlu/i, catRx: /family|kids|devotional|comedy|entertainment|drama|general/i, fillRx: /kids|family|devotional|comedy|entertainment|movies|general/i },
+    { id: 'livenow', title: 'Live Now', pill: 'AAJ', desc: 'Abhi TV par chal rahe programmes', live: true, rx: /(^|\s)(live|news|cricket|sports|match|breaking|live now)(\s|$)/i, catRx: /news|sports|entertainment|movies|general/i },
+  ]
+  function moodById(id) { for (var i = 0; i < MOODS.length; i++) if (MOODS[i].id === id) return MOODS[i]; return null }
+  function moodWhy(rec, m) {
+    var name = String(rec.name || '').toLowerCase()
+    var cat = String(rec.category || '').toLowerCase()
+    var prog = rec.program && rec.program.title ? String(rec.program.title).toLowerCase() : ''
+    if (m.live) {
+      if (!rec.program || !rec.program.title) return null
+      var s = 10 + (m.catRx && m.catRx.test(cat) ? 2 : 0) + (m.rx.test(prog) || m.rx.test(name) ? 2 : 0)
+      return { score: s, why: String(rec.program.title).slice(0, 42) }
+    }
+    var sc = 0, why = ''
+    if (m.rx.test(name)) { sc += 6; why = m.title }
+    if (prog && m.rx.test(prog)) { sc += 8; why = String(rec.program.title).slice(0, 42) }
+    if (m.catRx && m.catRx.test(cat)) { sc += 3; if (!why) why = rec.category || m.title }
+    if (m.rx.test(cat)) { sc += 4; if (!why) why = m.title }
+    return sc > 0 ? { score: sc, why: why } : null
+  }
+  function moodMatch(rec, moodId) {
+    var m = moodById(moodId)
+    if (!m) return null
+    return moodWhy(rec, m)
+  }
+
+  var epgCache = {}
+  function epgNow(id) {
+    id = String(id)
+    var now = Date.now()
+    var c = epgCache[id]
+    if (c && now - c.at < 15000) return c.val
+    var val = null
+    try {
+      var t = window.__luciferTuner
+      if (t && typeof t.nowNext === 'function') {
+        var r = t.nowNext(id)
+        if (r && r.now && r.now.title) val = { title: String(r.now.title), start: r.now.start, end: r.now.end }
+      }
+    } catch (e) { val = null }
+    epgCache[id] = { at: now, val: val }
+    return val
+  }
+  function inferCategory(name, hint) {
+    if (hint) return hint
+    name = String(name || '')
+    if (/sports|star sports|sony ten|espn|willow|dd sports|ten sports|sports18/i.test(name)) return 'Sports'
+    if (/movies?|cinema|hbo|star gold|sony max|and flix|b4u|ktv|goldmines|shemaroo|dangal/i.test(name)) return 'Movies'
+    if (/kids|cartoon|pogo|nick|disney|hungama|chhota bheem|motu|patlu/i.test(name)) return 'Kids'
+    if (/news|aaj tak|ndtv|republic|news18|abp|india today|zee news|times now/i.test(name)) return 'News'
+    if (/music|9xm|9x jalwa|zoom|vh1|b4u music/i.test(name)) return 'Music'
+    if (/bhakti|aastha|sanskar|shraddha|sadhna|divya|vedic|devotion/i.test(name)) return 'Devotional'
+    if (/comedy|sab tv|tarang/i.test(name)) return 'Comedy'
+    return 'Entertainment'
+  }
+  function collectMoodRecords() {
+    var v = window.__v
+    if (!v) return []
+    var metaById = {}
+    try {
+      var lib = window.__luciferLibrary
+      if (lib && lib._test && typeof lib._test.metas === 'function') {
+        var metas = lib._test.metas() || []
+        for (var mi = 0; mi < metas.length; mi++) metaById[String(metas[mi].id)] = metas[mi]
+      }
+    } catch (e) { /* ignore */ }
+    var seen = {}, list = [], hintById = {}
+    function add(arr, hint) {
+      if (!Array.isArray(arr)) return
+      for (var i = 0; i < arr.length; i++) {
+        var ch = arr[i]
+        if (!ch || ch.id == null) continue
+        var id = String(ch.id)
+        if (hint && !hintById[id]) hintById[id] = hint
+        if (seen[id]) continue
+        seen[id] = 1
+        list.push(ch)
+      }
+    }
+    try { add(v.Catalog && v.Catalog.playableChannels ? v.Catalog.playableChannels() : []) } catch (e) { /* ignore */ }
+    try { add(v.Free && v.Free.shown ? v.Free.shown : []) } catch (e) { /* ignore */ }
+    try { add(v.Catalog && v.Catalog.freeChannels ? v.Catalog.freeChannels() : []) } catch (e) { /* ignore */ }
+    try { add(v.Catalog && v.Catalog.all ? v.Catalog.all : []) } catch (e) { /* ignore */ }
+    try {
+      var secs = v.homeSections ? v.homeSections() : []
+      for (var si = 0; si < secs.length; si++) add(secs[si].list, secs[si].name)
+    } catch (e) { /* ignore */ }
+    var out = []
+    for (var k = 0; k < list.length; k++) {
+      var ch = list[k]
+      var id2 = String(ch.id)
+      var meta = metaById[id2] || null
+      var name = String((meta && meta.name) || ch.name || 'Channel')
+      var category = (meta && meta.category && meta.category !== 'General' ? meta.category : '') || inferCategory(name, hintById[id2] || ch.category || ch.cat || '')
+      var rec = {
+        id: id2, name: name, category: String(category || 'Entertainment'),
+        language: String((meta && meta.language) || ch.lg || ch.language || ''),
+        quality: String((meta && meta.quality) || (/\b(HD|FHD|1080|720)\b/i.test(name) ? 'HD' : 'SD')),
+        vod: !!(meta && meta.vod), sources: (meta && meta.sources) || [], ch: ch,
+        program: null,
+      }
+      if (!rec.vod) rec.program = epgNow(id2)
+      out.push(rec)
+    }
+    return out
+  }
+  function buildMoodRows(records) {
+    var out = []
+    for (var mi = 0; mi < MOODS.length; mi++) {
+      var m = MOODS[mi]
+      var scored = []
+      for (var ri = 0; ri < records.length; ri++) {
+        var rec = records[ri]
+        if (m.live && rec.vod) continue
+        var w = moodWhy(rec, m)
+        if (w) scored.push({ rec: rec, score: w.score, why: w.why, idx: ri })
+      }
+      scored.sort(function (a, b) { return b.score - a.score || a.idx - b.idx })
+      var picked = [], used = {}
+      for (var i = 0; i < scored.length && picked.length < 14; i++) { used[scored[i].rec.id] = 1; picked.push({ rec: scored[i].rec, why: scored[i].why, score: scored[i].score }) }
+      if (picked.length < 6) {
+        for (var fi = 0; fi < records.length && picked.length < 8; fi++) {
+          var r2 = records[fi]
+          if (used[r2.id]) continue
+          if (m.live) {
+            if (r2.vod) continue
+            used[r2.id] = 1; picked.push({ rec: r2, why: 'Live channel', score: 1 })
+          } else if (!r2.vod && m.fillRx && m.fillRx.test(String(r2.category || '') + ' ' + String(r2.name || ''))) {
+            used[r2.id] = 1; picked.push({ rec: r2, why: r2.category || 'Pick', score: 1 })
+          }
+        }
+      }
+      if (picked.length < 6 && !m.live) {
+        for (var ai = 0; ai < records.length && picked.length < 8; ai++) {
+          var r3 = records[ai]
+          if (used[r3.id] || r3.vod) continue
+          used[r3.id] = 1; picked.push({ rec: r3, why: r3.category || 'Pick', score: 1 })
+        }
+      }
+      out.push({ id: m.id, title: m.title, pill: m.pill, desc: m.desc, items: picked })
+    }
+    return out
+  }
+  var moodCache = { at: 0, sig: '', rows: null, records: [] }
+  function getMoodRows(force) {
+    var now = Date.now()
+    if (!force && moodCache.rows && now - moodCache.at < 5000) return moodCache.rows
+    moodCache.records = collectMoodRecords()
+    moodCache.rows = buildMoodRows(moodCache.records)
+    moodCache.at = now
+    return moodCache.rows
+  }
+  function rowsPublic(rows) {
+    return (rows || []).map(function (r) {
+      return { id: r.id, title: r.title, pill: r.pill, channels: r.items.map(function (it) { return { id: it.rec.id, name: it.rec.name, category: it.rec.category, quality: it.rec.quality, why: it.why, program: it.rec.program ? it.rec.program.title : '', score: it.score } }) }
+    })
+  }
+  function gradientFor(id) {
+    var x = 0, s = String(id)
+    for (var i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) | 0
+    x = Math.abs(x)
+    var a = x % 360, b = (a + 60 + (x % 90)) % 360
+    return 'radial-gradient(ellipse at 28% 30%,hsla(' + a + ',70%,45%,.55),rgba(0,0,0,0) 60%),radial-gradient(ellipse at 78% 70%,hsla(' + b + ',65%,40%,.5),rgba(0,0,0,0) 62%),linear-gradient(135deg,hsl(' + a + ',35%,14%),hsl(' + b + ',40%,9%))'
+  }
+  var moodWrap = null, moodSig = '', moodTickAt = 0
+  function removeMoodWrap() {
+    if (moodWrap && moodWrap.parentNode) moodWrap.parentNode.removeChild(moodWrap)
+    moodWrap = null; moodSig = ''
+  }
+  function revealMoodCard(card) {
+    try {
+      var sec = card.closest('.vs-mood-row'), wrap = card.closest('.vs-mood-wrap')
+      if (!sec || !wrap) return
+      var strip = sec.querySelector('.vs-mood-strip')
+      if (strip) { var x = card.offsetLeft || 0; strip.style.transition = 'transform .2s'; strip.style.transform = 'translateX(' + (-Math.max(0, x - 96 - 400)) + 'px)' }
+      var hcol = wrap.closest('.hcol')
+      if (hcol) { var y = (wrap.offsetTop || 0) + (sec.offsetTop || 0) + 790; hcol.style.transform = 'translateY(' + (-Math.max(0, y - 150)) + 'px)' }
+      var hd = document.querySelector('.screen .header')
+      if (hd) { hd.style.opacity = '0'; hd.style.pointerEvents = 'none' }
+    } catch (e) { /* ignore */ }
+  }
+  function openMoodChannel(rowId, chId) {
+    var rows = moodCache.rows || getMoodRows(true)
+    var row = null
+    for (var i = 0; i < rows.length; i++) if (rows[i].id === rowId) row = rows[i]
+    if (!row) return false
+    var item = null
+    for (var j = 0; j < row.items.length; j++) if (row.items[j].rec.id === String(chId)) item = row.items[j]
+    if (!item) return false
+    var chs = row.items.map(function (x) { return x.rec.ch }).filter(Boolean)
+    try {
+      var qg = window.__luciferQuickGuide
+      if (qg && qg.isOpen && qg.isOpen()) qg.close({ navigating: true })
+      window.__v.App.go('player', { id: item.rec.id, chs: chs, list: 'jio', from: { name: 'home', params: {} } })
+      return true
+    } catch (e) { try { C.toast('Channel open nahi hua') } catch (x) { /* ignore */ } ; return false }
+  }
+  function renderMoodsNow(force) {
+    if (!C.cfg().moodRows) { removeMoodWrap(); return false }
+    var screen = document.querySelector('.screen')
+    if (!screen || !screen.querySelector('.hscroll') || screen.classList.contains('player')) { removeMoodWrap(); return false }
+    if (document.querySelector('.dlg-bg')) return !!moodWrap
+    var hcol = screen.querySelector('.hcol')
+    if (!hcol) { removeMoodWrap(); return false }
+    var rowsHost = null
+    for (var i = 0; i < hcol.children.length; i++) {
+      var chd = hcol.children[i]
+      if (chd.classList && chd.classList.contains('hero')) continue
+      if (chd.querySelector && chd.querySelector('.sec')) { rowsHost = chd; break }
+    }
+    if (!rowsHost) {
+      for (var k = 0; k < hcol.children.length; k++) if (hcol.children[k] !== hcol.querySelector('.hero')) { rowsHost = hcol.children[k]; break }
+    }
+    if (!rowsHost) return false
+    var hasAppSec = false
+    for (var di = 0; di < rowsHost.children.length; di++) { var dc = rowsHost.children[di]; if (dc.classList && dc.classList.contains('sec') && !dc.classList.contains('vs-mood-row')) { hasAppSec = true; break } }
+    if (!hasAppSec) { removeMoodWrap(); return false }
+    var rows = getMoodRows(!!force)
+    var sig = rows.map(function (r) { return r.id + ':' + r.items.map(function (it) { return it.rec.id + (it.rec.program ? '~' + it.rec.program.title : '') }).join(',') }).join('|')
+    if (moodWrap && moodWrap.parentNode === rowsHost && moodSig === sig) return true
+    var active = document.activeElement
+    var focusedId = active && active.getAttribute ? active.getAttribute('data-labs-mood-ch') : ''
+    var focusRow = active && active.getAttribute ? active.getAttribute('data-mood-row') : ''
+    if (moodWrap && moodWrap.parentNode) moodWrap.parentNode.removeChild(moodWrap)
+    moodWrap = document.createElement('div')
+    moodWrap.className = 'vs-mood-wrap'
+    moodWrap.innerHTML =
+      '<div class="vs-mood-hero"><div><h1>Aaj kya dekhun?</h1><p>Mood ke hisaab se curated rows — Comedy, Thriller, Family aur abhi Live Now.</p></div></div>' +
+      '<div class="vs-mood-rows">' + rows.map(function (r) {
+        if (!r.items.length) return ''
+        return '<div class="vs-mood-row" data-mood-row="' + esc(r.id) + '"><h2>' + esc(r.title) + ' <span class="vs-mood-pill">' + esc(r.pill) + '</span></h2><div class="vs-mood-strip">' + r.items.map(function (it) {
+          var rec = it.rec
+          var sub = rec.category + (rec.quality ? ' · ' + rec.quality : '')
+          var now = rec.program && rec.program.title ? '<div class="vs-mood-now">Now: ' + esc(String(rec.program.title).slice(0, 44)) + '</div>' : ''
+          return '<div class="card vs-mood-card" data-f role="button" tabindex="0" data-labs-mood-ch="' + esc(rec.id) + '" data-mood-row="' + esc(r.id) + '" style="background:' + gradientFor(rec.id) + '">' +
+            '<div class="shade"></div><div class="tl"><span class="live">LIVE</span></div>' +
+            '<div class="vs-mood-why">' + esc(String(it.why || r.title).slice(0, 34)) + '</div>' +
+            '<div class="foot"><div class="t"><div class="a1">' + esc(rec.name) + '</div><div class="a2">' + esc(sub) + '</div>' + now + '</div></div></div>'
+        }).join('') + '</div></div>'
+      }).join('') + '</div>'
+    rowsHost.insertBefore(moodWrap, rowsHost.firstChild)
+    moodSig = sig
+    var cards = moodWrap.querySelectorAll('.vs-mood-card')
+    for (var c = 0; c < cards.length; c++) {
+      ;(function (card) {
+        card.addEventListener('vfocus', function () { revealMoodCard(card) })
+      })(cards[c])
+    }
+    if (!moodWrap.__labsClick) {
+      moodWrap.__labsClick = true
+      moodWrap.addEventListener('click', function (ev) {
+        var t = ev.target
+        while (t && t !== moodWrap) {
+          if (t.getAttribute && t.getAttribute('data-labs-mood-ch')) {
+            ev.preventDefault(); ev.stopPropagation()
+            openMoodChannel(t.getAttribute('data-mood-row'), t.getAttribute('data-labs-mood-ch'))
+            return
+          }
+          t = t.parentNode
+        }
+      })
+    }
+    if (focusedId) {
+      var again = moodWrap.querySelector('[data-labs-mood-ch="' + focusedId.replace(/"/g, '') + '"]')
+      if (again) setTimeout(function () { C.focusEl(again) }, 20)
+    }
+    return true
+  }
+  // Reset the scroll/header when focus moves back to the hero.
+  document.addEventListener('vfocus', function (ev) {
+    var t = ev.target
+    if (!t || !t.closest) return
+    if (t.closest('.hero')) {
+      var hcol = document.querySelector('.screen .hcol')
+      if (hcol) hcol.style.transform = 'translateY(0)'
+      var hd = document.querySelector('.screen .header')
+      if (hd) { hd.style.opacity = ''; hd.style.pointerEvents = '' }
+    }
+  }, true)
+  C.onTick(function () {
+    var now = Date.now()
+    if (now - moodTickAt < 700) return
+    moodTickAt = now
+    try { renderMoodsNow(false) } catch (e) { /* ignore */ }
+  })
+
+  window.__luciferMoods = {
+    rows: function () { return rowsPublic(getMoodRows(true)) },
+    refresh: function () { epgCache = {}; return rowsPublic(getMoodRows(true)) },
+    openChannel: openMoodChannel,
+    state: function () {
+      var rows = moodCache.rows || []
+      return { enabled: !!C.cfg().moodRows, injected: !!(moodWrap && moodWrap.parentNode), title: 'Aaj kya dekhun?', rows: rows.map(function (r) { return { id: r.id, title: r.title, count: r.items.length } }) }
+    },
+    _test: { matchMood: moodMatch, buildRows: buildMoodRows, moodDefs: function () { return MOODS.map(function (m) { return { id: m.id, title: m.title } }) }, render: function () { return renderMoodsNow(true) }, reveal: revealMoodCard, epgClear: function () { epgCache = {} } },
+  }
+  LABS.moods = window.__luciferMoods
+
+  /* ================================================================== *
+   *  MINI PLAYER EVERYWHERE: keep live video in the corner on Guide / Settings / other screens
+   * ================================================================== */
+  var mini = null
+  function findChannel(id) {
+    var v = window.__v
+    if (!v || !v.Catalog) return null
+    var idStr = String(id)
+    var pools = []
+    try { pools.push(v.Catalog.playableChannels && v.Catalog.playableChannels()) } catch (e) { /* ignore */ }
+    try { pools.push(v.Catalog.freeChannels && v.Catalog.freeChannels()) } catch (e) { /* ignore */ }
+    try { pools.push(v.Catalog.all) } catch (e) { /* ignore */ }
+    try { pools.push(v.Free && v.Free.shown) } catch (e) { /* ignore */ }
+    for (var i = 0; i < pools.length; i++) {
+      var arr = pools[i]; if (!Array.isArray(arr)) continue
+      for (var j = 0; j < arr.length; j++) if (arr[j] && String(arr[j].id) === idStr) return arr[j]
+    }
+    return null
+  }
+  function capturePlayer(app) {
+    var ch = null
+    try { if (window.__luciferPlayerBridge && typeof window.__luciferPlayerBridge.current === 'function') ch = window.__luciferPlayerBridge.current() } catch (e) { ch = null }
+    if (!ch) { try { if (app.params && app.params.id != null) ch = findChannel(app.params.id) } catch (e) { /* ignore */ } }
+    if (!ch || ch.id == null) return null
+    var vid = null
+    try { if (window.__luciferPlayerBridge && window.__luciferPlayerBridge.video) vid = window.__luciferPlayerBridge.video } catch (e) { vid = null }
+    if (!vid) vid = document.querySelector('.screen.player video')
+    if (!vid) return null
+    var dur = Number(vid.duration)
+    return {
+      ch: ch,
+      params: app.params ? JSON.parse(JSON.stringify(app.params, function (k, val) { return k === 'chs' ? undefined : val })) : { id: ch.id },
+      chs: (app.params && Array.isArray(app.params.chs)) ? app.params.chs.slice() : null,
+      position: isFinite(vid.currentTime) ? vid.currentTime : 0,
+      duration: isFinite(dur) ? dur : 0,
+      live: !isFinite(dur) || dur === 0 || vid.duration === Infinity,
+      paused: !!vid.paused,
+      muted: !!vid.muted,
+      volume: isFinite(vid.volume) ? vid.volume : 1,
+    }
+  }
+  function destroyMini(silent) {
+    if (!mini) return
+    var m = mini
+    mini = null
+    try { if (m.player && typeof m.player.stop === 'function') m.player.stop() } catch (e) { /* ignore */ }
+    try { if (m.video) { m.video.pause(); m.video.removeAttribute('src'); try { m.video.load() } catch (e) { /* ignore */ } } } catch (e) { /* ignore */ }
+    try { if (m.wrap && m.wrap.parentNode) m.wrap.parentNode.removeChild(m.wrap) } catch (e) { /* ignore */ }
+    if (!silent) { /* quiet */ }
+  }
+  function startMini(cap) {
+    if (!cap || !cap.ch) return null
+    if (!C.cfg().miniEverywhere) return null
+    destroyMini(true)
+    var wrap = el('div', 'vs-mini vs-labs-mini')
+    wrap.setAttribute('data-labs-mini', '1')
+    wrap.innerHTML =
+      '<video playsinline autoplay preload="auto" muted="' + (cap.muted ? 'muted' : '') + '"></video>' +
+      '<div class="vs-mini-bar"><div class="vs-mini-dot"></div><div class="vs-mini-title">' + esc(cap.ch.name || 'Live') + '</div>' +
+        '<div class="vs-mini-btn" data-mini-act="restore" role="button" tabindex="0">Restore</div>' +
+        '<div class="vs-mini-btn" data-mini-act="close" role="button" tabindex="0" aria-label="Close mini player">✕</div></div>'
+    ;(document.body || document.documentElement).appendChild(wrap)
+    var video = wrap.querySelector('video')
+    var m = { id: String(cap.ch.id), name: String(cap.ch.name || ''), ch: cap.ch, cap: cap, wrap: wrap, video: video, player: null, startedAt: Date.now() }
+    mini = m
+    wrap.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation()
+      var t = ev.target
+      while (t && t !== wrap) {
+        if (t.getAttribute && t.getAttribute('data-mini-act') === 'restore') { restoreMini(); return }
+        if (t.getAttribute && t.getAttribute('data-mini-act') === 'close') { destroyMini(); return }
+        t = t.parentNode
+      }
+      if (ev.target === video) { try { if (video.paused) video.play(); else video.pause() } catch (e) { /* ignore */ } }
+    })
+    video.addEventListener('error', function () { if (mini === m) { wrap.classList.add('is-error'); try { C.toast('Mini player stream error') } catch (e) { /* ignore */ } } })
+    var v = window.__v
+    try {
+      if (v && typeof v.resolve === 'function' && typeof v.previewPlayer === 'function') {
+        Promise.resolve(v.resolve(cap.ch)).then(function (info) {
+          if (mini !== m) return
+          try {
+            m.player = v.previewPlayer(video)
+            if (m.player && typeof m.player.load === 'function') m.player.load(cap.ch, info)
+            if (cap.position > 1 && !cap.live) {
+              var seekOnce = function () { try { if (isFinite(video.duration) && video.duration > 0) video.currentTime = Math.min(cap.position, Math.max(0, video.duration - 1)) } catch (e) { /* ignore */ } }
+              if (video.readyState >= 1) seekOnce(); else video.addEventListener('loadedmetadata', seekOnce, { once: true })
+            }
+            if (cap.volume >= 0 && cap.volume <= 1) { try { video.volume = cap.volume } catch (e) { /* ignore */ } }
+            if (!cap.paused) {
+              var pr = video.play()
+              if (pr && pr.catch) pr.catch(function () { try { video.muted = true; video.play().catch(function () { /* ignore */ }) } catch (e) { /* ignore */ } })
+            } else { video.pause() }
+          } catch (e) { /* ignore */ }
+        }).catch(function () { /* ignore */ })
+      } else {
+        video.src = String(cap.ch.url || '')
+        if (!cap.paused) video.play().catch(function () { /* ignore */ })
+      }
+    } catch (e) { /* ignore */ }
+    return m
+  }
+  function restoreMini() {
+    if (!mini) return false
+    var m = mini
+    var params = m.cap && m.cap.params ? JSON.parse(JSON.stringify(m.cap.params)) : { id: m.id }
+    params.id = m.id
+    if (m.cap && Array.isArray(m.cap.chs)) params.chs = m.cap.chs.slice()
+    destroyMini(true)
+    try { window.__v.App.go('player', params); return true } catch (e) { return false }
+  }
+  // Mini Player Everywhere targets browsing screens (Guide / Settings and settings sub-screens), not Home.
+  var MINI_TARGETS = { settings: 1, guide: 1, favs: 1, search: 1, vstvpro: 1, vschameleon: 1, vsfamily: 1, vslabs: 1, vsparental: 1 }
+  function installMiniHook(app) {
+    if (!app || app.__labsMiniHooked) return
+    app.__labsMiniHooked = true
+    var orig = app.go
+    app.go = function (name, params) {
+      var prevName = app.name, prevParams = app.params
+      var cap = null
+      if (prevName === 'player' && name !== 'player') { try { cap = capturePlayer(app) } catch (e) { cap = null } }
+      var ret = orig.apply(this, arguments)
+      try {
+        if (name === 'player' && app.name === 'player') destroyMini(true)
+        else if (cap && app.name !== 'player' && C.cfg().miniEverywhere && !C.parentalLocked() && MINI_TARGETS[app.name]) startMini(cap)
+        else if (mini && app.name === 'home') destroyMini(true)
+      } catch (e) { /* ignore */ }
+      return ret
+    }
+  }
+  C.whenApp(installMiniHook)
+  function onMiniKey(ev) {
+    if (!mini || !ev || C.hasModal() || C.parentalLocked()) return
+    if (C.isTyping(ev)) return
+    try { if (window.__luciferQuickGuideActive || (window.__luciferQuickGuide && window.__luciferQuickGuide.isOpen && window.__luciferQuickGuide.isOpen())) return } catch (e) { /* ignore */ }
+    var app = window.__v && window.__v.App
+    if (!app || app.name === 'player') return
+    // Only restore on the main Settings screen, and never steal Back from another overlay/dialog.
+    if (app.name !== 'settings' || !document.querySelector('.set-main') || document.querySelector('.dlg-bg') || document.querySelector('.vs-p1-safe') || document.querySelector('.vs-appearance-screen')) return
+    if (C.isBackKey(ev)) {
+      try { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation() } catch (e) { /* ignore */ }
+      restoreMini()
+    }
+  }
+  window.addEventListener('keydown', onMiniKey, true)
+  C.onTick(function () {
+    if (mini && (!C.cfg().miniEverywhere || C.parentalLocked())) destroyMini(true)
+    if (mini) {
+      var app = window.__v && window.__v.App
+      if (app && app.name === 'player' && !window.__luciferQuickGuideActive) destroyMini(true)
+    }
+  })
+
+  window.__luciferMini = {
+    state: function () {
+      return mini ? { active: true, id: mini.id, name: mini.name, paused: mini.video ? !!mini.video.paused : true, readyState: mini.video ? mini.video.readyState : 0, currentTime: mini.video ? Number(mini.video.currentTime || 0) : 0, hasPlayer: !!mini.player, video: mini.video } : { active: false }
+    },
+    restore: restoreMini,
+    close: function () { destroyMini(true); return true },
+    _test: { capture: function () { return capturePlayer(window.__v.App) }, start: startMini },
+  }
+  LABS.mini = window.__luciferMini
+})();
+/* LUCIFER_LABS_MOODS_END */
+
+/* LUCIFER_LABS_SEARCH_BEGIN */
+/* Lucifer Labs - Universal Search 3.0: natural language + voice queries ("family ko comedy", "aaj ka cricket")
+ * across channels, EPG now/next and VOD sources, with an inline Universal Search panel. */
+;(function () {
+  var C = window.__labsCore, LABS = window.__luciferLabs
+  if (!C || !LABS) return
+  var esc = C.esc
+  var GENRES = [
+    { id: 'comedy', label: 'Comedy', rx: /(^|\s)(comedy|funny|hasi|hasya|majak|majja|laugh|laughs|comic|comics|sitcom)(\s|$)|comedy central|sab tv|tarang|comedy nights|kapil/i },
+    { id: 'thriller', label: 'Thriller', rx: /(^|\s)(thriller|crime|suspense|mystery|detective|murder|khoon|jasoos|darr|horror)(\s|$)|crime patrol|savdhaan|\bcid\b|adalam|star gold|sony max|zee cinema|star movies|hbo|and flix|minisode|utv action/i },
+    { id: 'family', label: 'Family', rx: /(^|\s)(family|parivar|ghar|gharwale|kids|kid|children|cartoon|cartoons|comedy|drama|devotional|bhakti|sanskar|festival)(\s|$)|star plus|zee tv|colors|sony sab|sab tv|star bharat|rishtey|dangal|shemaroo|cartoon network|pogo|nick|disney|hungama|chhota bheem|motu|patlu/i },
+    { id: 'kids', label: 'Kids', rx: /(^|\s)(kids|kid|children|cartoon|cartoons|toon|animation|anime|bacche|bacchon|bachchon)(\s|$)|cartoon network|pogo|nick|disney|hungama|chhota bheem|motu|patlu|doraemon|pokemon|shin chan|ben 10/i },
+    { id: 'action', label: 'Action', rx: /(^|\s)(action|fight|masala|dhamaka)(\s|$)|utv action|star gold|sony max|and pictures|zee cinema|star movies|hbo/i },
+    { id: 'romance', label: 'Romance', rx: /(^|\s)(romance|romantic|love|pyaar|pyar|ishq)(\s|$)|star gold romance|romedy|zee bollywood|colors cineplex|sony wah/i },
+    { id: 'drama', label: 'Drama', rx: /(^|\s)(drama|emotional|kahani|story)(\s|$)|star plus|zee tv|sony entertainment|colors|star bharat|dangal|shemaroo|rishtey|and tv/i },
+    { id: 'horror', label: 'Horror', rx: /(^|\s)(horror|bhooth|bhoot|darawana|haunted)(\s|$)|star gold thrills|utv action|zee cinema|star movies|hbo/i },
+    { id: 'devotional', label: 'Devotional', rx: /(^|\s)(bhakti|bhajan|devotional|mandir|god|aarti|spiritual)(\s|$)|aastha|sanskar|shraddha|sadhna|divya|jinvani|vedic|peace of mind|bhaithak/i },
+    { id: 'music', label: 'Music', rx: /(^|\s)(music|songs?|gaana|gana|remix)(\s|$)|9xm|9x jalwa|zoom|vh1|b4u music|mastiii|music india|dil se/i },
+    { id: 'news', label: 'News', rx: /(^|\s)(news|khabar|khabrein|samachar|headlines)(\s|$)|aaj tak|ndtv|republic|times now|news18|abp|india today|zee news|india tv|tv9|news24|wion|al jazeera|bbc|cnn/i },
+    { id: 'sports', label: 'Sports', rx: /(^|\s)(sports?|cricket|football|soccer|tennis|kabaddi|khel|match|league)(\s|$)|star sports|sony sports|sony ten|espn|willow|eurosport|dd sports|sports18|ten sports|1sports|premier sports|fifa|nba/i },
+    { id: 'movies', label: 'Movies', rx: /(^|\s)(movies?|film|films|cinema|picture|bollywood|hollywood)(\s|$)|star gold|sony max|b4u movies|b4u kadak|zee cinema|zee bollywood|and flix|and prive|and pictures|hbo|star movies|movies now|goldmines|shemaroo|dangal|wow cinema/i },
+  ]
+  var GENRE_RX = {}
+  GENRES.forEach(function (g) { GENRE_RX[g.id] = g.rx })
+  var GENRE_LABEL = {}
+  GENRES.forEach(function (g) { GENRE_LABEL[g.id] = g.label })
+  var AUDIENCE_RX = [
+    { id: 'family', rx: /(^|\s)(family|parivar|gharwale|ghar ke|family ke|for family)(\s|$)/ },
+    { id: 'kids', rx: /(^|\s)(kids|kid|children|bacche|bacchon|bachchon|cartoon)(\s|$)/ },
+  ]
+  var LANG_RX = /\b(hindi|english|tamil|telugu|bengali|marathi|punjabi|gujarati|kannada|malayalam|urdu)\b/
+  var LIVE_RX = /(^|\s)(aaj|today|abhi|now|live|right now|on air|running|chal raha|chal rahi|current)(\s|$)/
+  var COMMAND_RX = /(^|\s)(dikhao|dikha|chalao|chala|lagao|laga|dekhun|dekhna|dekhne|ko|ke|liye|for|play|show|watch|open|put|start)(\s|$)/
+  var STOP = { ko: 1, ke: 1, ki: 1, ka: 1, liye: 1, dikhao: 1, dikha: 1, chalao: 1, chala: 1, lagao: 1, laga: 1, dekhun: 1, dekhna: 1, dekhne: 1, please: 1, kuch: 1, kya: 1, de: 1, do: 1, wala: 1, wali: 1, for: 1, me: 1, mein: 1, par: 1, se: 1, on: 1, some: 1, good: 1, best: 1, show: 1, shows: 1, play: 1, watch: 1, open: 1, put: 1, start: 1, i: 1, want: 1, to: 1, the: 1, a: 1, an: 1, and: 1, aur: 1, ya: 1, with: 1, aaj: 1, today: 1, abhi: 1, now: 1, live: 1, right: 1, running: 1, current: 1, family: 1, kids: 1, kid: 1, comedy: 1, funny: 1, thriller: 1, suspense: 1, cricket: 0, football: 0 }
+  var TOPIC_WORDS = { cricket: 1, football: 1, soccer: 1, tennis: 1, kabaddi: 1 }
+
+  function parse(query) {
+    var q = String(query == null ? '' : query).toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').replace(/\s+/g, ' ').trim()
+    var out = { query: String(query == null ? '' : query), norm: q, genres: [], audiences: [], live: false, language: '', keywords: [], nl: false, interpreted: false, label: '', tags: [] }
+    if (!q) { out.label = 'Search'; return out }
+    var seen = {}
+    AUDIENCE_RX.forEach(function (a) {
+      if (a.rx.test(q) && !seen[a.id]) { seen[a.id] = 1; out.audiences.push(a.id); out.tags.push(a.id === 'family' ? 'Family' : 'Kids'); out.genres.push(a.id) }
+    })
+    GENRES.forEach(function (g) {
+      if (g.id === 'family' || g.id === 'kids') return // covered by audiences for query intent
+      if (g.rx.test(q) && !seen[g.id]) { seen[g.id] = 1; out.genres.push(g.id); out.tags.push(g.label) }
+    })
+    out.live = LIVE_RX.test(q)
+    var lm = LANG_RX.exec(q)
+    if (lm) out.language = lm[1]
+    var toks = q.split(' ').filter(Boolean)
+    toks.forEach(function (t) {
+      if (STOP[t] === 1) return
+      if (TOPIC_WORDS[t]) { out.keywords.push(t); if (!seen.sports) { seen.sports = 1; out.genres.push('sports') } return }
+      if (seen[t]) return
+      if (t.length < 3) return
+      if (out.language === t) return
+      if (seen[t]) return
+      // genre labels already captured; skip plain genre words
+      for (var i = 0; i < GENRES.length; i++) if (GENRES[i].id === t) return
+      out.keywords.push(t)
+    })
+    out.keywords = out.keywords.filter(function (v, i, a) { return a.indexOf(v) === i })
+    var naturalVerb = COMMAND_RX.test(q)
+    out.nl = !!(out.genres.length || out.live || out.language || naturalVerb || out.keywords.length && out.audiences.length)
+    out.interpreted = out.nl
+    var labels = []
+    if (out.live) labels.push('Live now')
+    if (out.language) labels.push(out.language.charAt(0).toUpperCase() + out.language.slice(1))
+    if (out.audiences.indexOf('family') >= 0) labels.push('Family')
+    if (out.audiences.indexOf('kids') >= 0) labels.push(out.kids = 'Kids')
+    var cricket = out.keywords.indexOf('cricket') >= 0, football = out.keywords.indexOf('football') >= 0 || out.keywords.indexOf('soccer') >= 0
+    out.genres.forEach(function (g) {
+      if (g === 'sports' && cricket) { labels.push('Cricket') }
+      else if (g === 'sports' && football) { labels.push('Football') }
+      else if (g === 'family' || g === 'kids') { /* already in labels */ }
+      else labels.push(GENRE_LABEL[g] || g)
+    })
+    out.keywords.forEach(function (k) { if (!TOPIC_WORDS[k] && out.genres.length === 0 && out.audiences.length === 0) labels.push(k.charAt(0).toUpperCase() + k.slice(1)) })
+    out.label = labels.join(' · ') || out.keywords.slice(0, 2).join(' ')
+    if (!out.label) out.label = 'Search'
+    return out
+  }
+
+  function recHay(rec) { return String(rec.name || '') + ' ' + String(rec.category || '') + ' ' + String(rec.language || '') }
+  function recProg(rec) { return rec.program && rec.program.title ? String(rec.program.title) : '' }
+  function scoreRecord(rec, p) {
+    if (!rec) return null
+    if (p.live && rec.vod) return null
+    var name = String(rec.name || '').toLowerCase(), cat = String(rec.category || '').toLowerCase(), lang = String(rec.language || '').toLowerCase()
+    var prog = recProg(rec).toLowerCase()
+    var hay = name + ' ' + cat + ' ' + lang + ' ' + prog
+    var sc = 0, genreHit = 0, firstWhy = ''
+    if (p.live) {
+      if (rec.program && rec.program.title) { sc += 6; firstWhy = recProg(rec).slice(0, 40) } else sc += 1
+    }
+    if (p.language) {
+      if (lang === p.language) sc += 5; else if (hay.indexOf(p.language) >= 0) sc += 3
+    }
+    for (var gi = 0; gi < p.genres.length; gi++) {
+      var gid = p.genres[gi], rx = GENRE_RX[gid]; if (!rx) continue
+      if (rx.test(hay)) { genreHit++; sc += 5; if (prog && rx.test(prog)) sc += 3; if (!firstWhy) firstWhy = GENRE_LABEL[gid] || gid }
+    }
+    if (p.genres.length && !genreHit && !p.keywords.length) return null
+    var kwHit = 0
+    for (var ki = 0; ki < p.keywords.length; ki++) {
+      var kw = p.keywords[ki], hit = 0
+      if (prog && prog.indexOf(kw) >= 0) { hit += 6; if (!firstWhy) firstWhy = recProg(rec).slice(0, 40) }
+      if (name.indexOf(kw) >= 0) { hit += 5; if (!firstWhy) firstWhy = String(rec.name || '').slice(0, 40) }
+      if (!hit && cat.indexOf(kw) >= 0) hit += 2
+      if (!hit && lang.indexOf(kw) >= 0) hit += 1
+      if (hit) { kwHit++; sc += hit }
+    }
+    if (p.genres.length && !genreHit && !kwHit) return null
+    if (!p.genres.length && p.keywords.length && !kwHit) return null
+    if (sc <= 0) return null
+    if (!firstWhy) firstWhy = p.live ? 'Live TV' : (rec.category || p.label || 'Match')
+    return { score: sc, why: firstWhy }
+  }
+  function runOnRecords(records, p) {
+    var out = []
+    for (var i = 0; i < records.length; i++) {
+      var rec = records[i]
+      if (!rec || rec.hidden || rec.blocked) continue
+      var r = scoreRecord(rec, p)
+      if (r) out.push({ rec: rec, score: r.score, why: r.why, idx: i })
+    }
+    out.sort(function (a, b) { return b.score - a.score || a.idx - b.idx })
+    return out.map(function (x) {
+      var rec = x.rec
+      return {
+        id: String(rec.id), name: String(rec.name || 'Channel'), category: String(rec.category || 'General'), language: String(rec.language || ''),
+        quality: String(rec.quality || ''), vod: !!rec.vod, sources: rec.sources || [], program: rec.program || null,
+        score: x.score, why: x.why, ch: rec.ch || null,
+      }
+    })
+  }
+
+  var epgCache = {}
+  function epgNow(id) {
+    id = String(id); var now = Date.now(); var c = epgCache[id]
+    if (c && now - c.at < 12000) return c.val
+    var val = null
+    try { var t = window.__luciferTuner; if (t && t.nowNext) { var r = t.nowNext(id); if (r && r.now && r.now.title) val = { title: String(r.now.title), start: r.now.start, end: r.now.end } } } catch (e) { val = null }
+    epgCache[id] = { at: now, val: val }
+    return val
+  }
+  function collectRecords() {
+    var v = window.__v; if (!v) return []
+    var chMap = {}
+    function scan(arr) { if (!Array.isArray(arr)) return; for (var i = 0; i < arr.length; i++) { var ch = arr[i]; if (ch && ch.id != null) chMap[String(ch.id)] = ch } }
+    try { scan(v.Catalog && v.Catalog.playableChannels && v.Catalog.playableChannels()) } catch (e) { /* ignore */ }
+    try { scan(v.Free && v.Free.shown) } catch (e) { /* ignore */ }
+    try { scan(v.Catalog && v.Catalog.freeChannels && v.Catalog.freeChannels()) } catch (e) { /* ignore */ }
+    try { scan(v.Catalog && v.Catalog.all) } catch (e) { /* ignore */ }
+    try { var secs = v.homeSections ? v.homeSections() : []; for (var s = 0; s < secs.length; s++) scan(secs[s].list) } catch (e) { /* ignore */ }
+    var metas = []
+    try { var lib = window.__luciferLibrary; if (lib && lib._test && lib._test.metas) metas = lib._test.metas() || [] } catch (e) { metas = [] }
+    var out = []
+    if (metas.length) {
+      for (var m = 0; m < metas.length; m++) {
+        var mm = metas[m]; var id = String(mm.id); var ch = chMap[id] || null
+        var rec = { id: id, name: mm.name, category: mm.category, language: mm.language, quality: mm.quality, vod: !!mm.vod, sources: mm.sources || [], blocked: !!mm.blocked, hidden: !!mm.hidden, ch: ch, program: null }
+        if (!rec.vod) rec.program = epgNow(id)
+        out.push(rec)
+      }
+      return out
+    }
+    Object.keys(chMap).forEach(function (id) {
+      var ch = chMap[id], name = String(ch.name || 'Channel')
+      var cat = (ch.category || ch.cat || 'Entertainment')
+      var rec2 = { id: id, name: name, category: cat, language: String(ch.lg || ch.language || ''), quality: /\bHD\b|1080|720/i.test(name) ? 'HD' : 'SD', vod: false, sources: [], ch: ch, program: epgNow(id) }
+      out.push(rec2)
+    })
+    return out
+  }
+  var searchCache = { q: '', at: 0, res: null, parsed: null }
+  function search(query, opts) {
+    var parsed = parse(query)
+    var records = opts && Array.isArray(opts.records) ? opts.records : collectRecords()
+    var results = runOnRecords(records, parsed)
+    return { parsed: parsed, results: results.slice(0, 24), total: results.length, recordCount: records.length }
+  }
+
+  /* ---------------- UI panel inside Powerful Search ---------------- */
+  var lastUi = { q: '', results: null, parsed: null, at: 0 }
+  var SUGGESTIONS = ['family ko comedy', 'aaj ka cricket', 'thriller suspense', 'kids cartoon']
+  var us3Timer = 0
+  function findSearchRoot() { return document.querySelector('.screen.vs-search-screen') || document.querySelector('.vs-search-screen') }
+  function removeUs3Panel() { var p = document.getElementById('vsUs3Panel'); if (p && p.parentNode) p.parentNode.removeChild(p) }
+  function removeUs3Hints() { var p = document.getElementById('vsUs3Hints'); if (p && p.parentNode) p.parentNode.removeChild(p) }
+  function applyInput(text) {
+    var inp = document.getElementById('vsScInput'); if (!inp) return false
+    inp.value = String(text == null ? '' : text).slice(0, 80)
+    try { inp.dispatchEvent(new Event('input', { bubbles: true })) } catch (e) { /* ignore */ }
+    return true
+  }
+  function ensureHints(root) {
+    var head = root.querySelector('.vs-sc-head'); if (!head) return null
+    var box = document.getElementById('vsUs3Hints')
+    if (!box) {
+      box = C.el('div', 'vs-us3-hints'); box.id = 'vsUs3Hints'
+      box.innerHTML = '<span>Universal Search 3.0:</span>' + SUGGESTIONS.map(function (s) {
+        return '<button type="button" class="vs-us3-chip" data-f role="button" data-us3-q="' + esc(s) + '" data-us3-key="q:' + esc(s) + '">' + esc(s) + '</button>'
+      }).join('') + '<button type="button" class="vs-us3-chip" data-f role="button" data-us3-key="voice" id="vsUs3Voice">🎤 Voice</button>'
+      head.appendChild(box)
+      box.addEventListener('click', function (ev) {
+        var t = ev.target
+        while (t && t !== box) {
+          if (t.getAttribute) {
+            if (t.id === 'vsUs3Voice') { ev.preventDefault(); ev.stopPropagation(); voiceStart(); return }
+            if (t.getAttribute('data-us3-q')) { ev.preventDefault(); ev.stopPropagation(); applyInput(t.getAttribute('data-us3-q')); setTimeout(function () { updateUi(true) }, 20); return }
+          }
+          t = t.parentNode
+        }
+      })
+    }
+    return box
+  }
+  function panelHtml(data, q) {
+    var parsed = data.parsed
+    var res = data.results
+    var cards = res.slice(0, 12).map(function (r) {
+      var meta = r.category + (r.language ? ' · ' + r.language : '') + (r.quality ? ' · ' + r.quality : '')
+      var now = r.program && r.program.title ? '<div class="vs-us3-now">LIVE · Now: ' + esc(String(r.program.title).slice(0, 44)) + '</div>' : ''
+      return '<div class="vs-us3-card" data-f role="button" tabindex="0" data-us3-id="' + esc(r.id) + '">' +
+        '<div class="vs-us3-name">' + esc(r.name) + '</div><div class="vs-us3-meta">' + esc(meta) + '</div>' + now +
+        '<span class="vs-us3-why">' + esc(String(r.why || parsed.label).slice(0, 30)) + '</span></div>'
+    }).join('')
+    return '<div class="vs-us3-head"><span class="vs-us3-title">Universal Search 3.0</span><span class="vs-us3-interp">' + esc(parsed.label || 'Search') + '</span>' +
+      '<span class="vs-us3-sub">' + data.total + ' match' + (data.total === 1 ? '' : 'es') + ' · channels, EPG & VOD sources</span></div>' +
+      (res.length ? '<div class="vs-us3-grid">' + cards + '</div>' : '<div class="vs-us3-empty">Is mood ke liye koi channel ya programme nahi mila — thoda alag likhkar dekhein.</div>')
+  }
+  function updateUi(force) {
+    var cfg = LABS.getConfig()
+    var root = findSearchRoot()
+    if (!cfg.search3 || !root) { removeUs3Panel(); removeUs3Hints(); return false }
+    ensureHints(root)
+    var inp = root.querySelector('#vsScInput')
+    var q = inp ? String(inp.value || '').trim() : ''
+    var parsed = parse(q)
+    if (!parsed.nl) {
+      removeUs3Panel()
+      lastUi = { q: q, results: null, parsed: parsed, at: Date.now() }
+      return false
+    }
+    var data
+    if (!force && lastUi.q === q && lastUi.results && Date.now() - lastUi.at < 2500) data = { parsed: lastUi.parsed, results: lastUi.results, total: lastUi.total }
+    else { var r = search(q); data = { parsed: r.parsed, results: r.results, total: r.total }; lastUi = { q: q, results: r.results, total: r.total, parsed: r.parsed, at: Date.now() } }
+    var panel = document.getElementById('vsUs3Panel')
+    if (!panel) {
+      panel = C.el('div', 'vs-us3-panel'); panel.id = 'vsUs3Panel'
+      var resEl = root.querySelector('.vs-sc-results')
+      if (resEl && resEl.parentNode) resEl.parentNode.insertBefore(panel, resEl); else root.appendChild(panel)
+      panel.addEventListener('click', function (ev) {
+        var t = ev.target
+        while (t && t !== panel) {
+          if (t.getAttribute && t.getAttribute('data-us3-id')) { ev.preventDefault(); ev.stopPropagation(); openResult(t.getAttribute('data-us3-id')); return }
+          t = t.parentNode
+        }
+      })
+    }
+    var html = panelHtml(data, q)
+    if (panel.__html !== html) { panel.innerHTML = html; panel.__html = html }
+    return true
+  }
+  function scheduleUi(force) { clearTimeout(us3Timer); us3Timer = setTimeout(function () { try { updateUi(!!force) } catch (e) { /* ignore */ } }, 30) }
+  function openResult(id) {
+    id = String(id)
+    var results = lastUi.results || []
+    var target = null, chs = []
+    for (var i = 0; i < results.length; i++) { if (results[i].id === id) target = results[i]; if (results[i].ch) chs.push(results[i].ch) }
+    if (!target) return false
+    if (!target.ch) return false
+    if (chs.indexOf(target.ch) < 0) chs.unshift(target.ch)
+    try {
+      if (window.__luciferQuickGuide && window.__luciferQuickGuide.isOpen && window.__luciferQuickGuide.isOpen()) window.__luciferQuickGuide.close({ navigating: true })
+      window.__v.App.go('player', { id: id, chs: chs, list: 'jio', from: { name: 'search', params: { q: lastUi.q || '' } } })
+      return true
+    } catch (e) { return false }
+  }
+  function voiceStart() {
+    if (window.AndroidTV && typeof window.AndroidTV.startVoiceSearch === 'function') {
+      try { window.AndroidTV.startVoiceSearch(); C.toast('Listening… boliye'); return { ok: true, via: 'androidtv' } } catch (e) { /* ignore */ }
+    }
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SR) { C.toast('Mic is device par available nahi hai — phone remote voice ya type karein'); return { ok: false, error: 'no_speech' } }
+    try {
+      var rec = new SR()
+      rec.lang = 'en-IN'; rec.interimResults = false; rec.maxAlternatives = 1
+      rec.onresult = function (ev) { var text = ''; try { text = ev.results[0][0].transcript || '' } catch (e) { /* ignore */ } if (text) voiceResult(text) }
+      rec.onerror = function () { C.toast('Voice sunai nahi diya — dobara try karein') }
+      rec.start()
+      C.toast('Listening… boliye')
+      return { ok: true, via: 'speech' }
+    } catch (e) { return { ok: false, error: String(e && e.message || e) } }
+  }
+  function voiceResult(text) {
+    text = String(text == null ? '' : text).replace(/\s+/g, ' ').trim()
+    if (!text) return false
+    try { if (window.__luciferQuickGuide && window.__luciferQuickGuide.isOpen && window.__luciferQuickGuide.isOpen()) window.__luciferQuickGuide.close({ navigating: true }) } catch (e) { /* ignore */ }
+    try { window.__v.App.go('search', { q: text, voice: true }) } catch (e) { return false }
+    setTimeout(function () { applyInput(text); updateUi(true) }, 70)
+    return true
+  }
+  // Wrap the shared voice bridge so Android TV / phone-mic voices also land in Universal Search 3.0.
+  ;(function () {
+    var prev = window.__luciferVoiceResult
+    window.__luciferVoiceResult = function (text) {
+      var t = String(text == null ? '' : text).replace(/\s+/g, ' ').trim()
+      if (!t) return
+      var cp = window.__luciferCopilot
+      var cpOpen = !!(cp && cp.isOpen && cp.isOpen())
+      if (typeof prev === 'function') { try { prev(t) } catch (e) { /* ignore */ } }
+      if (!cpOpen && LABS.getConfig().search3) {
+        setTimeout(function () {
+          try {
+            if (window.__v && window.__v.App && window.__v.App.name === 'search') { applyInput(t); updateUi(true) }
+          } catch (e) { /* ignore */ }
+        }, 140)
+      }
+    }
+  })()
+  document.addEventListener('input', function (ev) {
+    if (ev && ev.target && ev.target.id === 'vsScInput') { try { scheduleUi(false) } catch (e) { /* ignore */ } }
+  }, true)
+  C.onTick(function () {
+    var app = window.__v && window.__v.App
+    if (app && app.name === 'search') { if (Date.now() - lastUi.at > 1500) updateUi(false) }
+    else {
+      var panel = document.getElementById('vsUs3Panel'); if (panel && panel.parentNode) panel.parentNode.removeChild(panel)
+      var hints = document.getElementById('vsUs3Hints'); if (hints && hints.parentNode) hints.parentNode.removeChild(hints)
+    }
+  })
+  window.__luciferSearch3 = {
+    parse: parse,
+    search: search,
+    open: openResult,
+    applyInput: applyInput,
+    voiceStart: voiceStart,
+    voiceResult: voiceResult,
+    updateUi: updateUi,
+    suggestions: SUGGESTIONS.slice(),
+    state: function () { return { q: lastUi.q, parsed: lastUi.parsed, results: lastUi.results ? lastUi.results.length : 0, panel: !!document.getElementById('vsUs3Panel'), hints: !!document.getElementById('vsUs3Hints'), label: lastUi.parsed ? lastUi.parsed.label : '' } },
+    _test: { scoreRecord: scoreRecord, runOnRecords: runOnRecords, cleanEpgCache: function () { epgCache = {} } },
+  }
+  LABS.search3 = window.__luciferSearch3
+})();
+/* LUCIFER_LABS_SEARCH_END */
+
+/* LUCIFER_LABS_PARTY_BEGIN */
+/* Lucifer Labs - Watch Party 2.0:
+ * host on TV/PC with QR invite + room code, guests on phone / PC join on home Wi-Fi,
+ * playback sync (play/pause/seek), emoji reactions, and guest phone/PC remote controls.
+ * Host transport uses the existing partyHost* IPC / webOS Luna methods (remote-server.cjs). */
+;(function () {
+  var C = window.__labsCore, LABS = window.__luciferLabs
+  if (!C || !LABS) return
+  var esc = C.esc
+  var EMOJIS = ['❤️', '😂', '🔥', '👏', '😮', '😍', '🎉', '👍']
+  var BAR_EMOJIS = ['❤️', '😂', '🔥', '👏', '😮']
+  var P = {
+    role: '', host: null, guest: null, seen: {}, lastControlId: 0, lastReactionId: 0,
+    participants: 1, guests: [], hostTimer: 0, guestTimer: 0, busy: false, modalOpen: false,
+    partySig: '', lastReaction: null, floats: 0, controlsApplied: 0, floatIdx: 0,
+  }
+  function allowedEmoji(e) { return EMOJIS.indexOf(String(e)) >= 0 }
+  function allowedControl(a) { return a === 'play' || a === 'pause' || a === 'toggle' || a === 'seek' || a === 'seekRel' }
+
+  function httpJson(url, body) {
+    var opt = { method: body ? 'POST' : 'GET', cache: 'no-store', headers: {} }
+    if (body) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body) }
+    return fetch(url, opt).then(function (res) {
+      return res.text().then(function (txt) { var j = null; try { j = JSON.parse(txt) } catch (e) { j = null } ; if (!res.ok) { if (j && typeof j === 'object') { j.ok = false; j.httpStatus = res.status; return j } return { ok: false, error: 'http_' + res.status } } ; return j || { ok: false, error: 'bad_json' } })
+    }).catch(function (e) { return { ok: false, error: String(e && e.message || e || 'network') } })
+  }
+  function normalizeAddr(raw) {
+    var s = String(raw == null ? '' : raw).trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+    if (!s || /\s/.test(s) || s.length > 80) return ''
+    if (!/:\d+$/.test(s)) s += ':47831'
+    return s
+  }
+  function lunaCall(method, payload) {
+    var names = { create: 'partyHostCreate', sync: 'partyHostSync', status: 'partyHostStatus', stop: 'partyHostStop' }
+    return new Promise(function (resolve) {
+      try {
+        var b = new window.PalmServiceBridge()
+        var done = false
+        var timer = setTimeout(function () { if (done) return; done = true; resolve({ ok: false, error: 'party_helper_timeout' }) }, 4500)
+        b.onservicecallback = function (raw) { if (done) return; done = true; clearTimeout(timer); var j = {}; try { j = JSON.parse(raw || '{}') } catch (e) { j = { ok: false, error: 'bad_helper_reply' } } ; resolve(j) }
+        b.call('luna://com.luciferopensource.iptv.webos.service/' + names[method], JSON.stringify(payload || {}))
+      } catch (e) { resolve({ ok: false, error: String(e && e.message || e) }) }
+    })
+  }
+  function hostCall(method, payload) {
+    var api = window.luciferDesktop || window.vistaarDesktop
+    if (api && typeof api.partyHost === 'function') {
+      try {
+        if (method === 'create') return Promise.resolve(api.partyHost(payload || {}))
+        if (method === 'sync') return Promise.resolve(api.partyHostSync(payload || {}))
+        if (method === 'status') return Promise.resolve(api.partyHostStatus(payload || {}))
+        if (method === 'stop') return Promise.resolve(api.partyHostStop(payload || {}))
+      } catch (e) { return Promise.resolve({ ok: false, error: String(e && e.message || e) }) }
+    }
+    if (typeof window.PalmServiceBridge === 'function') return lunaCall(method, payload)
+    return Promise.resolve({ ok: false, error: 'party_host_unavailable' })
+  }
+  function partyCfgOn() { return !!LABS.getConfig().party }
+  function inPlayer() { return !!(window.__v && window.__v.App && window.__v.App.name === 'player') || !!document.querySelector('.screen.player') }
+  function playerVideo() { return document.querySelector('.screen.player video') || null }
+
+  function currentSnapshot(initial) {
+    var ch = C.currentChannel()
+    var v = playerVideo()
+    if (!ch && initial) ch = null
+    var dur = v && isFinite(Number(v.duration)) ? Number(v.duration) : 0
+    return {
+      name: ch && ch.name ? String(ch.name) : '', id: ch && ch.id != null ? String(ch.id) : '', tvgId: '',
+      live: v ? (!dur || v.duration === Infinity) : true,
+      position: v && isFinite(v.currentTime) ? Math.max(0, Number(v.currentTime) || 0) : 0,
+      paused: v ? !!v.paused : true,
+      duration: dur > 0 && dur !== Infinity ? dur : 0,
+    }
+  }
+  function findChannelByIdOrName(id, name) {
+    var v = window.__v; if (!v || !v.Catalog) return null
+    var pools = []
+    try { pools.push(v.Catalog.playableChannels && v.Catalog.playableChannels()) } catch (e) { /* ignore */ }
+    try { pools.push(v.Catalog.freeChannels && v.Catalog.freeChannels()) } catch (e) { /* ignore */ }
+    try { pools.push(v.Catalog.all) } catch (e) { /* ignore */ }
+    try { pools.push(v.Free && v.Free.shown) } catch (e) { /* ignore */ }
+    var wantId = id != null ? String(id) : '', wantName = String(name || '').trim().toLowerCase()
+    var i, j, arr
+    if (wantId) {
+      for (i = 0; i < pools.length; i++) { arr = pools[i]; if (!Array.isArray(arr)) continue; for (j = 0; j < arr.length; j++) if (arr[j] && String(arr[j].id) === wantId) return arr[j] }
+    }
+    if (wantName) {
+      for (i = 0; i < pools.length; i++) { arr = pools[i]; if (!Array.isArray(arr)) continue; for (j = 0; j < arr.length; j++) if (arr[j] && String(arr[j].name || '').trim().toLowerCase() === wantName) return arr[j] }
+    }
+    return null
+  }
+
+  function floatReaction(emoji, name) {
+    emoji = String(emoji || '')
+    if (!emoji) return
+    var host = document.querySelector('.screen') || document.body || document.documentElement
+    if (!host) return
+    var f = document.createElement('div')
+    f.className = 'vs-party-float'
+    f.setAttribute('data-party-float', emoji)
+    if (name) f.setAttribute('title', String(name))
+    f.textContent = emoji
+    var slot = P.floatIdx++ % 5
+    f.style.left = (24 + slot * 13) + '%'
+    f.style.bottom = (130 + (slot % 2) * 22) + 'px'
+    host.appendChild(f)
+    P.floats++
+    P.lastReaction = { emoji: emoji, name: String(name || ''), at: Date.now() }
+    setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f) }, 2300)
+  }
+  function processReactions(list, markExisting) {
+    if (!Array.isArray(list)) return
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i]; if (!r || r.id == null) continue
+      var id = String(r.id)
+      if (r.id > P.lastReactionId) P.lastReactionId = r.id
+      if (P.seen[id]) continue
+      P.seen[id] = 1
+      if (markExisting) continue
+      floatReaction(r.emoji, r.name)
+    }
+  }
+  function applyHostControl(c) {
+    if (!c || !allowedControl(c.action)) return false
+    var v = playerVideo(); if (!v) return false
+    var action = c.action, value = Number(c.value) || 0
+    try {
+      if (action === 'play') { var pr = v.play(); if (pr && pr.catch) pr.catch(function () { /* ignore */ }) }
+      else if (action === 'pause') v.pause()
+      else if (action === 'toggle') { if (v.paused) { var pr2 = v.play(); if (pr2 && pr2.catch) pr2.catch(function () { /* ignore */ }) } else v.pause() }
+      else if (action === 'seek' || action === 'seekRel') {
+        var dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 0
+        var target = action === 'seek' ? value : (Number(v.currentTime) || 0) + value
+        target = Math.max(0, Math.min(dur ? dur - 0.25 : 86400, target))
+        v.currentTime = target
+      }
+    } catch (e) { return false }
+    P.controlsApplied++
+    return true
+  }
+
+  /* ---------------- Host loop ---------------- */
+  function hostPollOnce() {
+    if (P.role !== 'host' || !P.host || !P.host.active || P.busy) return Promise.resolve()
+    P.busy = true
+    var h = P.host
+    var st = currentSnapshot(false)
+    return hostCall('sync', { room: h.room, code: h.code, state: st }).then(function (sr) {
+      if (!sr || !sr.ok) {
+        if (sr && (sr.error === 'no_room' || sr.error === 'room_mismatch')) { stopHostLocal(); C.toast('Watch Party band ho gaya'); if (P.modalOpen) renderPartyModal() }
+        return null
+      }
+      return hostCall('status', { room: h.room })
+    }).then(function (r) {
+      if (!r || P.role !== 'host') return
+      if (!r.ok) return
+      P.participants = Math.max(1, Number(r.participants) || 1)
+      P.guests = Array.isArray(r.guests) ? r.guests : []
+      if (Array.isArray(r.controls)) {
+        for (var i = 0; i < r.controls.length; i++) {
+          var c = r.controls[i]; if (!c) continue
+          if (c.id != null && c.id <= P.lastControlId) continue
+          if (c.id != null) P.lastControlId = c.id
+          applyHostControl(c)
+        }
+      }
+      processReactions(r.reactions, false)
+      updatePartyModalLive(); updateHudLabel()
+    }).catch(function () { /* ignore network hiccup */ }).then(function () { P.busy = false })
+  }
+  function startHost() {
+    if (!partyCfgOn()) { C.blockedToast('Watch Party 2.0'); return Promise.resolve({ ok: false, error: 'disabled' }) }
+    if (P.host && P.host.active) return Promise.resolve({ ok: true, code: P.host.code, room: P.host.room })
+    var init = currentSnapshot(true)
+    if (!init.id && !inPlayer()) { C.toast('Pehle koi channel chalayein, phir Watch Party start karein'); return Promise.resolve({ ok: false, error: 'no_channel' }) }
+    var body = { req: init }
+    var api = window.luciferDesktop || window.vistaarDesktop
+    if (api && typeof api.partyHost === 'function') body = init
+    else body = { req: init, payload: JSON.stringify(init) }
+    return hostCall('create', body).then(function (r) {
+      if (!r || !r.ok) {
+        var err = r && (r.error || r.errorText) || 'party_start_failed'
+        C.toast('Watch Party start nahi hua' + (err ? ': ' + err : ''))
+        return { ok: false, error: err }
+      }
+      if (P.role === 'guest') leaveGuestLocal(true)
+      var addr = r.addr || ''
+      var invite = r.invite || ('lucifer-party://join?addr=' + encodeURIComponent(addr) + '&code=' + encodeURIComponent(r.code || ''))
+      P.host = { active: true, code: r.code, room: r.room, host: r.host || 'Host', addr: addr, token: r.token || '', invite: invite, createdAt: Date.now() }
+      P.role = 'host'; P.seen = {}; P.lastControlId = 0; P.lastReactionId = 0; P.participants = 1; P.guests = []; P.partySig = ''
+      if (P.hostTimer) clearInterval(P.hostTimer)
+      P.hostTimer = setInterval(function () { try { hostPollOnce() } catch (e) { /* ignore */ } }, 850)
+      setTimeout(function () { try { hostPollOnce() } catch (e) { /* ignore */ } }, 120)
+      ensurePartyBar(true); updateHudLabel(); C.toast('Watch Party live · Room ' + r.code)
+      if (P.modalOpen) renderPartyModal()
+      return { ok: true, code: r.code, room: r.room, addr: addr, invite: invite, host: P.host.host }
+    }).catch(function (e) { return { ok: false, error: String(e && e.message || e) } })
+  }
+  function stopHostLocal() {
+    if (P.hostTimer) { clearInterval(P.hostTimer); P.hostTimer = 0 }
+    P.host = null
+    if (P.role === 'host') { P.role = ''; P.participants = 1; P.guests = [] }
+    P.partySig = ''
+    ensurePartyBar(true); updateHudLabel()
+  }
+  function stopHost(silent) {
+    var h = P.host
+    if (h) { try { hostCall('stop', { room: h.room }) } catch (e) { /* ignore */ } }
+    stopHostLocal()
+    if (!silent) C.toast('Watch Party stopped')
+    return { ok: true }
+  }
+
+  /* ---------------- Guest loop + sync ---------------- */
+  function leaveGuestLocal(silent) {
+    if (P.guestTimer) { clearInterval(P.guestTimer); P.guestTimer = 0 }
+    P.guest = null
+    if (P.role === 'guest') { P.role = ''; P.participants = 1; P.guests = [] }
+    P.partySig = ''
+    ensurePartyBar(true); updateHudLabel()
+  }
+  function joinParty(addrRaw, codeRaw, nameRaw) {
+    if (!partyCfgOn()) { C.blockedToast('Watch Party 2.0'); return Promise.resolve({ ok: false, error: 'disabled' }) }
+    var addr = normalizeAddr(addrRaw)
+    var code = String(codeRaw == null ? '' : codeRaw).replace(/\D/g, '').slice(0, 6)
+    if (!addr || code.length !== 6) { C.toast('Host address aur 6-digit room code daalein'); return Promise.resolve({ ok: false, error: 'bad_input' }) }
+    var base = 'http://' + addr
+    var name = String(nameRaw || '').trim().slice(0, 32) || 'Guest'
+    return httpJson(base + '/api/party/join', { code: code, name: name }).then(function (r) {
+      if (!r || !r.ok) {
+        var err = r && r.error || 'join_failed'
+        var msg = err === 'wrong_code' ? 'Room code galat hai' : (err === 'no_party' ? 'Room abhi active nahi hai' : (err === 'room_full' ? 'Room full hai' : 'Join nahi hua: ' + err))
+        C.toast(msg)
+        return { ok: false, error: err }
+      }
+      if (P.role === 'host') stopHost(true)
+      P.guest = { base: base, addr: addr, code: code, room: r.room || '', token: r.token || '', host: r.host || 'Host', synced: false, missing: '', reactionsInit: false, switchAt: 0, switchTarget: '' }
+      P.role = 'guest'; P.seen = {}; P.lastReactionId = 0; P.lastControlId = 0; P.participants = 1; P.guests = []; P.partySig = ''
+      if (P.guestTimer) clearInterval(P.guestTimer)
+      P.guestTimer = setInterval(function () { try { guestPollOnce() } catch (e) { /* ignore */ } }, 1000)
+      setTimeout(function () { try { guestPollOnce() } catch (e) { /* ignore */ } }, 150)
+      ensurePartyBar(true); updateHudLabel(); C.toast('Watch Party joined · Room ' + code)
+      if (P.modalOpen) renderPartyModal()
+      return { ok: true, addr: addr, room: P.guest.room, code: code, host: P.guest.host }
+    }).catch(function (e) { return { ok: false, error: String(e && e.message || e) } })
+  }
+  function guestApplyState(st) {
+    if (!st || typeof st !== 'object') return false
+    var g = P.guest; if (!g || P.role !== 'guest') return false
+    if (!st.id && !st.name) return false
+    var app = window.__v && window.__v.App; if (!app) return false
+    var cur = C.currentChannel()
+    var same = !!(cur && ((st.id && String(cur.id) === String(st.id)) || (!st.id && st.name && String(cur.name || '').trim().toLowerCase() === String(st.name).trim().toLowerCase())))
+    if (!same) {
+      var match = findChannelByIdOrName(st.id, st.name)
+      if (!match) { g.missing = String(st.name || st.id || ''); return false }
+      g.missing = ''
+      var now = Date.now()
+      if (g.switchTarget !== String(match.id) || now - g.switchAt > 5000) {
+        g.switchTarget = String(match.id); g.switchAt = now
+        try { app.go('player', { id: match.id, chs: [match], list: 'jio', from: { name: 'home', params: {} } }); g.synced = true } catch (e) { /* ignore */ }
+      }
+      return true
+    }
+    var v = document.querySelector('.screen.player video')
+    if (!v) return false
+    var dur = isFinite(v.duration) && v.duration > 0 ? Number(v.duration) : 0
+    if (!st.live && dur > 0) {
+      var target = Math.max(0, Math.min(dur - 0.5, Number(st.position) || 0))
+      if (Math.abs((Number(v.currentTime) || 0) - target) > 1.6) { try { v.currentTime = target } catch (e) { /* ignore */ } }
+    }
+    if (st.paused && !v.paused) { try { v.pause() } catch (e) { /* ignore */ } }
+    else if (!st.paused && v.paused && !v.ended) {
+      try {
+        var pr = v.play()
+        if (pr && pr.catch) pr.catch(function () { try { v.muted = true; var p2 = v.play(); if (p2 && p2.catch) p2.catch(function () { /* ignore */ }) } catch (e) { /* ignore */ } })
+      } catch (e) { /* ignore */ }
+    }
+    g.synced = true
+    return true
+  }
+  function guestPollOnce() {
+    if (P.role !== 'guest' || !P.guest || P.busy) return Promise.resolve()
+    P.busy = true
+    var g = P.guest
+    return httpJson(g.base + '/api/party/state?token=' + encodeURIComponent(g.token), null).then(function (r) {
+      if (!r || !r.ok) {
+        if (r && (r.error === 'no_party' || r.error === 'unauthorized')) { leaveGuestLocal(true); P.busy = false; C.toast('Watch Party room band ho gaya'); if (P.modalOpen) renderPartyModal(); return }
+        return
+      }
+      P.participants = Math.max(1, Number(r.participants) || 1)
+      var first = !g.reactionsInit
+      processReactions(r.reactions, first)
+      g.reactionsInit = true
+      if (r.host) g.host = r.host
+      try { guestApplyState(r.state || {}) } catch (e) { /* ignore */ }
+      updatePartyModalLive(); updateHudLabel()
+    }).catch(function () { /* ignore */ }).then(function () { P.busy = false })
+  }
+  function leaveParty(silent) {
+    var g = P.guest
+    if (g) { try { httpJson(g.base + '/api/party/leave', { token: g.token }) } catch (e) { /* ignore */ } }
+    leaveGuestLocal(true)
+    if (!silent) C.toast('Watch Party left')
+    return { ok: true }
+  }
+
+  /* ---------------- Reactions + remote controls ---------------- */
+  function sendReaction(emoji) {
+    emoji = String(emoji || '')
+    if (!allowedEmoji(emoji)) return Promise.resolve({ ok: false, error: 'bad_emoji' })
+    if (!P.role) { C.toast('Pehle Watch Party start ya join karein'); return Promise.resolve({ ok: false, error: 'no_party' }) }
+    if (P.role === 'host' && P.host) {
+      var h = P.host
+      if (!h.addr) { floatReaction(emoji, h.host); return Promise.resolve({ ok: true, local: true }) }
+      return httpJson('http://' + h.addr + '/api/party/react', { token: h.token, emoji: emoji }).then(function (r) {
+        if (r && r.ok) { if (r.reaction && r.reaction.id != null) P.seen[String(r.reaction.id)] = 1; floatReaction(emoji, h.host || 'Host'); return { ok: true } }
+        floatReaction(emoji, h.host || 'Host'); return { ok: true, local: true }
+      })
+    }
+    if (P.role === 'guest' && P.guest) {
+      var g = P.guest
+      return httpJson(g.base + '/api/party/react', { token: g.token, emoji: emoji }).then(function (r) {
+        if (r && r.ok) { if (r.reaction && r.reaction.id != null) P.seen[String(r.reaction.id)] = 1; floatReaction(emoji, 'You'); return { ok: true } }
+        C.toast('Reaction nahi gaya'); return { ok: false, error: (r && r.error) || 'send_failed' }
+      })
+    }
+    return Promise.resolve({ ok: false, error: 'no_party' })
+  }
+  function sendControl(action, value) {
+    action = String(action || '')
+    if (!allowedControl(action)) return Promise.resolve({ ok: false, error: 'bad_action' })
+    if (!P.role) { C.toast('Pehle Watch Party join karein'); return Promise.resolve({ ok: false, error: 'no_party' }) }
+    if (P.role === 'host') {
+      var ok = applyHostControl({ action: action, value: value, from: 'Host' })
+      return Promise.resolve({ ok: ok, local: true })
+    }
+    if (P.role === 'guest' && P.guest) {
+      var g = P.guest
+      var body = { token: g.token, action: action }
+      if (action === 'seek') body.positionSec = Number(value) || 0
+      if (action === 'seekRel') body.deltaSec = Number(value) || 0
+      return httpJson(g.base + '/api/party/control', body).then(function (r) {
+        if (r && r.ok) return { ok: true, control: r.control || null }
+        C.toast('Remote control nahi gaya'); return { ok: false, error: (r && r.error) || 'send_failed' }
+      })
+    }
+    return Promise.resolve({ ok: false, error: 'no_party' })
+  }
+
+  /* ---------------- Party dialog ---------------- */
+  function qrSvg(invite) {
+    try {
+      var rem = window.__luciferRemote
+      if (rem && rem._test && typeof rem._test.qrSvg === 'function') return rem._test.qrSvg(String(invite || ''), 228)
+    } catch (e) { /* ignore */ }
+    return ''
+  }
+  function rxRowHtml() {
+    return '<div class="vs-party-rxrow">' + EMOJIS.map(function (e) {
+      return '<button type="button" class="vs-party-rx" data-f role="button" data-party-rx="' + e + '" aria-label="React ' + e + '">' + e + '</button>'
+    }).join('') + '</div>'
+  }
+  function partyModalHtml() {
+    var html = '<h3>Watch Party 2.0</h3><div class="vs-lab-lead">Same Wi-Fi par TV + Phone + PC synced — QR invite, synced play/pause, emoji reactions aur guest ka phone remote.</div>'
+    if (P.role === 'host' && P.host) {
+      var qr = qrSvg(P.host.invite)
+      var names = (P.guests || []).map(function (g) { return g.name }).filter(Boolean)
+      html += '<div class="vs-party-grid"><div class="vs-party-qr" id="vsPartyQr">' + (qr || '<div style="font:600 13px/1.4 sans-serif;color:#111;padding:12px">QR unavailable<br>' + esc(P.host.addr) + '<br>Code ' + esc(P.host.code) + '</div>') + '</div>' +
+        '<div class="vs-party-info"><div class="vs-party-live"><i></i>Hosting live · <span id="vsPartyParticipants">' + P.participants + '</span> watching</div>' +
+        '<div class="vs-party-code" id="vsPartyCode">' + esc(P.host.code) + '</div>' +
+        '<div class="vs-party-addr" id="vsPartyAddr">' + esc(P.host.addr) + '</div>' +
+        '<div class="vs-party-meta">Room code ya QR scan karke friends ko bulao (phone app → Watch party → Join / Scan).<br>Invite: <span style="font-family:Consolas,monospace;font-size:12px;word-break:break-all">' + esc(P.host.invite) + '</span></div>' +
+        '<div class="vs-party-meta" id="vsPartyGuests" style="margin-top:6px">' + (names.length ? 'Joined: ' + esc(names.join(', ')) : 'Abhi koi guest join nahi hua — QR scan karwao.') + '</div>' +
+        '<div class="vs-lab-desc" style="margin:10px 0 4px">Reactions bhejo:</div>' + rxRowHtml() +
+        '<div class="vs-party-actions"><div class="vs-lab-btn danger" data-f role="button" data-party-act="stop">Stop party</div><div class="vs-lab-btn" data-f role="button" data-party-act="done">Done</div></div></div></div>'
+      return html
+    }
+    if (P.role === 'guest' && P.guest) {
+      html += '<div class="vs-party-live"><i></i>Joined party · Host <b>' + esc(P.guest.host || 'Host') + '</b> · <span id="vsPartyParticipants">' + P.participants + '</span> watching</div>' +
+        '<div class="vs-party-code">' + esc(P.guest.code) + '</div><div class="vs-party-addr">' + esc(P.guest.addr) + '</div>' +
+        '<div class="vs-party-meta">Playback host ke saath sync rehta hai. Neeche remote controls aur reactions hain — phone guest ke liye yahi remote hai.</div>' +
+        '<div class="vs-lab-desc" style="margin:10px 0 6px">Guest remote</div>' +
+        '<div class="vs-party-actions"><div class="vs-lab-btn primary" data-f role="button" data-party-ctrl="toggle">▶ / ⏸ Play / Pause</div>' +
+        '<div class="vs-lab-btn" data-f role="button" data-party-ctrl="seekBack">−10s</div><div class="vs-lab-btn" data-f role="button" data-party-ctrl="seekFwd">+10s</div></div>' +
+        '<div class="vs-lab-desc" style="margin:12px 0 4px">Reactions</div>' + rxRowHtml() +
+        '<div class="vs-party-actions"><div class="vs-lab-btn danger" data-f role="button" data-party-act="leave">Leave party</div><div class="vs-lab-btn" data-f role="button" data-party-act="done">Done</div></div>'
+      return html
+    }
+    html += '<div class="vs-lab-sec" style="margin:0 0 12px;padding:14px 16px"><h2>Host a party</h2><div class="vs-lab-desc">Jo channel chal raha hai uska Watch Party start karo — QR invite aur 6-digit room code banta hai. Guests ke play/pause aur reactions yahin dikhenge.</div>' +
+      '<div class="vs-party-actions"><div class="vs-lab-btn primary" data-f role="button" data-party-act="start">Start Watch Party (QR invite)</div></div></div>' +
+      '<div class="vs-lab-sec" style="margin:0;padding:14px 16px"><h2>Join a party</h2><div class="vs-lab-desc">Host ki screen par dikha address aur 6-digit code daalo (ya phone par QR scan karke wahi address/code daalo).</div>' +
+      '<div class="vs-party-join"><input class="vs-lab-input" id="vsPartyAddr" type="text" placeholder="Host address e.g. 192.168.0.5:47831" autocomplete="off" spellcheck="false">' +
+      '<input class="vs-lab-input" id="vsPartyCode" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" autocomplete="off"></div>' +
+      '<div style="margin-top:8px"><input class="vs-lab-input" id="vsPartyName" type="text" maxlength="32" placeholder="Your name (optional)" autocomplete="off"></div>' +
+      '<div class="vs-lab-desc" id="vsPartyMsg" style="min-height:20px;margin:8px 0 0;color:#ffd98a"></div>' +
+      '<div class="vs-party-actions"><div class="vs-lab-btn primary" data-f role="button" data-party-act="join">Join party</div><div class="vs-lab-btn" data-f role="button" data-party-act="done">Done</div></div></div>'
+    return html
+  }
+  function bindPartyModal() {
+    var bg = C.modals.party && C.modals.party.bg
+    if (!bg || bg.__labsPartyBound) return
+    bg.__labsPartyBound = true
+    bg.addEventListener('click', function (ev) {
+      var t = ev.target
+      while (t && t !== bg) {
+        if (t.getAttribute) {
+          var act = t.getAttribute('data-party-act')
+          if (act) {
+            ev.preventDefault(); ev.stopPropagation()
+            if (act === 'start') { t.textContent = 'Starting…'; startHost(); return }
+            if (act === 'stop') { stopHost(); renderPartyModal(); return }
+            if (act === 'leave') { leaveParty(); renderPartyModal(); return }
+            if (act === 'done') { C.closeModal('party'); return }
+            if (act === 'join') {
+              var addr = (bg.querySelector('#vsPartyAddr') || {}).value || ''
+              var code = (bg.querySelector('#vsPartyCode') || {}).value || ''
+              var nm = (bg.querySelector('#vsPartyName') || {}).value || ''
+              var msg = bg.querySelector('#vsPartyMsg'); if (msg) msg.textContent = 'Joining…'
+              joinParty(addr, code, nm).then(function (r) { if (!r || !r.ok) { var m2 = bg.querySelector('#vsPartyMsg'); if (m2) m2.textContent = 'Join nahi hua: ' + ((r && r.error) || 'error') } else { renderPartyModal() } })
+              return
+            }
+          }
+          var ctrl = t.getAttribute('data-party-ctrl')
+          if (ctrl) {
+            ev.preventDefault(); ev.stopPropagation()
+            if (ctrl === 'toggle') sendControl('toggle').then(function (r) { if (r && r.ok) C.toast('Play/Pause bheja') })
+            else if (ctrl === 'seekBack') sendControl('seekRel', -10).then(function (r) { if (r && r.ok) C.toast('−10s bheja') })
+            else if (ctrl === 'seekFwd') sendControl('seekRel', 10).then(function (r) { if (r && r.ok) C.toast('+10s bheja') })
+            return
+          }
+          var rx = t.getAttribute('data-party-rx')
+          if (rx) { ev.preventDefault(); ev.stopPropagation(); sendReaction(rx); return }
+        }
+        t = t.parentNode
+      }
+    })
+    ;['#vsPartyCode'].forEach(function (sel) {
+      var inp = bg.querySelector(sel); if (!inp) return
+      inp.addEventListener('input', function () { inp.value = String(inp.value || '').replace(/\D/g, '').slice(0, 6) })
+      inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); var j = bg.querySelector('[data-party-act="join"]'); if (j) j.click() } ev.stopPropagation() })
+    })
+    var a = bg.querySelector('#vsPartyAddr'); if (a) a.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); var j = bg.querySelector('[data-party-act="join"]'); if (j) j.click() } ev.stopPropagation() })
+    var n = bg.querySelector('#vsPartyName'); if (n) n.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); var j = bg.querySelector('[data-party-act="join"]'); if (j) j.click() } ev.stopPropagation() })
+  }
+  function renderPartyModal() {
+    C.openModal('party', 'vs-party-modal', partyModalHtml(), function () { P.modalOpen = false })
+    P.modalOpen = true
+    bindPartyModal()
+    P.partySig = partySignature()
+    updateHudLabel()
+  }
+  function partySignature() { return P.role + '|' + (P.role === 'host' && P.host ? P.host.code + '|' + P.host.addr : '') + (P.role === 'guest' && P.guest ? P.guest.code + '|' + P.guest.addr : '') + '|' + P.participants + '|' + (P.guests || []).map(function (g) { return g.name }).join(',') }
+  function updatePartyModalLive() {
+    if (!P.modalOpen) return
+    var sig = partySignature()
+    var bg = C.modals.party && C.modals.party.bg
+    if (!bg) return
+    if (sig !== P.partySig) {
+      // During host/guest session, re-render to reflect participants / guests names. None-state has inputs so refresh message only.
+      var hasInput = !!bg.querySelector('.vs-party-join input')
+      if (!hasInput) { renderPartyModal(); return }
+      P.partySig = sig
+    }
+    var cnt = bg.querySelector('#vsPartyParticipants'); if (cnt) cnt.textContent = String(P.participants)
+    var gEl = bg.querySelector('#vsPartyGuests')
+    if (gEl && P.role === 'host') {
+      var names = (P.guests || []).map(function (g) { return g.name }).filter(Boolean)
+      gEl.textContent = names.length ? 'Joined: ' + names.join(', ') : 'Abhi koi guest join nahi hua — QR scan karwao.'
+    }
+  }
+  function openParty() {
+    if (!partyCfgOn()) { C.blockedToast('Watch Party 2.0'); return }
+    if (C.parentalLocked()) return
+    try { if (window.__luciferQuickGuide && window.__luciferQuickGuide.isOpen && window.__luciferQuickGuide.isOpen()) window.__luciferQuickGuide.close({ navigating: true }) } catch (e) { /* ignore */ }
+    renderPartyModal()
+  }
+
+  /* ---------------- Reaction bar + HUD button ---------------- */
+  function ensurePartyBar(force) {
+    var active = !!(P.role && ((P.role === 'host' && P.host && P.host.active) || (P.role === 'guest' && P.guest)))
+    if (!partyCfgOn()) active = false
+    var old = document.getElementById('vsPartyBar')
+    if (!active) { if (old && old.parentNode) old.parentNode.removeChild(old); return }
+    var scr = document.querySelector('.screen') || document.body
+    if (!scr) return
+    if (!old || force) {
+      if (old && old.parentNode) old.parentNode.removeChild(old)
+      var bar = C.el('div', 'vs-party-bar')
+      bar.id = 'vsPartyBar'
+      bar.innerHTML = '<span class="vs-party-bar-lbl">Watch Party' + (P.guest && P.guest.synced ? ' · synced' : '') + '</span>' +
+        BAR_EMOJIS.map(function (e) { return '<button type="button" class="vs-party-rx" data-f role="button" data-party-rx="' + e + '" aria-label="React ' + e + '">' + e + '</button>' }).join('') +
+        (P.role === 'guest' ? '<button type="button" class="vs-party-bar-ctrl" data-f role="button" data-party-ctrl="toggle">▶ / ⏸</button><button type="button" class="vs-party-bar-ctrl" data-f role="button" data-party-ctrl="seekBack">−10s</button><button type="button" class="vs-party-bar-ctrl" data-f role="button" data-party-ctrl="seekFwd">+10s</button>' : '') +
+        '<button type="button" class="vs-party-bar-ctrl" data-f role="button" data-party-act="open">Party</button>'
+      bar.addEventListener('click', function (ev) {
+        var t = ev.target
+        while (t && t !== bar) {
+          if (t.getAttribute) {
+            var rx = t.getAttribute('data-party-rx'); if (rx) { ev.preventDefault(); ev.stopPropagation(); sendReaction(rx); return }
+            var ctrl = t.getAttribute('data-party-ctrl'); if (ctrl) {
+              ev.preventDefault(); ev.stopPropagation()
+              if (ctrl === 'toggle') sendControl('toggle')
+              else if (ctrl === 'seekBack') sendControl('seekRel', -10)
+              else if (ctrl === 'seekFwd') sendControl('seekRel', 10)
+              return
+            }
+            if (t.getAttribute('data-party-act') === 'open') { ev.preventDefault(); ev.stopPropagation(); openParty(); return }
+          }
+          t = t.parentNode
+        }
+      })
+      scr.appendChild(bar)
+    } else if (old.parentNode !== scr) scr.appendChild(old)
+  }
+  function updateHudLabel() {
+    var btn = document.querySelector('.vs-party-hud [data-party-btn="open"]')
+    if (!btn) return
+    var active = !!(P.role && ((P.role === 'host' && P.host) || (P.role === 'guest' && P.guest)))
+    var lbl = active ? 'Party · ' + P.participants : 'Watch Party'
+    var sp = btn.querySelector('.vs-party-hud-lbl'); if (sp && sp.textContent !== lbl) sp.textContent = lbl
+    btn.classList.toggle('on', active)
+  }
+  function ensurePartyHud() {
+    var player = document.querySelector('.screen.player')
+    if (!player || !partyCfgOn()) return
+    var top = player.querySelector('.vs-ap-top')
+    if (!top) return
+    if (!top.querySelector('.vs-party-hud')) {
+      var box = C.el('div', 'vs-party-hud')
+      box.innerHTML = '<button type="button" class="vs-party-btn vs-ap-focus" data-f data-party-btn="open" aria-label="Watch Party"><span aria-hidden="true">🎉</span><span class="vs-party-hud-lbl">Watch Party</span></button>'
+      box.querySelector('button').addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); openParty() })
+      top.appendChild(box)
+    }
+    updateHudLabel()
+  }
+  C.onTick(function () {
+    try { ensurePartyHud() } catch (e) { /* ignore */ }
+    try { ensurePartyBar(false) } catch (e) { /* ignore */ }
+    if (!partyCfgOn()) {
+      if (P.role === 'host') stopHost(true)
+      if (P.role === 'guest') leaveGuestLocal(true)
+      var bar = document.getElementById('vsPartyBar'); if (bar && bar.parentNode) bar.parentNode.removeChild(bar)
+      var hud = document.querySelector('.vs-party-hud'); if (hud && hud.parentNode) hud.parentNode.removeChild(hud)
+    }
+  })
+
+  window.__luciferParty = {
+    open: openParty,
+    close: function () { C.closeModal('party') },
+    startHost: startHost,
+    stopHost: stopHost,
+    join: joinParty,
+    leave: function () { return leaveParty() },
+    sendReaction: sendReaction,
+    sendControl: sendControl,
+    emojis: EMOJIS.slice(),
+    summary: function () {
+      if (P.role === 'host' && P.host) return 'Hosting · Room ' + P.host.code + ' · ' + P.participants + ' watching'
+      if (P.role === 'guest' && P.guest) return 'Joined · Room ' + P.guest.code
+      return 'Open'
+    },
+    state: function () {
+      return {
+        role: P.role || 'none', active: !!(P.role && ((P.role === 'host' && P.host) || (P.role === 'guest' && P.guest))),
+        host: P.host ? { active: !!P.host.active, code: P.host.code, room: P.host.room, addr: P.host.addr, invite: P.host.invite, host: P.host.host } : null,
+        guest: P.guest ? { addr: P.guest.addr, code: P.guest.code, room: P.guest.room, host: P.guest.host, synced: !!P.guest.synced, missing: P.guest.missing } : null,
+        participants: P.participants, guests: (P.guests || []).map(function (g) { return g.name }),
+        lastReaction: P.lastReaction, floatCount: P.floats, controlsApplied: P.controlsApplied, modalOpen: P.modalOpen,
+        bar: !!document.getElementById('vsPartyBar'), hudButton: !!document.querySelector('.vs-party-hud [data-party-btn="open"]'),
+      }
+    },
+    _test: { allowedEmoji: allowedEmoji, allowedControl: allowedControl, applyHostControl: applyHostControl, guestApplyState: guestApplyState, currentSnapshot: currentSnapshot, normalizeAddr: normalizeAddr, floatReaction: floatReaction, hostCall: hostCall, processReactions: processReactions },
+  }
+  LABS.party = window.__luciferParty
+})();
+/* LUCIFER_LABS_PARTY_END */
+
+/* LUCIFER_LABS_END */

@@ -1,5 +1,6 @@
 package com.luciferopensource.iptv.player;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -15,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +56,10 @@ public final class PartyHost {
     private volatile boolean running;
     private volatile Room room;
     private final Map<String, Guest> guests = new ConcurrentHashMap<>();
+    private final List<JSONObject> controls = new ArrayList<>();
+    private final List<JSONObject> reactions = new ArrayList<>();
+    private int seq = 1;
+    private static final java.util.Set<String> EMOJIS = new HashSet<>(Arrays.asList("\u2764\uFE0F", "\uD83D\uDE02", "\uD83D\uDD25", "\uD83D\uDC4F", "\uD83D\uDE2E", "\uD83D\uDE0D", "\uD83C\uDF89", "\uD83D\uDC4D"));
     private volatile JSONObject state = new JSONObject();
     private volatile long updatedAt;
 
@@ -68,6 +75,7 @@ public final class PartyHost {
         String ip = lanIpv4();
         room = new Room(code, rid, hostName == null || hostName.trim().isEmpty() ? "Phone" : hostName.trim(), ip, ss.getLocalPort());
         guests.clear();
+        synchronized (this) { controls.clear(); reactions.clear(); seq = 1; }
         updatedAt = System.currentTimeMillis();
         try {
             state = new JSONObject()
@@ -91,6 +99,7 @@ public final class PartyHost {
         Thread t = acceptThread; acceptThread = null;
         if (t != null) { try { t.join(350); } catch (Exception ignored) { } }
         guests.clear();
+        synchronized (this) { controls.clear(); reactions.clear(); }
         room = null;
     }
 
@@ -123,6 +132,79 @@ public final class PartyHost {
         List<String> out = new ArrayList<>();
         for (Guest g : guests.values()) out.add(g.name);
         return out;
+    }
+
+    /** Host drains queued guest remote actions (play / pause / toggle / seek / seekRel). */
+    public synchronized List<JSONObject> takeControls() {
+        List<JSONObject> out = new ArrayList<>(controls);
+        controls.clear();
+        return out;
+    }
+
+    /** Recent guest reactions (last 20s), oldest first. */
+    public synchronized List<JSONObject> recentReactions() {
+        pruneReactions(System.currentTimeMillis());
+        return new ArrayList<>(reactions);
+    }
+
+    private void pruneReactions(long now) {
+        for (int i = reactions.size() - 1; i >= 0; i--) {
+            try {
+                if (now - reactions.get(i).optLong("at", 0L) > 20000L) reactions.remove(i);
+            } catch (Exception ignored) { reactions.remove(i); }
+        }
+    }
+
+    private Guest identify(String tokenRaw, long now) {
+        String token = cleanToken(tokenRaw);
+        if (token.isEmpty()) return null;
+        Guest g = guests.get(token);
+        if (g != null) g.lastSeen = now;
+        return g;
+    }
+
+    /** Adds a guest reaction (allow-listed emoji) and returns {ok, reaction} or an error. */
+    public synchronized JSONObject react(String tokenRaw, String emojiRaw) {
+        Room rm = room;
+        if (!running || rm == null) return err("no_party");
+        long now = System.currentTimeMillis();
+        Guest g = identify(tokenRaw, now);
+        if (g == null) return err("unauthorized");
+        String emoji = emojiRaw == null ? "" : emojiRaw.trim();
+        if (!EMOJIS.contains(emoji)) return err("bad_emoji");
+        try {
+            JSONObject r = new JSONObject().put("id", seq++).put("emoji", emoji).put("name", g.name).put("at", now);
+            reactions.add(r);
+            if (reactions.size() > 40) reactions.remove(0);
+            return new JSONObject().put("ok", true).put("reaction", r);
+        } catch (Exception e) { return err("bad_request"); }
+    }
+
+    /** Queues a guest remote action for the host player. Accepts play, pause, toggle, seek, seekRel. */
+    public synchronized JSONObject control(String tokenRaw, JSONObject body) {
+        Room rm = room;
+        if (!running || rm == null) return err("no_party");
+        long now = System.currentTimeMillis();
+        Guest g = identify(tokenRaw, now);
+        if (g == null) return err("unauthorized");
+        String action = body == null ? "" : body.optString("action", "").trim();
+        if (!("play".equals(action) || "pause".equals(action) || "toggle".equals(action) || "seek".equals(action) || "seekRel".equals(action))) return err("bad_action");
+        double value = 0.0;
+        if ("seek".equals(action) || "seekRel".equals(action)) {
+            double raw = "seek".equals(action) ? body.optDouble("positionSec", Double.NaN) : body.optDouble("deltaSec", Double.NaN);
+            if (Double.isNaN(raw) || Double.isInfinite(raw)) return err("bad_position");
+            value = Math.max(-86400.0, Math.min(86400.0, raw));
+        }
+        try {
+            JSONObject c = new JSONObject().put("id", seq++).put("action", action).put("value", value).put("from", g.name).put("at", now);
+            controls.add(c);
+            if (controls.size() > 40) controls.remove(0);
+            return new JSONObject().put("ok", true).put("control", c);
+        } catch (Exception e) { return err("bad_request"); }
+    }
+
+    private static JSONObject err(String code) {
+        try { return new JSONObject().put("ok", false).put("error", code); } catch (Exception e) { return new JSONObject(); }
     }
 
     private void pruneGuests(long now) {
@@ -203,6 +285,20 @@ public final class PartyHost {
                 reply(out, 200, new JSONObject().put("ok", true), null);
                 return;
             }
+            if ("POST".equals(method) && "/api/party/react".equals(path)) {
+                JSONObject b = safeJson(body);
+                JSONObject r = react(b.optString("token", ""), b.optString("emoji", ""));
+                int code = r.optBoolean("ok") ? 200 : ("unauthorized".equals(r.optString("error")) ? 401 : ("no_party".equals(r.optString("error")) ? 404 : 400));
+                reply(out, code, r, null);
+                return;
+            }
+            if ("POST".equals(method) && "/api/party/control".equals(path)) {
+                JSONObject b = safeJson(body);
+                JSONObject r = control(b.optString("token", ""), b);
+                int code = r.optBoolean("ok") ? 200 : ("unauthorized".equals(r.optString("error")) ? 401 : ("no_party".equals(r.optString("error")) ? 404 : 400));
+                reply(out, code, r, null);
+                return;
+            }
             if ("GET".equals(method) && "/api/hello".equals(path)) {
                 Room rm = room;
                 JSONObject tv = new JSONObject().put("name", rm == null ? "Phone" : rm.host).put("platform", "phone").put("version", "party");
@@ -228,7 +324,7 @@ public final class PartyHost {
         String name = cleanName(b == null ? "" : b.optString("name", ""), "Guest");
         String token = randomHex(16);
         guests.put(token, new Guest(token, name));
-        return new JSONObject().put("ok", true).put("token", token).put("room", rm.room).put("host", rm.host);
+        return new JSONObject().put("ok", true).put("token", token).put("room", rm.room).put("host", rm.host).put("addr", rm.addr);
     }
 
     private JSONObject guestState(String tokenRaw) throws Exception {
@@ -246,6 +342,7 @@ public final class PartyHost {
                 .put("room", rm.room)
                 .put("host", rm.host)
                 .put("participants", 1 + guests.size())
+                .put("reactions", new JSONArray(recentReactions()))
                 .put("serverTime", now);
     }
 

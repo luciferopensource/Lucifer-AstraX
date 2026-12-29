@@ -77,9 +77,11 @@ public class QrScanActivity extends Activity implements SurfaceHolder.Callback {
         ScannerOverlay overlay = new ScannerOverlay(this);
         root.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        boolean backupMode = "backup".equals(getIntent() == null ? null : getIntent().getStringExtra(EXTRA_MODE));
+        String scanMode = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_MODE);
+        boolean backupMode = "backup".equals(scanMode);
+        boolean partyMode = "party".equals(scanMode);
         TextView title = new TextView(this);
-        title.setText(backupMode ? "Scan backup QR" : "Scan TV QR");
+        title.setText(partyMode ? "Scan Watch Party QR" : (backupMode ? "Scan backup QR" : "Scan TV QR"));
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);

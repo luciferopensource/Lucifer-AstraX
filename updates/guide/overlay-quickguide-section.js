@@ -1148,6 +1148,8 @@ function qgActionFromKey(k, keyName) {
   return ''
 }
 function qgOnKeyDown(ev) {
+  var __lk = Number(ev.keyCode || ev.which || 0)
+  if (__lk >= 403 && __lk <= 406 && ev.__labsColourHandled !== true && window.__luciferLabs && typeof window.__luciferLabs.colourKey === 'function' && window.__luciferLabs.colourKey(__lk, ev)) return
   if (!qgState || !qgState.open) { qgPlayerColorKey(ev); return }
   if (document.querySelector('.vs-epg-modal-bg')) return
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return
@@ -1181,6 +1183,7 @@ function qgPlayerColorKey(ev) {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return
   var k = ev.keyCode || ev.which || 0
   if (k < 403 || k > 406) return
+  if (window.__luciferLabs && typeof window.__luciferLabs.colourKey === 'function' && window.__luciferLabs.colourKey(k, ev)) return
   if (document.querySelector('.vs-epg-modal-bg') || document.querySelector('.dlg-bg') || document.getElementById('lucifer-tv-update')) return
   var player = document.querySelector('.screen.player')
   if (!player) return
