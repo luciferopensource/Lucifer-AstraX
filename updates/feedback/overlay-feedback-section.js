@@ -87,10 +87,9 @@
   }, true)
   /* What's New sheet */
   var WN = [
-    ['\u2B07\uFE0F', 'New player buttons \u2014 Back (\u2190), Download (\u2B07) aur Record (\u25C9) ab naye Astra player HUD me matching icon style me hain. Back player band karta hai; Record desktop par red active state + Stop recording dikhata hai; Download VOD download chalata hai.'],
-    ['\uD83D\uDCFA', 'Player HUD layout fix \u2014 Watch Party pill, clock + source badge aur 5 action circles (Back, external, PiP, fullscreen, close) properly spaced; duplicate party circle hidden.'],
-    ['\uD83C\uDFAE', 'Remote Keys button player me hidden rehta hai aur Home par Recent channels strip ke upar shift hota hai; legend clean 2-column panel.'],
-    ['\uD83C\uDF9A\uFE0F', 'iOS-style slide switches phone (2.8.3) aur sab TV/desktop screens par; Hotstar Digital Playlist + Next-Gen Suite stay.'],
+    ['\uD83C\uDF9A\uFE0F', 'iOS slide switches everywhere \u2014 har on/off toggle ab real draggable iOS switch hai: Settings, Chameleon, Playback, Labs, TVPro, Family/Parental, NextGen, QuickWins, EPG reminder auto-switch aur player subtitle Bold / Outline / Drop shadow. Tap ya slide (mouse, touch, Magic Remote pointer) dono kaam karte hain. Phone 2.8.4 me subtitle style switches bhi native IosSwitch hain.'],
+    ['\u2B07\uFE0F', 'New Astra player buttons \u2014 Back (\u2190), Download (\u2B07) aur Record (\u25C9) matching icon style me; Record active hone par red + Stop recording. Player HUD spacing + Remote Keys placement fixes stay.'],
+    ['\uD83D\uDCFA', 'Hotstar Digital Playlist + Next-Gen Suite + iOS-style switches on all devices stay; package IDs, signing keys and user data unchanged.'],
   ]
   function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
   function openWhatsNew(force) {

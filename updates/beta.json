@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-30T15:25:06.480Z",
+  "updatedAt": "2026-12-30T15:59:00.804Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX 2.8.6 (Windows) / TV 0.18.6 (Android TV, LG webOS, Samsung Tizen) / phone 2.8.3 (code 55, unchanged APK) - New player HUD buttons + layout fixes.\n\n- NEW BUTTONS in the new Astra player UI: Back (arrow circle, exits player/closes panel), Download (bottom bar, existing VOD downloader), Record (bottom bar, existing recorder with red active state + Stop recording label). Same matching icon style and 46px sizes as existing HUD buttons.\n- Top HUD spacing adjusted for the extra Back circle (Fix My Stream/Doctor, CH+/CH-/Last/Keypad at left 310px, clock + source badge, Watch Party pill, 5 action circles) - no overlaps. Remote Keys button hidden in player, moved above Recent channels on Home.\n- iOS-style slide switches + Hotstar Digital Playlist + Next-Gen Suite stay. Verified in Electron at 1920x1080 (HUD extras 9/9). Real TV was not touched for this build (family using it); 0.18.5 TV layout fix was verified earlier. Limits: phone/Tizen/Android TV hardware not tested; DRM/ClearKey/DASH/encrypted-HLS recording blocked; Windows installer + Tizen WGT unsigned.",
+  "releaseNotes": "Lucifer AstraX 2.8.7 (Windows) / TV 0.18.7 (Android TV, LG webOS, Samsung Tizen) / phone 2.8.4 (code 56) - iOS slide switches everywhere (draggable) + new player buttons stay.\n\n- EVERY ON/OFF IS AN iOS SLIDE SWITCH: real drag gesture (mouse / touch / Magic Remote pointer) + tap. Track green #34C759 when ON, gray when OFF, white knob slides. Converted rows already existed; now custom toggles (NextGen, Labs, TVPro/Family, QuickWins, Liquid Glass) are also draggable, and every remaining On/Off text/pill toggle was converted: EPG reminder auto-switch (guide toolbar compact switch + Reminders modal row) and Astra player subtitle style Bold/Outline/Drop shadow. Phone 2.8.4: native IosSwitch rows in player subtitle style sheet too.\n- FIX: NextGen toggle rows no longer lose their switch when OFF (opts.toggle != null).\n- Previous release stays: new Astra player Back/Download/Record buttons with matching icons, re-balanced top HUD spacing (5 circles), Remote Keys hidden in player / above recents on Home, Hotstar Digital Playlist, Next-Gen Suite.\n- Verified Electron 1920x1080: slide-switch suite 10/10, iOS switch + legend 16/16, HUD extras 9/9. Packages content-checked; real LG TV left untouched this cycle (family using it; TV still on 0.18.5), Android TV/Tizen/phone hardware not tested. Phone APK rebuilt 2.8.4 (code 56), same signing key 1e3fcd...; DRM/ClearKey/DASH/encrypted-HLS recording/download blocked; Windows installer + Tizen WGT unsigned.",
   "platforms": {
     "android": {
-      "versionName": "2.8.3",
-      "versionCode": 55,
+      "versionName": "2.8.4",
+      "versionCode": 56,
       "file": "Lucifer-AstraX-Phone.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Phone.apk",
-      "sha256": "5bc636fead688a96d035a6f9439d04abb9109f3f5064a0b2762db244e4ba165f",
-      "size": 48985658,
-      "notes": "Lucifer AstraX 2.8.3 for Android (com.luciferopensource.iptv, versionCode 55) - iOS-style slide switches + Hotstar Digital Playlist:\n- iOS-STYLE SLIDE SWITCHES (native IosSwitch view): Settings ke saare On/Off rows ab green (#34C759) / gray track wale slide switches hain - Auto-rotate player, Data saver, Wi-Fi only, Larger text, High contrast, Captions on by default, Dynamic colour, Haptic feedback, Edge-to-edge, Hero motion, Colour-blind palette. Appearance screen (Colour-blind, Dynamic colour, Haptics, Edge-to-edge, Hero motion, Liquid Glass), Parental Lock rows, Reminders auto-switch row, Player gestures dialog aur Playback & buffer / Player engine (Auto-fallback) dialogs bhi iOS switches use karte hain. Tap ya horizontal drag se on/off + smooth slide animation; row ke kisi bhi hisse par tap bhi kaam karta hai.\n- BUILT-IN HOTSTAR DIGITAL PLAYLIST stays: fresh installs get it in defaults; existing profiles migrated once via sourcesPlugxV3 without duplicates/custom loss.\n- Includes 2.8.2 Next-Gen native phone parity (font sizes, colour-blind palette, watch stats, M3U cleanup, per-channel memory, Guide Quick Info). DRM/ClearKey/DASH/encrypted-HLS download/recording blocked; physical phone hardware not tested this cycle."
+      "sha256": "f91e278e14f93708dd36e782f7e16d7f7f336db8cc19804b5d552d94b366919c",
+      "size": 48985362,
+      "notes": "Lucifer AstraX 2.8.4 for Android (com.luciferopensource.iptv, versionCode 56) - iOS slide switches everywhere (tap + drag) + New player buttons stays:\n- iOS-STYLE SLIDE SWITCHES EVERYWHERE (native IosSwitch view): Settings ke saare On/Off rows (Auto-rotate player, Data saver, Wi-Fi only, Larger text, High contrast, Captions on by default, Dynamic colour, Haptic feedback, Edge-to-edge, Hero motion, Colour-blind palette), Appearance screen (5 rows + Liquid Glass), Parental Lock rows, EPG Reminders auto-switch, Player gestures / Playback & buffer / Player engine dialogs - sab green (#34C759) / gray track wale draggable iOS switches. NEW: player subtitle style sheet ke Bold / Outline / Drop shadow ab On/Off text pills ki jagah native draggable IosSwitch rows hain.\n- Tap ya horizontal slide (knob drag) dono se on/off + smooth iOS animation; row ke kisi bhi hisse par tap bhi kaam karta hai.\n- Built-in Hotstar Digital Playlist + Next-Gen parity + Astra player Back/Download/Record buttons stay. DRM/ClearKey/DASH/encrypted-HLS download/recording blocked; same signing key (1e3fcd...); physical phone hardware not tested this cycle."
     },
     "windows": {
-      "version": "2.8.6",
-      "versionName": "2.8.6",
+      "version": "2.8.7",
+      "versionName": "2.8.7",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "1a985683eb013bb9c33a38117f138003edf34100180e5b32237ec6bc9852c704",
-      "size": 122808703,
-      "notes": "Lucifer AstraX 2.8.6 for Windows - New player HUD buttons: Back, Download, Record (matching icons) + prior layout fixes stay:\n- NEW ASTRA PLAYER BUTTONS: top-right back-arrow circle (Back exits player / closes open panel), bottom bar Download button (calls the existing VOD downloader) and Record button (calls the existing desktop recorder; turns red with Stop recording label + pulse while recording). Icons and 46px circular style match the existing aspect/speed/subs/audio/sources/info and action buttons.\n- LAYOUT: top HUD spacing re-balanced for the extra back circle; doc / tuner (left 310px) / clock+source badge / Watch Party pill / 5 action circles do not overlap. Duplicate party circle hidden. Remote Keys hidden in player and placed above Recent channels on Home. iOS-style slide switches stay.\n- Windows installer unsigned; DRM/ClearKey/DASH/encrypted-HLS recording remains blocked. Desktop 1920x1080 Electron HUD test 9/9 passed."
+      "sha256": "01d1145468168fa5d94fd05ee530217fa8bcdc7bdf568687377086d7a79c99cd",
+      "size": 122810021,
+      "notes": "Lucifer AstraX 2.8.7 for Windows - iOS slide switches everywhere (draggable) + new player HUD buttons stay:\n- ALL ON/OFF TOGGLES ARE REAL iOS SLIDE SWITCHES: tap ya slide/knob drag (mouse) dono kaam karte hain - green #34C759 ON track, gray OFF, white knob + smooth spring-ish slide. Settings/Chameleon/Appearance/Playback rows pehle se the; ab NextGen switches, Labs, TVPro, Family/Parental, QuickWins, Liquid Glass master switch par bhi pointer drag support hai.\n- NEW: EPG Reminders modal me Auto-switch row ab full 54x32 iOS switch hai; EPG guide toolbar me compact 44x26 Auto-switch iOS switch; Astra player Subtitles > Style me Bold / Outline / Drop shadow ab On/Off pills ki jagah 54x32 iOS slide switches hain.\n- FIX: NextGen rows me OFF state par switch gayab ho jata tha (opts.toggle truthy check) - ab false par bhi switch render hota rehta hai.\n- New player buttons Back/Download/Record + HUD spacing + Remote Keys placement + Hotstar playlist stay. Windows installer unsigned; DRM/ClearKey/DASH/encrypted-HLS recording blocked. Electron 1920x1080 slide-switch suite 10/10 + iOS 16/16 + HUD 9/9 passed."
     },
     "androidtv": {
-      "version": "0.18.6",
-      "versionName": "0.18.6",
-      "versionCode": 1806,
+      "version": "0.18.7",
+      "versionName": "0.18.7",
+      "versionCode": 1807,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "e8965f2295b8218a6b441b9ae2a22a592db3f3d4f4c5e98b03f918a5352dd61c",
-      "size": 7478668,
-      "notes": "Lucifer AstraX 0.18.6 for Android TV (package com.lucifer.tv, versionName 0.18.6, versionCode 1806, same debug signing key and data):\n- NEW ASTRA PLAYER HUD BUTTONS: Back arrow circle, Download and Record bottom-bar buttons with matching icon style; Top HUD spacing re-balanced; Remote Keys hidden in player / above Recent channels on Home; iOS-style slide switches stay.\n- Chrome-52 downleveled web assets, built with Gradle debug key; not installed on Android TV hardware this cycle; real TV not touched for this build. Built-in Hotstar playlist + v7 migration unchanged; DRM/ClearKey/DASH/encrypted-HLS recording blocked."
+      "sha256": "929df3959d4170fcd5aa54681b5cd2787c4f2addb96fc7c535f1b23cc7b5595c",
+      "size": 7480139,
+      "notes": "Lucifer AstraX 0.18.7 for Android TV (package com.lucifer.tv, versionName 0.18.7, versionCode 1807, same debug signing key and data):\n- iOS slide switches everywhere (tap + pointer drag) - NextGen/Labs/TVPro/Family/QuickWins/Liquid Glass + EPG Auto-switch (toolbar chip + reminders row) + Astra player subtitle Bold/Outline/Drop shadow switches; NextGen OFF switch bug fixed.\n- Chrome-52 downleveled web assets, built with Gradle debug key; not installed on Android TV hardware this cycle; real TV not touched this cycle. Hotstar playlist + v7 migration unchanged; new player buttons stay; DRM/ClearKey/DASH/encrypted-HLS recording blocked."
     },
     "webos": {
-      "version": "0.18.6",
-      "versionName": "0.18.6",
-      "file": "Lucifer-AstraX-webOS-0.18.6.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.18.6.ipk",
-      "sha256": "cef7f1f6f93da3a18ed9bf9d8b06069f988e8b60de5c2b4e926454c99adab64b",
-      "size": 931358,
-      "notes": "Lucifer AstraX 0.18.6 for LG webOS TV (package com.luciferopensource.iptv.webos, helper 0.18.6, same package ID/data):\n- NEW ASTRA PLAYER HUD BUTTONS: Back arrow circle (top actions), Download and Record buttons (bottom bar) added with matching 46px icon style. On TV, Download/Record show the existing platform messages (desktop-only features); Back exits the player.\n- Top HUD spacing re-balanced for the extra Back circle (doc, tuner at 310px, clock/badge, Watch Party pill, 5 circles) - no overlaps. Remote Keys hidden in player and above Recent channels strip on Home. iOS-style switches + Hotstar playlist + NextGen stay.\n- Built and verified structurally + Electron 1920x1080 HUD test 9/9; real LG TV not touched for this build per user request (0.18.5 TV layout fix was verified on TV). DRM/ClearKey/DASH/encrypted-HLS recording blocked; Tizen WGT/Windows installer unsigned."
+      "version": "0.18.7",
+      "versionName": "0.18.7",
+      "file": "Lucifer-AstraX-webOS-0.18.7.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.18.7.ipk",
+      "sha256": "8f3a32879e21c3015ecf6e2599f38efdbb29b466021e6f0e9cd88cca2f40e803",
+      "size": 932664,
+      "notes": "Lucifer AstraX 0.18.7 for LG webOS TV (package com.luciferopensource.iptv.webos, helper 0.18.7, same package ID/data):\n- iOS SLIDE SWITCHES EVERYWHERE: tap ya slide (Magic Remote pointer drag) - Settings/Chameleon/Appearance/Playback/NextGen/Labs/TVPro/Family/QuickWins/Liquid Glass sab switches draggable. EPG guide toolbar Auto-switch compact 44x26 iOS switch + Reminders modal Auto-switch row 54x32 iOS switch; Astra player Subtitles > Style me Bold / Outline / Drop shadow ab iOS slide switches.\n- NextGen OFF toggle row switch-disappear bug fixed. New player buttons Back/Download/Record + HUD spacing + Remote Keys placement stay. Hotstar Digital Playlist + Next-Gen Suite stay.\n- Built + verified structurally and via shared-overlay Electron tests (10/10 slide switches, 16/16 iOS, 9/9 HUD); real LG TV not touched this cycle per family restriction (still on 0.18.5). DRM/ClearKey/DASH/encrypted-HLS recording blocked; Tizen WGT/Windows installer unsigned."
     },
     "tizen": {
-      "version": "0.18.6",
-      "versionName": "0.18.6",
-      "file": "Lucifer-AstraX-Tizen-0.18.6.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.18.6.wgt",
-      "sha256": "9944cd242c902058e62f80a26bcc4a87002dfa81446eff3356daff853f472c0e",
-      "size": 1158671,
-      "notes": "Lucifer AstraX 0.18.6 for Samsung Tizen TV (unsigned WGT, package LuciferOpenSrc.LuciferTV; sign with your own certificate):\n- NEW ASTRA PLAYER HUD BUTTONS: Back arrow circle, Download and Record bottom-bar buttons with matching icon style; Top HUD spacing re-balanced; Remote Keys hidden in player / above Recent channels on Home; iOS-style slide switches stay.\n- Built on PC; not installed on Tizen hardware; real TV not touched for this build. Built-in Hotstar playlist + v7 migration unchanged; DRM/ClearKey/DASH/encrypted-HLS recording blocked."
+      "version": "0.18.7",
+      "versionName": "0.18.7",
+      "file": "Lucifer-AstraX-Tizen-0.18.7.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.18.7.wgt",
+      "sha256": "708684754ce69bc800d86c4e2fb151e8247a28476a6cbf659b2e9b7f7a7fa096",
+      "size": 1160220,
+      "notes": "Lucifer AstraX 0.18.7 for Samsung Tizen TV (unsigned WGT, package LuciferOpenSrc.LuciferTV; sign with your own certificate):\n- iOS slide switches everywhere (tap + pointer drag) - NextGen/Labs/TVPro/Family/QuickWins/Liquid Glass + EPG Auto-switch (toolbar chip + reminders row) + Astra player subtitle Bold/Outline/Drop shadow switches; NextGen OFF switch bug fixed.\n- New player HUD buttons + spacing + Remote Keys placement + Hotstar playlist + Next-Gen Suite stay. Built on PC; not installed on Tizen hardware; real TV not touched this cycle. DRM/ClearKey/DASH/encrypted-HLS recording blocked."
     }
   }
 }

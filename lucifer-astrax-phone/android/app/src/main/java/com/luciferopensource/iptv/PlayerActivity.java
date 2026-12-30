@@ -77,6 +77,7 @@ import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.ReminderUi;
 import com.luciferopensource.iptv.ui.Chameleon;
 import com.luciferopensource.iptv.ui.Ui;
+import com.luciferopensource.iptv.ui.IosSwitch;
 
 import java.io.IOException;
 import java.net.URL;
@@ -4174,6 +4175,27 @@ public class PlayerActivity extends BaseActivity {
         return row;
     }
 
+    /** iOS-style slide switch row for on/off subtitle style options (tap or drag). */
+    private LinearLayout sheetSwitchRow(String label, boolean checked, IosSwitch.OnCheckedChangeListener onChange) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8));
+        TextView t = Ui.text(this, label, 14, CLR_TEXT);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        IosSwitch sw = new IosSwitch(this);
+        sw.setChecked(checked);
+        sw.setContentDescription(label);
+        sw.setOnCheckedChangeListener(onChange);
+        row.addView(sw);
+        row.setOnClickListener(v -> sw.toggle());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 2); lp.bottomMargin = Ui.dp(this, 2);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
     private TextView sheetPill(String text, boolean on, Runnable click) {
         TextView t = Ui.text(this, text, 12, CLR_TEXT);
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
@@ -4596,11 +4618,7 @@ public class PlayerActivity extends BaseActivity {
             body.addView(sheetStepper("Font Size", st.size + "px",
                     () -> { st.size = Math.max(14, st.size - 2); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
                     () -> { st.size = Math.min(96, st.size + 2); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }, null, null));
-            LinearLayout br = new LinearLayout(this); br.setOrientation(LinearLayout.HORIZONTAL);
-            TextView bl = Ui.text(this, "Bold", 12, CLR_TEXT); bl.setTypeface(bl.getTypeface(), Typeface.BOLD); bl.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 10), 0);
-            br.addView(bl); br.addView(sheetPill("On", st.bold, () -> { st.bold = true; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
-            br.addView(sheetPill("Off", !st.bold, () -> { st.bold = false; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
-            body.addView(br);
+            body.addView(sheetSwitchRow("Bold", st.bold, (sw, on) -> { st.bold = on; saveSubtitleStyle(); }));
             addColorRow(body, "Color", st.color, c -> { st.color = c; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); });
             body.addView(sheetStepper("Text Opacity", st.textOpacity + "%",
                     () -> { st.textOpacity = Math.max(0, st.textOpacity - 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
@@ -4609,20 +4627,12 @@ public class PlayerActivity extends BaseActivity {
             body.addView(sheetStepper("Background opacity", st.bgOpacity + "%",
                     () -> { st.bgOpacity = Math.max(0, st.bgOpacity - 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
                     () -> { st.bgOpacity = Math.min(100, st.bgOpacity + 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }, null, null));
-            LinearLayout or = new LinearLayout(this); or.setOrientation(LinearLayout.HORIZONTAL);
-            TextView ol = Ui.text(this, "Outline", 12, CLR_TEXT); ol.setTypeface(ol.getTypeface(), Typeface.BOLD); ol.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 10), 0);
-            or.addView(ol); or.addView(sheetPill("On", st.outline, () -> { st.outline = true; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
-            or.addView(sheetPill("Off", !st.outline, () -> { st.outline = false; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
-            body.addView(or);
+            body.addView(sheetSwitchRow("Outline", st.outline, (sw, on) -> { st.outline = on; saveSubtitleStyle(); }));
             addColorRow(body, "Outline Color", st.outlineColor, c -> { st.outlineColor = c; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); });
             body.addView(sheetStepper("Outline opacity", st.outlineOpacity + "%",
                     () -> { st.outlineOpacity = Math.max(0, st.outlineOpacity - 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
                     () -> { st.outlineOpacity = Math.min(100, st.outlineOpacity + 5); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }, null, null));
-            LinearLayout sr = new LinearLayout(this); sr.setOrientation(LinearLayout.HORIZONTAL);
-            TextView sl = Ui.text(this, "Drop shadow", 12, CLR_TEXT); sl.setTypeface(sl.getTypeface(), Typeface.BOLD); sl.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 10), 0);
-            sr.addView(sl); sr.addView(sheetPill("On", st.shadow, () -> { st.shadow = true; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
-            sr.addView(sheetPill("Off", !st.shadow, () -> { st.shadow = false; saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }));
-            body.addView(sr);
+            body.addView(sheetSwitchRow("Drop shadow", st.shadow, (sw, on) -> { st.shadow = on; saveSubtitleStyle(); }));
             body.addView(sheetStepper("Bottom Offset", st.bottomOffset + "px",
                     () -> { st.bottomOffset = Math.max(0, st.bottomOffset - 4); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); },
                     () -> { st.bottomOffset = Math.min(200, st.bottomOffset + 4); saveSubtitleStyle(); renderSubtitleSheet(subScrollView == null ? 0 : subScrollView.getScrollY()); }, null, null));

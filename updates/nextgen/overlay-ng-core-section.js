@@ -229,7 +229,7 @@
     r.appendChild(txt)
     if (opts.right) r.appendChild(NG.el('div', 'r', opts.right))
     if (opts.badge) { var b = NG.el('span', 'vs-ng-badge ' + (opts.badgeKind || 'info'), opts.badge); t.appendChild(b) }
-    if (opts.toggle) r.appendChild(NG.toggleEl(!!opts.toggle, opts.toggleLabel || 'Toggle', opts.onToggle))
+    if (opts.toggle != null) r.appendChild(NG.toggleEl(!!opts.toggle, opts.toggleLabel || 'Toggle', opts.onToggle))
     if (opts.onClick) r.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); opts.onClick(ev) })
     return r
   }

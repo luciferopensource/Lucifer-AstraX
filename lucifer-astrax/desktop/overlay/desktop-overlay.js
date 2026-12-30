@@ -4724,12 +4724,21 @@ function epgSaveReminders(syncNative) {
   if (syncNative !== false) epgNativeSave()
 }
 
-function epgNativeSave() {
+function epgSetAutoSwitch(on) {
+  epgAutoSwitch = !!on
+  epgSaveReminders(true)
+}
+
+function epgIosSwitch(on, label, onChange, small) {
   try {
-    if (window.AndroidTV && typeof window.AndroidTV.remindersSave === 'function') {
-      window.AndroidTV.remindersSave(JSON.stringify({ autoSwitch: epgAutoSwitch, reminders: epgReminders }))
+    if (window.__luciferIosSwitch && typeof window.__luciferIosSwitch.create === 'function') {
+      return window.__luciferIosSwitch.create(!!on, label || 'Toggle', onChange, { small: !!small })
     }
   } catch (e) { /* ignore */ }
+  const fake = document.createElement('span'); fake.className = 'vs-ios-sw' + (on ? ' on' : '')
+  fake.setAttribute('role', 'switch'); fake.setAttribute('aria-checked', on ? 'true' : 'false')
+  fake.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); const nx = !fake.classList.contains('on'); fake.classList.toggle('on', nx); fake.setAttribute('aria-checked', nx ? 'true' : 'false'); if (onChange) onChange(nx) })
+  return fake
 }
 
 function epgNativeSync() {
@@ -5106,6 +5115,11 @@ function epgEnsureStyle() {
   st.textContent = [
     '.vs-epg-tools{display:flex;align-items:center;margin-right:8px}',
     '.vs-epg-tools .gb{font-size:18px!important;padding:0 16px!important;min-width:0!important;margin-left:8px;white-space:nowrap}',
+    '.vs-epg-tools .gb.vs-epg-auto-chip{display:inline-flex!important;align-items:center;gap:9px;padding:0 9px 0 15px!important}',
+    '.vs-epg-autorow{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:12px 16px;border-radius:16px;background:var(--surface2);border:1px solid var(--hair);margin:0 0 12px;cursor:pointer}',
+    '.vs-epg-autorow .t{font-size:20px;font-weight:600;color:var(--text)}',
+    '.vs-epg-autorow .s{font-size:15px;color:var(--muted);margin-top:3px}',
+    '.vs-epg-autorow.focus,.vs-epg-autorow:hover{outline:3px solid var(--accent);outline-offset:-3px;background:var(--surface)}',
     '.vs-epg-actions{display:flex;flex-wrap:wrap;margin-top:10px}',
     '.vs-epg-actions .btn{width:auto!important;min-width:0!important;height:42px!important;line-height:42px!important;padding:0 16px!important;margin:0 8px 6px 0!important;font-size:16px!important;flex:none!important}',
     '.vs-epg-note{font-size:15px;color:var(--muted);margin-top:4px}',
@@ -5539,17 +5553,19 @@ function epgOpenRemindersModal() {
     })
   }
   render()
+  const autoRow = document.createElement('div'); autoRow.className = 'vs-epg-autorow'
+  autoRow.setAttribute('data-f', ''); autoRow.setAttribute('tabindex', '-1'); autoRow.setAttribute('role', 'button')
+  const autoTxt = document.createElement('div')
+  const autoT = document.createElement('div'); autoT.className = 't'; autoT.textContent = 'Auto-switch reminders'
+  const autoS = document.createElement('div'); autoS.className = 's'; autoS.textContent = 'When a reminder fires, switch to that channel automatically'
+  autoTxt.appendChild(autoT); autoTxt.appendChild(autoS)
+  const autoSw = epgIosSwitch(epgAutoSwitch, 'Auto-switch reminders', (on) => { epgSetAutoSwitch(on); epgNotify('Reminder auto-switch ' + (on ? 'on' : 'off')) })
+  autoRow.appendChild(autoTxt); autoRow.appendChild(autoSw)
+  autoRow.addEventListener('click', (ev) => { if (ev.target === autoSw || (autoSw.contains && autoSw.contains(ev.target))) return; ev.preventDefault(); ev.stopPropagation(); autoSw.click() })
+  wrap.appendChild(autoRow)
   const actions = document.createElement('div'); actions.className = 'bs vs-epg-actions-row'
-  const autoBtn = epgButton('', 'ghost', () => {
-    epgAutoSwitch = !epgAutoSwitch
-    try { localStorage.setItem(EPG_AUTO_KEY, epgAutoSwitch ? '1' : '0') } catch (e) { /* ignore */ }
-    epgNativeSave()
-    autoBtn.textContent = 'Auto-switch: ' + (epgAutoSwitch ? 'On' : 'Off')
-    epgNotify('Reminder auto-switch ' + (epgAutoSwitch ? 'on' : 'off'))
-  })
-  autoBtn.textContent = 'Auto-switch: ' + (epgAutoSwitch ? 'On' : 'Off')
   const closeBtn = epgButton('Close', '', () => epgCloseModal())
-  actions.appendChild(autoBtn); actions.appendChild(closeBtn)
+  actions.appendChild(closeBtn)
   wrap.appendChild(actions)
   const focusEl = list.querySelector('.vs-epg-list-row') || closeBtn
   epgOpenModal('', wrap, focusEl)
@@ -5720,19 +5736,20 @@ function ensureEpgGuideUi() {
     remBtn.className = 'gb'; remBtn.setAttribute('data-f', ''); remBtn.setAttribute('role', 'button'); remBtn.setAttribute('tabindex', '-1')
     remBtn.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); epgOpenRemindersModal() })
     const autoBtn = document.createElement('div')
-    autoBtn.className = 'gb'; autoBtn.setAttribute('data-f', ''); autoBtn.setAttribute('role', 'button'); autoBtn.setAttribute('tabindex', '-1')
+    autoBtn.className = 'gb vs-epg-auto-chip'; autoBtn.setAttribute('data-f', ''); autoBtn.setAttribute('role', 'button'); autoBtn.setAttribute('tabindex', '-1')
+    const autoLbl = document.createElement('span'); autoLbl.textContent = 'Auto-switch'
+    const autoSw = epgIosSwitch(epgAutoSwitch, 'Auto-switch reminders', (on) => { epgSetAutoSwitch(on); epgNotify('Reminder auto-switch ' + (on ? 'on' : 'off')) }, true)
+    autoBtn.appendChild(autoLbl); autoBtn.appendChild(autoSw)
     autoBtn.addEventListener('click', (ev) => {
-      ev.preventDefault(); ev.stopPropagation()
-      epgAutoSwitch = !epgAutoSwitch
-      try { localStorage.setItem(EPG_AUTO_KEY, epgAutoSwitch ? '1' : '0') } catch (e) { /* ignore */ }
-      epgNativeSave(); epgNotify('Reminder auto-switch ' + (epgAutoSwitch ? 'on' : 'off'))
+      if (ev.target === autoSw || (autoSw.contains && autoSw.contains(ev.target))) return
+      ev.preventDefault(); ev.stopPropagation(); autoSw.click()
     })
     tools.appendChild(searchBtn); tools.appendChild(remBtn); tools.appendChild(autoBtn)
     gbtns.insertBefore(tools, gbtns.firstChild)
     tools.__epgRefresh = () => {
       const n = epgUpcomingReminders().length
       remBtn.textContent = n ? 'Reminders (' + n + ')' : 'Reminders'
-      autoBtn.textContent = 'Auto: ' + (epgAutoSwitch ? 'On' : 'Off')
+      if (window.__luciferIosSwitch && window.__luciferIosSwitch.set) window.__luciferIosSwitch.set(autoSw, epgAutoSwitch); else autoSw.classList.toggle('on', !!epgAutoSwitch)
     }
     tools.__epgRefresh()
   }
@@ -14755,6 +14772,9 @@ tp2Init()
       '.vs-ap-trow .st{font-size:14px;color:#bcc3d0;margin-top:3px;font-family:"Roboto Mono",Consolas,monospace}.vs-ap-trow.is-selected .st{color:#ffe1ea}',
       '.vs-ap-srow{margin-bottom:15px}',
       '.vs-ap-srow .lb{display:block;font-size:17px;font-weight:600;margin-bottom:7px;color:#f1f3f8}',
+      '.vs-ap-srow.vs-ap-swrow{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:10px;padding:8px 10px 8px 14px;border-radius:12px;background:rgba(255,255,255,.045)}',
+      '.vs-ap-swrow .lb{margin:0!important;font-size:18px}',
+      '.vs-ap-swrow .vs-ios-sw.vs-ap-focus{box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(229,50,107,.55)!important}',
       '.vs-ap-ctl{display:flex;align-items:center;gap:8px}',
       '.vs-ap-step{min-width:42px;height:42px;padding:0 10px;border-radius:9px;background:rgba(255,255,255,.06)!important;color:#fff!important;font-size:20px;display:flex!important;align-items:center;justify-content:center;border:0!important;flex:none}',
       '.vs-ap-step:hover{background:rgba(255,255,255,.16)!important}',
@@ -15881,6 +15901,29 @@ tp2Init()
     var style = apSubStyle()
     function saveStyle() { pbPrefs.subStyle = style; pbSavePrefs(); apRenderSubOverlay(true) }
     function section(label) { var w = apEl('div', 'vs-ap-srow'); w.appendChild(apEl('span', 'lb', label)); colS.appendChild(w); return w }
+    function switchSection(label, keyBase, on, onChange) {
+      var row = section(label)
+      row.classList.add('vs-ap-swrow')
+      var sw = null
+      try {
+        if (window.__luciferIosSwitch && typeof window.__luciferIosSwitch.create === 'function') {
+          sw = window.__luciferIosSwitch.create(!!on, label, onChange)
+          sw.setAttribute('data-f', '')
+          sw.setAttribute('data-ap-key', keyBase)
+          row.appendChild(sw)
+        }
+      } catch (e) { sw = null }
+      if (!sw) {
+        var wrap = apEl('div', 'vs-ap-pillrow')
+        ;[{ v: true, l: 'On' }, { v: false, l: 'Off' }].forEach(function (o) {
+          var b = apEl('button', 'vs-ap-pill' + (!!on === o.v ? ' on' : ''), o.l); b.type = 'button'; b.setAttribute('data-f', ''); b.setAttribute('data-ap-key', keyBase + ':' + o.l)
+          b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); onChange(o.v) })
+          wrap.appendChild(b)
+        })
+        row.appendChild(wrap)
+      }
+      return row
+    }
     function stepper(parent, label, valueText, onMinus, onPlus, keyBase) {
       var row = section(label)
       var ctl = apEl('div', 'vs-ap-ctl')
@@ -15948,14 +15991,7 @@ tp2Init()
       function () { style.size = apClamp((Number(style.size) || 28) - 2, 14, 96); saveStyle(); apRenderSubsPanel() },
       function () { style.size = apClamp((Number(style.size) || 28) + 2, 14, 96); saveStyle(); apRenderSubsPanel() }, 'sub-size')
     // Bold
-    var boldRow = section('Bold')
-    var boldWrap = apEl('div', 'vs-ap-pillrow')
-    ;[{ v: true, l: 'On' }, { v: false, l: 'Off' }].forEach(function (o) {
-      var b = apEl('button', 'vs-ap-pill' + (!!style.bold === o.v ? ' on' : ''), o.l); b.type = 'button'; b.setAttribute('data-f', ''); b.setAttribute('data-ap-key', 'sub-bold:' + o.l)
-      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); style.bold = o.v; saveStyle(); apRenderSubsPanel() })
-      boldWrap.appendChild(b)
-    })
-    boldRow.appendChild(boldWrap)
+    switchSection('Bold', 'sub-bold', !!style.bold, function (on) { style.bold = !!on; saveStyle() })
     // Color
     var colRow = section('Color')
     swatches(colRow, style.color, function (c) { style.color = c; saveStyle(); apRenderSubsPanel() }, 'sub-color')
@@ -15971,28 +16007,14 @@ tp2Init()
       function () { style.bgOpacity = apClamp((Number(style.bgOpacity) || 0) - 5, 0, 100); saveStyle(); apRenderSubsPanel() },
       function () { style.bgOpacity = apClamp((Number(style.bgOpacity) || 0) + 5, 0, 100); saveStyle(); apRenderSubsPanel() }, 'sub-bgopacity')
     // Outline
-    var outRow = section('Outline')
-    var outWrap = apEl('div', 'vs-ap-pillrow')
-    ;[{ v: true, l: 'On' }, { v: false, l: 'Off' }].forEach(function (o) {
-      var b = apEl('button', 'vs-ap-pill' + (!!style.outline === o.v ? ' on' : ''), o.l); b.type = 'button'; b.setAttribute('data-f', ''); b.setAttribute('data-ap-key', 'sub-outline:' + o.l)
-      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); style.outline = o.v; saveStyle(); apRenderSubsPanel() })
-      outWrap.appendChild(b)
-    })
-    outRow.appendChild(outWrap)
+    switchSection('Outline', 'sub-outline', !!style.outline, function (on) { style.outline = !!on; saveStyle() })
     var ocRow = section('Outline Color')
     swatches(ocRow, style.outlineColor, function (c) { style.outlineColor = c; saveStyle(); apRenderSubsPanel() }, 'sub-oc')
     stepper(colS, 'Outline opacity', Math.round(style.outlineOpacity) + '%',
       function () { style.outlineOpacity = apClamp((Number(style.outlineOpacity) || 100) - 5, 0, 100); saveStyle(); apRenderSubsPanel() },
       function () { style.outlineOpacity = apClamp((Number(style.outlineOpacity) || 100) + 5, 0, 100); saveStyle(); apRenderSubsPanel() }, 'sub-oopacity')
     // Drop shadow
-    var shRow = section('Drop shadow')
-    var shWrap = apEl('div', 'vs-ap-pillrow')
-    ;[{ v: true, l: 'On' }, { v: false, l: 'Off' }].forEach(function (o) {
-      var b = apEl('button', 'vs-ap-pill' + (!!style.shadow === o.v ? ' on' : ''), o.l); b.type = 'button'; b.setAttribute('data-f', ''); b.setAttribute('data-ap-key', 'sub-shadow:' + o.l)
-      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); style.shadow = o.v; saveStyle(); apRenderSubsPanel() })
-      shWrap.appendChild(b)
-    })
-    shRow.appendChild(shWrap)
+    switchSection('Drop shadow', 'sub-shadow', !!style.shadow, function (on) { style.shadow = !!on; saveStyle() })
     // Bottom offset
     stepper(colS, 'Bottom Offset', Math.round(style.bottomOffset) + 'px',
       function () { style.bottomOffset = apClamp((Number(style.bottomOffset) || 0) - 4, 0, 200); saveStyle(); apRenderSubsPanel() },
@@ -27067,10 +27089,9 @@ try {
   }, true)
   /* What's New sheet */
   var WN = [
-    ['\u2B07\uFE0F', 'New player buttons \u2014 Back (\u2190), Download (\u2B07) aur Record (\u25C9) ab naye Astra player HUD me matching icon style me hain. Back player band karta hai; Record desktop par red active state + Stop recording dikhata hai; Download VOD download chalata hai.'],
-    ['\uD83D\uDCFA', 'Player HUD layout fix \u2014 Watch Party pill, clock + source badge aur 5 action circles (Back, external, PiP, fullscreen, close) properly spaced; duplicate party circle hidden.'],
-    ['\uD83C\uDFAE', 'Remote Keys button player me hidden rehta hai aur Home par Recent channels strip ke upar shift hota hai; legend clean 2-column panel.'],
-    ['\uD83C\uDF9A\uFE0F', 'iOS-style slide switches phone (2.8.3) aur sab TV/desktop screens par; Hotstar Digital Playlist + Next-Gen Suite stay.'],
+    ['\uD83C\uDF9A\uFE0F', 'iOS slide switches everywhere \u2014 har on/off toggle ab real draggable iOS switch hai: Settings, Chameleon, Playback, Labs, TVPro, Family/Parental, NextGen, QuickWins, EPG reminder auto-switch aur player subtitle Bold / Outline / Drop shadow. Tap ya slide (mouse, touch, Magic Remote pointer) dono kaam karte hain. Phone 2.8.4 me subtitle style switches bhi native IosSwitch hain.'],
+    ['\u2B07\uFE0F', 'New Astra player buttons \u2014 Back (\u2190), Download (\u2B07) aur Record (\u25C9) matching icon style me; Record active hone par red + Stop recording. Player HUD spacing + Remote Keys placement fixes stay.'],
+    ['\uD83D\uDCFA', 'Hotstar Digital Playlist + Next-Gen Suite + iOS-style switches on all devices stay; package IDs, signing keys and user data unchanged.'],
   ]
   function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
   function openWhatsNew(force) {
@@ -28728,7 +28749,7 @@ try {
     r.appendChild(txt)
     if (opts.right) r.appendChild(NG.el('div', 'r', opts.right))
     if (opts.badge) { var b = NG.el('span', 'vs-ng-badge ' + (opts.badgeKind || 'info'), opts.badge); t.appendChild(b) }
-    if (opts.toggle) r.appendChild(NG.toggleEl(!!opts.toggle, opts.toggleLabel || 'Toggle', opts.onToggle))
+    if (opts.toggle != null) r.appendChild(NG.toggleEl(!!opts.toggle, opts.toggleLabel || 'Toggle', opts.onToggle))
     if (opts.onClick) r.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); opts.onClick(ev) })
     return r
   }
@@ -31234,8 +31255,8 @@ try {
     var bar = NG.el('div', 'vs-ng-chiprow')
     bar.appendChild(NG.button('Larger +4', '', function () { applySubPatch({ size: Math.min(64, (Number(st.size) || 28) + 4) }); NG.refreshPanel() }))
     bar.appendChild(NG.button('Smaller −4', '', function () { applySubPatch({ size: Math.max(14, (Number(st.size) || 28) - 4) }); NG.refreshPanel() }))
-    bar.appendChild(NG.button((st.bold ? 'Bold Off' : 'Bold On'), '', function () { applySubPatch({ bold: !st.bold }); NG.refreshPanel() }))
     host.appendChild(bar)
+    host.appendChild(NG.toggleRow('ngProBold', 'Bold subtitles', 'Bold weight for subtitle text (syncs with the Astra player subtitle style)', !!st.bold, function (on) { applySubPatch({ bold: !!on }); NG.refreshPanel() }))
     host.appendChild(NG.el('div', 'vs-ng-note', 'Presets base player ke subStyle prefs par apply hote hain (Astra Player / Playback Polish).'))
   }
   function renderSearch(host) {
@@ -31509,6 +31530,17 @@ try {
       '#vsQwCard .sw:after{top:2px!important;left:2px!important;width:28px!important;height:28px!important;border-radius:50%!important;background:#fff!important;box-shadow:0 2px 5px rgba(0,0,0,.25),0 0 0 .5px rgba(0,0,0,.05)!important;transition:transform .26s cubic-bezier(.2,.8,.2,1)!important}',
       '#vsQwCard .sw.on{background:#34c759!important}',
       '#vsQwCard .sw.on:after{left:2px!important;transform:translateX(22px);background:#fff!important}',
+      /* Drag feedback for custom toggles (mouse / touch / Magic Remote pointer) */
+      '.vs-ng-switch,.vs-lab-toggle,.vs-fam-toggle,.vs-switch,#vsQwCard .sw{touch-action:none}',
+      '.vs-ng-switch:after,.vs-lab-toggle:after,.vs-fam-toggle:after,#vsQwCard .sw:after{transform:translateX(var(--vs-ios-dx,0px))!important}',
+      '.vs-ng-switch.on:after,.vs-lab-toggle.on:after,.vs-fam-toggle.on:after,#vsQwCard .sw.on:after{transform:translateX(calc(22px + var(--vs-ios-dx,0px)))!important}',
+      '.vs-switch:after{transform:translateX(var(--vs-ios-dx,0px))!important}',
+      '.vs-switch.on:after{transform:translateX(calc(24px + var(--vs-ios-dx,0px)))!important}',
+      '.vs-ios-dragging,.vs-ios-dragging:after{transition:none!important}',
+      /* Compact switch for dense toolbars */
+      '.vs-ios-sw.sm{width:44px;height:26px}',
+      '.vs-ios-sw.sm .vs-ios-knob{width:22px;height:22px}',
+      '.vs-ios-sw.sm.on .vs-ios-knob{transform:translateX(18px)}',
     ].join('\n')
     document.head.appendChild(st)
   }
@@ -31590,13 +31622,19 @@ try {
     stateMap[key] = on
     defineText(v, sw, row, key)
   }
+  function travelFor(el) {
+    if (!el || !el.classList) return TRAVEL
+    if (el.classList.contains('sm')) return 18
+    if (el.classList.contains('vs-switch')) return 24
+    return TRAVEL
+  }
   function attachDrag(sw) {
     if (!window.PointerEvent) return
     var drag = null
     function knob() { return sw.querySelector('.vs-ios-knob') }
     sw.addEventListener('pointerdown', function (ev) {
       if (ev.button != null && ev.button !== 0) return
-      drag = { id: ev.pointerId, x: ev.clientX, start: sw.classList.contains('on'), moved: false }
+      drag = { id: ev.pointerId, x: ev.clientX, start: sw.classList.contains('on'), moved: false, travel: travelFor(sw) }
       sw.classList.add('dragging')
       try { sw.setPointerCapture(ev.pointerId) } catch (e) { }
     })
@@ -31604,34 +31642,93 @@ try {
       if (!drag || ev.pointerId !== drag.id) return
       var dx = ev.clientX - drag.x
       if (Math.abs(dx) > 3) drag.moved = true
-      var base = drag.start ? TRAVEL : 0
-      var pos = Math.max(0, Math.min(TRAVEL, base + dx))
+      var base = drag.start ? drag.travel : 0
+      var pos = Math.max(0, Math.min(drag.travel, base + dx))
       var k = knob(); if (k) k.style.transform = 'translateX(' + Math.round(pos) + 'px)'
     })
     function end(ev) {
       if (!drag) return
       var d = drag; drag = null
       sw.classList.remove('dragging')
-      var k = knob(), pos = d.start ? TRAVEL : 0
+      var k = knob(), pos = d.start ? d.travel : 0
       if (k) {
         var m = /translateX\((-?[\d.]+)px\)/.exec(k.style.transform || '')
         if (m) pos = parseFloat(m[1])
         k.style.transform = ''
       }
-      if (!d.moved) return // normal tap: native click bubbles to the row
-      var target = pos > TRAVEL / 2
+      if (!d.moved) return // normal tap: native click bubbles to the row / switch handler
+      var target = pos > d.travel / 2
       sw.__vsDragSuppress = true
       setTimeout(function () { sw.__vsDragSuppress = false }, 120)
       if (target !== d.start) {
         setSw(sw, target)
-        var row = sw.closest ? sw.closest('.srow') : null
-        if (row) { try { row.click() } catch (e) { } }
+        if (typeof sw.__vsOnChange === 'function') { try { sw.__vsOnChange(target) } catch (e) { } }
+        else { var row = sw.closest ? sw.closest('.srow') : null; if (row) { try { row.click() } catch (e) { } } }
       }
     }
     sw.addEventListener('pointerup', end)
     sw.addEventListener('pointercancel', end)
     sw.addEventListener('click', function (ev) {
       if (sw.__vsDragSuppress) { try { ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation() } catch (e) { } }
+    }, true)
+  }
+  /* Standalone iOS switch (not tied to a .srow): tap or slide, calls onChange(next). */
+  function createSwitch(on, label, onChange, opts) {
+    var sw = buildSw(!!on, label)
+    if (opts && opts.small) sw.classList.add('sm')
+    if (typeof onChange === 'function') sw.__vsOnChange = onChange
+    sw.addEventListener('click', function (ev) {
+      if (sw.__vsDragSuppress) return
+      ev.preventDefault(); ev.stopPropagation()
+      var next = !sw.classList.contains('on')
+      setSw(sw, next)
+      if (typeof sw.__vsOnChange === 'function') { try { sw.__vsOnChange(next) } catch (e) { } }
+    })
+    return sw
+  }
+  /* Pointer slide for the restyled custom toggles (NextGen / Labs / TVPro-Family / Glass / QuickWins). */
+  function armCustomDrag(el) {
+    if (!el || el.__vsIosDragArmed || !window.PointerEvent) return
+    el.__vsIosDragArmed = true
+    var drag = null
+    el.addEventListener('pointerdown', function (ev) {
+      if (ev.button != null && ev.button !== 0) return
+      drag = { id: ev.pointerId, x: ev.clientX, start: el.classList.contains('on'), moved: false, travel: travelFor(el) }
+      try { el.setPointerCapture(ev.pointerId) } catch (e) { }
+    })
+    el.addEventListener('pointermove', function (ev) {
+      if (!drag || ev.pointerId !== drag.id) return
+      var dx = ev.clientX - drag.x
+      if (!drag.moved && Math.abs(dx) > 3) { drag.moved = true; el.classList.add('vs-ios-dragging') }
+      if (!drag.moved) return
+      var base = drag.start ? drag.travel : 0
+      var pos = Math.max(0, Math.min(drag.travel, base + dx))
+      el.style.setProperty('--vs-ios-dx', Math.round(pos - base) + 'px')
+      try { ev.preventDefault() } catch (e) { }
+    })
+    function end(ev) {
+      if (!drag || (ev && ev.pointerId != null && ev.pointerId !== drag.id)) return
+      var d = drag; drag = null
+      el.classList.remove('vs-ios-dragging')
+      var raw = el.style.getPropertyValue('--vs-ios-dx')
+      el.style.removeProperty('--vs-ios-dx')
+      if (!d.moved) return
+      var dx = parseFloat(raw) || 0
+      var base = d.start ? d.travel : 0
+      var pos = Math.max(0, Math.min(d.travel, base + dx))
+      var target = pos > d.travel / 2
+      el.__vsDragSuppress = true
+      setTimeout(function () { el.__vsDragSuppress = false }, 120)
+      if (target !== d.start) {
+        el.__vsSynthetic = true
+        try { el.click() } catch (e) { }
+        el.__vsSynthetic = false
+      }
+    }
+    el.addEventListener('pointerup', end)
+    el.addEventListener('pointercancel', end)
+    el.addEventListener('click', function (ev) {
+      if (el.__vsDragSuppress && !el.__vsSynthetic) { try { ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation() } catch (e) { } }
     }, true)
   }
 
@@ -31647,7 +31744,9 @@ try {
   function reconcileCustom() {
     var els = document.querySelectorAll(CUSTOM_SEL)
     for (var i = 0; i < els.length; i++) {
-      var el = els[i], key = customKey(el); if (!key) continue
+      var el = els[i], key = customKey(el)
+      armCustomDrag(el)
+      if (!key) continue
       var on = el.classList.contains('on'), prev = customState[key]
       if (seenCustom && !seenCustom.has(el)) {
         seenCustom.add(el)
@@ -31679,8 +31778,10 @@ try {
 
   window.__luciferIosSwitch = {
     reconcile: reconcile,
+    create: createSwitch,
+    set: setSw,
     state: function () { return { rows: document.querySelectorAll('.vs-ios-sw').length, custom: document.querySelectorAll(CUSTOM_SEL).length } },
-    _test: { parseOn: parseOn, convertRow: convertRow, rowKey: rowKey, stateMap: stateMap }
+    _test: { parseOn: parseOn, convertRow: convertRow, rowKey: rowKey, stateMap: stateMap, travelFor: travelFor }
   }
 })();
 /* LUCIFER_IOS_SWITCH_END */

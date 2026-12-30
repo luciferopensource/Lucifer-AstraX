@@ -60,6 +60,17 @@
       '#vsQwCard .sw:after{top:2px!important;left:2px!important;width:28px!important;height:28px!important;border-radius:50%!important;background:#fff!important;box-shadow:0 2px 5px rgba(0,0,0,.25),0 0 0 .5px rgba(0,0,0,.05)!important;transition:transform .26s cubic-bezier(.2,.8,.2,1)!important}',
       '#vsQwCard .sw.on{background:#34c759!important}',
       '#vsQwCard .sw.on:after{left:2px!important;transform:translateX(22px);background:#fff!important}',
+      /* Drag feedback for custom toggles (mouse / touch / Magic Remote pointer) */
+      '.vs-ng-switch,.vs-lab-toggle,.vs-fam-toggle,.vs-switch,#vsQwCard .sw{touch-action:none}',
+      '.vs-ng-switch:after,.vs-lab-toggle:after,.vs-fam-toggle:after,#vsQwCard .sw:after{transform:translateX(var(--vs-ios-dx,0px))!important}',
+      '.vs-ng-switch.on:after,.vs-lab-toggle.on:after,.vs-fam-toggle.on:after,#vsQwCard .sw.on:after{transform:translateX(calc(22px + var(--vs-ios-dx,0px)))!important}',
+      '.vs-switch:after{transform:translateX(var(--vs-ios-dx,0px))!important}',
+      '.vs-switch.on:after{transform:translateX(calc(24px + var(--vs-ios-dx,0px)))!important}',
+      '.vs-ios-dragging,.vs-ios-dragging:after{transition:none!important}',
+      /* Compact switch for dense toolbars */
+      '.vs-ios-sw.sm{width:44px;height:26px}',
+      '.vs-ios-sw.sm .vs-ios-knob{width:22px;height:22px}',
+      '.vs-ios-sw.sm.on .vs-ios-knob{transform:translateX(18px)}',
     ].join('\n')
     document.head.appendChild(st)
   }
@@ -141,13 +152,19 @@
     stateMap[key] = on
     defineText(v, sw, row, key)
   }
+  function travelFor(el) {
+    if (!el || !el.classList) return TRAVEL
+    if (el.classList.contains('sm')) return 18
+    if (el.classList.contains('vs-switch')) return 24
+    return TRAVEL
+  }
   function attachDrag(sw) {
     if (!window.PointerEvent) return
     var drag = null
     function knob() { return sw.querySelector('.vs-ios-knob') }
     sw.addEventListener('pointerdown', function (ev) {
       if (ev.button != null && ev.button !== 0) return
-      drag = { id: ev.pointerId, x: ev.clientX, start: sw.classList.contains('on'), moved: false }
+      drag = { id: ev.pointerId, x: ev.clientX, start: sw.classList.contains('on'), moved: false, travel: travelFor(sw) }
       sw.classList.add('dragging')
       try { sw.setPointerCapture(ev.pointerId) } catch (e) { }
     })
@@ -155,34 +172,93 @@
       if (!drag || ev.pointerId !== drag.id) return
       var dx = ev.clientX - drag.x
       if (Math.abs(dx) > 3) drag.moved = true
-      var base = drag.start ? TRAVEL : 0
-      var pos = Math.max(0, Math.min(TRAVEL, base + dx))
+      var base = drag.start ? drag.travel : 0
+      var pos = Math.max(0, Math.min(drag.travel, base + dx))
       var k = knob(); if (k) k.style.transform = 'translateX(' + Math.round(pos) + 'px)'
     })
     function end(ev) {
       if (!drag) return
       var d = drag; drag = null
       sw.classList.remove('dragging')
-      var k = knob(), pos = d.start ? TRAVEL : 0
+      var k = knob(), pos = d.start ? d.travel : 0
       if (k) {
         var m = /translateX\((-?[\d.]+)px\)/.exec(k.style.transform || '')
         if (m) pos = parseFloat(m[1])
         k.style.transform = ''
       }
-      if (!d.moved) return // normal tap: native click bubbles to the row
-      var target = pos > TRAVEL / 2
+      if (!d.moved) return // normal tap: native click bubbles to the row / switch handler
+      var target = pos > d.travel / 2
       sw.__vsDragSuppress = true
       setTimeout(function () { sw.__vsDragSuppress = false }, 120)
       if (target !== d.start) {
         setSw(sw, target)
-        var row = sw.closest ? sw.closest('.srow') : null
-        if (row) { try { row.click() } catch (e) { } }
+        if (typeof sw.__vsOnChange === 'function') { try { sw.__vsOnChange(target) } catch (e) { } }
+        else { var row = sw.closest ? sw.closest('.srow') : null; if (row) { try { row.click() } catch (e) { } } }
       }
     }
     sw.addEventListener('pointerup', end)
     sw.addEventListener('pointercancel', end)
     sw.addEventListener('click', function (ev) {
       if (sw.__vsDragSuppress) { try { ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation() } catch (e) { } }
+    }, true)
+  }
+  /* Standalone iOS switch (not tied to a .srow): tap or slide, calls onChange(next). */
+  function createSwitch(on, label, onChange, opts) {
+    var sw = buildSw(!!on, label)
+    if (opts && opts.small) sw.classList.add('sm')
+    if (typeof onChange === 'function') sw.__vsOnChange = onChange
+    sw.addEventListener('click', function (ev) {
+      if (sw.__vsDragSuppress) return
+      ev.preventDefault(); ev.stopPropagation()
+      var next = !sw.classList.contains('on')
+      setSw(sw, next)
+      if (typeof sw.__vsOnChange === 'function') { try { sw.__vsOnChange(next) } catch (e) { } }
+    })
+    return sw
+  }
+  /* Pointer slide for the restyled custom toggles (NextGen / Labs / TVPro-Family / Glass / QuickWins). */
+  function armCustomDrag(el) {
+    if (!el || el.__vsIosDragArmed || !window.PointerEvent) return
+    el.__vsIosDragArmed = true
+    var drag = null
+    el.addEventListener('pointerdown', function (ev) {
+      if (ev.button != null && ev.button !== 0) return
+      drag = { id: ev.pointerId, x: ev.clientX, start: el.classList.contains('on'), moved: false, travel: travelFor(el) }
+      try { el.setPointerCapture(ev.pointerId) } catch (e) { }
+    })
+    el.addEventListener('pointermove', function (ev) {
+      if (!drag || ev.pointerId !== drag.id) return
+      var dx = ev.clientX - drag.x
+      if (!drag.moved && Math.abs(dx) > 3) { drag.moved = true; el.classList.add('vs-ios-dragging') }
+      if (!drag.moved) return
+      var base = drag.start ? drag.travel : 0
+      var pos = Math.max(0, Math.min(drag.travel, base + dx))
+      el.style.setProperty('--vs-ios-dx', Math.round(pos - base) + 'px')
+      try { ev.preventDefault() } catch (e) { }
+    })
+    function end(ev) {
+      if (!drag || (ev && ev.pointerId != null && ev.pointerId !== drag.id)) return
+      var d = drag; drag = null
+      el.classList.remove('vs-ios-dragging')
+      var raw = el.style.getPropertyValue('--vs-ios-dx')
+      el.style.removeProperty('--vs-ios-dx')
+      if (!d.moved) return
+      var dx = parseFloat(raw) || 0
+      var base = d.start ? d.travel : 0
+      var pos = Math.max(0, Math.min(d.travel, base + dx))
+      var target = pos > d.travel / 2
+      el.__vsDragSuppress = true
+      setTimeout(function () { el.__vsDragSuppress = false }, 120)
+      if (target !== d.start) {
+        el.__vsSynthetic = true
+        try { el.click() } catch (e) { }
+        el.__vsSynthetic = false
+      }
+    }
+    el.addEventListener('pointerup', end)
+    el.addEventListener('pointercancel', end)
+    el.addEventListener('click', function (ev) {
+      if (el.__vsDragSuppress && !el.__vsSynthetic) { try { ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation() } catch (e) { } }
     }, true)
   }
 
@@ -198,7 +274,9 @@
   function reconcileCustom() {
     var els = document.querySelectorAll(CUSTOM_SEL)
     for (var i = 0; i < els.length; i++) {
-      var el = els[i], key = customKey(el); if (!key) continue
+      var el = els[i], key = customKey(el)
+      armCustomDrag(el)
+      if (!key) continue
       var on = el.classList.contains('on'), prev = customState[key]
       if (seenCustom && !seenCustom.has(el)) {
         seenCustom.add(el)
@@ -230,7 +308,9 @@
 
   window.__luciferIosSwitch = {
     reconcile: reconcile,
+    create: createSwitch,
+    set: setSw,
     state: function () { return { rows: document.querySelectorAll('.vs-ios-sw').length, custom: document.querySelectorAll(CUSTOM_SEL).length } },
-    _test: { parseOn: parseOn, convertRow: convertRow, rowKey: rowKey, stateMap: stateMap }
+    _test: { parseOn: parseOn, convertRow: convertRow, rowKey: rowKey, stateMap: stateMap, travelFor: travelFor }
   }
 })();

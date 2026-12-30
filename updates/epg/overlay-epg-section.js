@@ -55,12 +55,21 @@ function epgSaveReminders(syncNative) {
   if (syncNative !== false) epgNativeSave()
 }
 
-function epgNativeSave() {
+function epgSetAutoSwitch(on) {
+  epgAutoSwitch = !!on
+  epgSaveReminders(true)
+}
+
+function epgIosSwitch(on, label, onChange, small) {
   try {
-    if (window.AndroidTV && typeof window.AndroidTV.remindersSave === 'function') {
-      window.AndroidTV.remindersSave(JSON.stringify({ autoSwitch: epgAutoSwitch, reminders: epgReminders }))
+    if (window.__luciferIosSwitch && typeof window.__luciferIosSwitch.create === 'function') {
+      return window.__luciferIosSwitch.create(!!on, label || 'Toggle', onChange, { small: !!small })
     }
   } catch (e) { /* ignore */ }
+  const fake = document.createElement('span'); fake.className = 'vs-ios-sw' + (on ? ' on' : '')
+  fake.setAttribute('role', 'switch'); fake.setAttribute('aria-checked', on ? 'true' : 'false')
+  fake.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); const nx = !fake.classList.contains('on'); fake.classList.toggle('on', nx); fake.setAttribute('aria-checked', nx ? 'true' : 'false'); if (onChange) onChange(nx) })
+  return fake
 }
 
 function epgNativeSync() {
@@ -437,6 +446,11 @@ function epgEnsureStyle() {
   st.textContent = [
     '.vs-epg-tools{display:flex;align-items:center;margin-right:8px}',
     '.vs-epg-tools .gb{font-size:18px!important;padding:0 16px!important;min-width:0!important;margin-left:8px;white-space:nowrap}',
+    '.vs-epg-tools .gb.vs-epg-auto-chip{display:inline-flex!important;align-items:center;gap:9px;padding:0 9px 0 15px!important}',
+    '.vs-epg-autorow{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:12px 16px;border-radius:16px;background:var(--surface2);border:1px solid var(--hair);margin:0 0 12px;cursor:pointer}',
+    '.vs-epg-autorow .t{font-size:20px;font-weight:600;color:var(--text)}',
+    '.vs-epg-autorow .s{font-size:15px;color:var(--muted);margin-top:3px}',
+    '.vs-epg-autorow.focus,.vs-epg-autorow:hover{outline:3px solid var(--accent);outline-offset:-3px;background:var(--surface)}',
     '.vs-epg-actions{display:flex;flex-wrap:wrap;margin-top:10px}',
     '.vs-epg-actions .btn{width:auto!important;min-width:0!important;height:42px!important;line-height:42px!important;padding:0 16px!important;margin:0 8px 6px 0!important;font-size:16px!important;flex:none!important}',
     '.vs-epg-note{font-size:15px;color:var(--muted);margin-top:4px}',
@@ -870,17 +884,19 @@ function epgOpenRemindersModal() {
     })
   }
   render()
+  const autoRow = document.createElement('div'); autoRow.className = 'vs-epg-autorow'
+  autoRow.setAttribute('data-f', ''); autoRow.setAttribute('tabindex', '-1'); autoRow.setAttribute('role', 'button')
+  const autoTxt = document.createElement('div')
+  const autoT = document.createElement('div'); autoT.className = 't'; autoT.textContent = 'Auto-switch reminders'
+  const autoS = document.createElement('div'); autoS.className = 's'; autoS.textContent = 'When a reminder fires, switch to that channel automatically'
+  autoTxt.appendChild(autoT); autoTxt.appendChild(autoS)
+  const autoSw = epgIosSwitch(epgAutoSwitch, 'Auto-switch reminders', (on) => { epgSetAutoSwitch(on); epgNotify('Reminder auto-switch ' + (on ? 'on' : 'off')) })
+  autoRow.appendChild(autoTxt); autoRow.appendChild(autoSw)
+  autoRow.addEventListener('click', (ev) => { if (ev.target === autoSw || (autoSw.contains && autoSw.contains(ev.target))) return; ev.preventDefault(); ev.stopPropagation(); autoSw.click() })
+  wrap.appendChild(autoRow)
   const actions = document.createElement('div'); actions.className = 'bs vs-epg-actions-row'
-  const autoBtn = epgButton('', 'ghost', () => {
-    epgAutoSwitch = !epgAutoSwitch
-    try { localStorage.setItem(EPG_AUTO_KEY, epgAutoSwitch ? '1' : '0') } catch (e) { /* ignore */ }
-    epgNativeSave()
-    autoBtn.textContent = 'Auto-switch: ' + (epgAutoSwitch ? 'On' : 'Off')
-    epgNotify('Reminder auto-switch ' + (epgAutoSwitch ? 'on' : 'off'))
-  })
-  autoBtn.textContent = 'Auto-switch: ' + (epgAutoSwitch ? 'On' : 'Off')
   const closeBtn = epgButton('Close', '', () => epgCloseModal())
-  actions.appendChild(autoBtn); actions.appendChild(closeBtn)
+  actions.appendChild(closeBtn)
   wrap.appendChild(actions)
   const focusEl = list.querySelector('.vs-epg-list-row') || closeBtn
   epgOpenModal('', wrap, focusEl)
@@ -1051,19 +1067,20 @@ function ensureEpgGuideUi() {
     remBtn.className = 'gb'; remBtn.setAttribute('data-f', ''); remBtn.setAttribute('role', 'button'); remBtn.setAttribute('tabindex', '-1')
     remBtn.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); epgOpenRemindersModal() })
     const autoBtn = document.createElement('div')
-    autoBtn.className = 'gb'; autoBtn.setAttribute('data-f', ''); autoBtn.setAttribute('role', 'button'); autoBtn.setAttribute('tabindex', '-1')
+    autoBtn.className = 'gb vs-epg-auto-chip'; autoBtn.setAttribute('data-f', ''); autoBtn.setAttribute('role', 'button'); autoBtn.setAttribute('tabindex', '-1')
+    const autoLbl = document.createElement('span'); autoLbl.textContent = 'Auto-switch'
+    const autoSw = epgIosSwitch(epgAutoSwitch, 'Auto-switch reminders', (on) => { epgSetAutoSwitch(on); epgNotify('Reminder auto-switch ' + (on ? 'on' : 'off')) }, true)
+    autoBtn.appendChild(autoLbl); autoBtn.appendChild(autoSw)
     autoBtn.addEventListener('click', (ev) => {
-      ev.preventDefault(); ev.stopPropagation()
-      epgAutoSwitch = !epgAutoSwitch
-      try { localStorage.setItem(EPG_AUTO_KEY, epgAutoSwitch ? '1' : '0') } catch (e) { /* ignore */ }
-      epgNativeSave(); epgNotify('Reminder auto-switch ' + (epgAutoSwitch ? 'on' : 'off'))
+      if (ev.target === autoSw || (autoSw.contains && autoSw.contains(ev.target))) return
+      ev.preventDefault(); ev.stopPropagation(); autoSw.click()
     })
     tools.appendChild(searchBtn); tools.appendChild(remBtn); tools.appendChild(autoBtn)
     gbtns.insertBefore(tools, gbtns.firstChild)
     tools.__epgRefresh = () => {
       const n = epgUpcomingReminders().length
       remBtn.textContent = n ? 'Reminders (' + n + ')' : 'Reminders'
-      autoBtn.textContent = 'Auto: ' + (epgAutoSwitch ? 'On' : 'Off')
+      if (window.__luciferIosSwitch && window.__luciferIosSwitch.set) window.__luciferIosSwitch.set(autoSw, epgAutoSwitch); else autoSw.classList.toggle('on', !!epgAutoSwitch)
     }
     tools.__epgRefresh()
   }

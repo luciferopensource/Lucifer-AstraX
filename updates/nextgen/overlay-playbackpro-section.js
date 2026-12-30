@@ -134,8 +134,8 @@
     var bar = NG.el('div', 'vs-ng-chiprow')
     bar.appendChild(NG.button('Larger +4', '', function () { applySubPatch({ size: Math.min(64, (Number(st.size) || 28) + 4) }); NG.refreshPanel() }))
     bar.appendChild(NG.button('Smaller −4', '', function () { applySubPatch({ size: Math.max(14, (Number(st.size) || 28) - 4) }); NG.refreshPanel() }))
-    bar.appendChild(NG.button((st.bold ? 'Bold Off' : 'Bold On'), '', function () { applySubPatch({ bold: !st.bold }); NG.refreshPanel() }))
     host.appendChild(bar)
+    host.appendChild(NG.toggleRow('ngProBold', 'Bold subtitles', 'Bold weight for subtitle text (syncs with the Astra player subtitle style)', !!st.bold, function (on) { applySubPatch({ bold: !!on }); NG.refreshPanel() }))
     host.appendChild(NG.el('div', 'vs-ng-note', 'Presets base player ke subStyle prefs par apply hote hain (Astra Player / Playback Polish).'))
   }
   function renderSearch(host) {

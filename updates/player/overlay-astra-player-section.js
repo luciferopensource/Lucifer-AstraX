@@ -216,6 +216,9 @@
       '.vs-ap-trow .st{font-size:14px;color:#bcc3d0;margin-top:3px;font-family:"Roboto Mono",Consolas,monospace}.vs-ap-trow.is-selected .st{color:#ffe1ea}',
       '.vs-ap-srow{margin-bottom:15px}',
       '.vs-ap-srow .lb{display:block;font-size:17px;font-weight:600;margin-bottom:7px;color:#f1f3f8}',
+      '.vs-ap-srow.vs-ap-swrow{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:10px;padding:8px 10px 8px 14px;border-radius:12px;background:rgba(255,255,255,.045)}',
+      '.vs-ap-swrow .lb{margin:0!important;font-size:18px}',
+      '.vs-ap-swrow .vs-ios-sw.vs-ap-focus{box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(229,50,107,.55)!important}',
       '.vs-ap-ctl{display:flex;align-items:center;gap:8px}',
       '.vs-ap-step{min-width:42px;height:42px;padding:0 10px;border-radius:9px;background:rgba(255,255,255,.06)!important;color:#fff!important;font-size:20px;display:flex!important;align-items:center;justify-content:center;border:0!important;flex:none}',
       '.vs-ap-step:hover{background:rgba(255,255,255,.16)!important}',
@@ -1324,6 +1327,29 @@
     var style = apSubStyle()
     function saveStyle() { pbPrefs.subStyle = style; pbSavePrefs(); apRenderSubOverlay(true) }
     function section(label) { var w = apEl('div', 'vs-ap-srow'); w.appendChild(apEl('span', 'lb', label)); colS.appendChild(w); return w }
+    function switchSection(label, keyBase, on, onChange) {
+      var row = section(label)
+      row.classList.add('vs-ap-swrow')
+      var sw = null
+      try {
+        if (window.__luciferIosSwitch && typeof window.__luciferIosSwitch.create === 'function') {
+          sw = window.__luciferIosSwitch.create(!!on, label, onChange)
+          sw.setAttribute('data-f', '')
+          sw.setAttribute('data-ap-key', keyBase)
+          row.appendChild(sw)
+        }
+      } catch (e) { sw = null }
+      if (!sw) {
+        var wrap = apEl('div', 'vs-ap-pillrow')
+        ;[{ v: true, l: 'On' }, { v: false, l: 'Off' }].forEach(function (o) {
+          var b = apEl('button', 'vs-ap-pill' + (!!on === o.v ? ' on' : ''), o.l); b.type = 'button'; b.setAttribute('data-f', ''); b.setAttribute('data-ap-key', keyBase + ':' + o.l)
+          b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); onChange(o.v) })
+          wrap.appendChild(b)
+        })
+        row.appendChild(wrap)
+      }
+      return row
+    }
     function stepper(parent, label, valueText, onMinus, onPlus, keyBase) {
       var row = section(label)
       var ctl = apEl('div', 'vs-ap-ctl')
@@ -1391,14 +1417,7 @@
       function () { style.size = apClamp((Number(style.size) || 28) - 2, 14, 96); saveStyle(); apRenderSubsPanel() },
       function () { style.size = apClamp((Number(style.size) || 28) + 2, 14, 96); saveStyle(); apRenderSubsPanel() }, 'sub-size')
     // Bold
-    var boldRow = section('Bold')
-    var boldWrap = apEl('div', 'vs-ap-pillrow')
-    ;[{ v: true, l: 'On' }, { v: false, l: 'Off' }].forEach(function (o) {
-      var b = apEl('button', 'vs-ap-pill' + (!!style.bold === o.v ? ' on' : ''), o.l); b.type = 'button'; b.setAttribute('data-f', ''); b.setAttribute('data-ap-key', 'sub-bold:' + o.l)
-      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); style.bold = o.v; saveStyle(); apRenderSubsPanel() })
-      boldWrap.appendChild(b)
-    })
-    boldRow.appendChild(boldWrap)
+    switchSection('Bold', 'sub-bold', !!style.bold, function (on) { style.bold = !!on; saveStyle() })
     // Color
     var colRow = section('Color')
     swatches(colRow, style.color, function (c) { style.color = c; saveStyle(); apRenderSubsPanel() }, 'sub-color')
@@ -1414,28 +1433,14 @@
       function () { style.bgOpacity = apClamp((Number(style.bgOpacity) || 0) - 5, 0, 100); saveStyle(); apRenderSubsPanel() },
       function () { style.bgOpacity = apClamp((Number(style.bgOpacity) || 0) + 5, 0, 100); saveStyle(); apRenderSubsPanel() }, 'sub-bgopacity')
     // Outline
-    var outRow = section('Outline')
-    var outWrap = apEl('div', 'vs-ap-pillrow')
-    ;[{ v: true, l: 'On' }, { v: false, l: 'Off' }].forEach(function (o) {
-      var b = apEl('button', 'vs-ap-pill' + (!!style.outline === o.v ? ' on' : ''), o.l); b.type = 'button'; b.setAttribute('data-f', ''); b.setAttribute('data-ap-key', 'sub-outline:' + o.l)
-      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); style.outline = o.v; saveStyle(); apRenderSubsPanel() })
-      outWrap.appendChild(b)
-    })
-    outRow.appendChild(outWrap)
+    switchSection('Outline', 'sub-outline', !!style.outline, function (on) { style.outline = !!on; saveStyle() })
     var ocRow = section('Outline Color')
     swatches(ocRow, style.outlineColor, function (c) { style.outlineColor = c; saveStyle(); apRenderSubsPanel() }, 'sub-oc')
     stepper(colS, 'Outline opacity', Math.round(style.outlineOpacity) + '%',
       function () { style.outlineOpacity = apClamp((Number(style.outlineOpacity) || 100) - 5, 0, 100); saveStyle(); apRenderSubsPanel() },
       function () { style.outlineOpacity = apClamp((Number(style.outlineOpacity) || 100) + 5, 0, 100); saveStyle(); apRenderSubsPanel() }, 'sub-oopacity')
     // Drop shadow
-    var shRow = section('Drop shadow')
-    var shWrap = apEl('div', 'vs-ap-pillrow')
-    ;[{ v: true, l: 'On' }, { v: false, l: 'Off' }].forEach(function (o) {
-      var b = apEl('button', 'vs-ap-pill' + (!!style.shadow === o.v ? ' on' : ''), o.l); b.type = 'button'; b.setAttribute('data-f', ''); b.setAttribute('data-ap-key', 'sub-shadow:' + o.l)
-      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); style.shadow = o.v; saveStyle(); apRenderSubsPanel() })
-      shWrap.appendChild(b)
-    })
-    shRow.appendChild(shWrap)
+    switchSection('Drop shadow', 'sub-shadow', !!style.shadow, function (on) { style.shadow = !!on; saveStyle() })
     // Bottom offset
     stepper(colS, 'Bottom Offset', Math.round(style.bottomOffset) + 'px',
       function () { style.bottomOffset = apClamp((Number(style.bottomOffset) || 0) - 4, 0, 200); saveStyle(); apRenderSubsPanel() },
