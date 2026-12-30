@@ -7939,7 +7939,6 @@ window.__luciferQuickGuide = {
   try { root.__luciferLinkExpiry = api } catch (e) { /* ignore */ }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this))
-
 /* ------------------------------------------------------------------ *
  *  Smart Source Failover + Source Health Dashboard (TV / Desktop overlay)
  *  - Observes the app's own source resolver/feed fetches (window.fetch) to
@@ -8028,20 +8027,39 @@ function healthMergeDesktopExpiry(force) {
   } catch (e) { /* ignore */ }
 }
 function healthUpdate(id, patch) { return healthPatch(id, patch) }
-function healthFailSource(id, err, latencyMs, forceExpired) {
+function healthFailSource(id, err, latencyMs, forceExpired, playback) {
   if (!id) return
   const msg = String(err == null ? '' : err).trim().slice(0, 140) || 'Unavailable'
   const patch = { error: msg, lastFailure: Date.now(), lastCheckedAt: Date.now() }
   if (typeof latencyMs === 'number' && latencyMs >= 0) patch.latencyMs = latencyMs
   if (forceExpired || healthLooksExpired(msg)) patch.expired = true
+  if (playback) patch.playbackFail = true
   healthPatch(id, patch)
 }
 function healthOkSource(id, latencyMs) {
   if (!id) return
   const now = Date.now()
-  const patch = { error: '', expired: false, lastSuccess: now, lastCheckedAt: now, resolverOk: true }
+  const patch = { error: '', expired: false, playbackFail: false, lastSuccess: now, lastCheckedAt: now, resolverOk: true }
   if (typeof latencyMs === 'number' && latencyMs >= 0) patch.latencyMs = latencyMs
   healthPatch(id, patch)
+}
+// A single channel playback error must not keep a working multi-channel source
+// marked expired forever (plain playlist URLs have no fetch observer). After a
+// real source refresh, clear playback-only failures when the feed is loaded.
+function healthClearPlaybackFails() {
+  const list = healthSourceList()
+  if (!list.length) return
+  const counts = healthCountsFromCatalog()
+  const v = window.__v, Bt = v && v.Free
+  const now = Date.now()
+  const playbackErr = /^(manifestLoadError|Shaka Error|fragLoadError|Playback failed|appendBuffer|bufferStalledError)/i
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i], rec = healthGet(s.id) || {}
+    if (!rec.playbackFail && !playbackErr.test(String(rec.error || ''))) continue
+    const avail = !!(Bt && ((Bt.sources && Bt.sources[s.id]) || (s.id === 'main-streambox' && Bt.box)))
+    const count = counts[s.id] || rec.count || 0
+    if (avail && count > 0) healthPatch(s.id, { error: '', expired: false, playbackFail: false, lastSuccess: now, lastCheckedAt: now })
+  }
 }
 
 function healthSourceList() {
@@ -8226,14 +8244,14 @@ window.__luciferSourceHealthReport = function (sourceId, ok, error) {
   const sid = String(sourceId || '')
   if (!sid) return
   if (ok) healthOkSource(sid, -1)
-  else healthFailSource(sid, error || 'Playback failed', -1, healthLooksExpired(error))
+  else healthFailSource(sid, error || 'Playback failed', -1, healthLooksExpired(error), true)
 }
 
 // Smart failover for the web player (build-tv-web calls these from player onError/onFirstFrame).
 window.__luciferFailoverTake = function (view, err) {
   if (!view || !view.id || !view.__srcMap) return null
   const cur = String(view.__srcCurrent || '')
-  if (cur) healthFailSource(cur, String(err == null ? '' : err).slice(0, 140) || 'Playback failed', -1, healthLooksExpired(err))
+  if (cur) healthFailSource(cur, String(err == null ? '' : err).slice(0, 140) || 'Playback failed', -1, healthLooksExpired(err), true)
   let sess = failoverSessions[view.id]
   if (!sess || Date.now() - (sess.at || 0) > 45000) sess = failoverSessions[view.id] = { tried: Object.create(null), at: 0 }
   sess.at = Date.now()
@@ -8272,8 +8290,17 @@ window.__luciferFailoverTake = function (view, err) {
   return o
 }
 window.__luciferFailoverOk = function (view) {
-  if (!view || !view.__srcCurrent) return
-  healthOkSource(view.__srcCurrent, -1)
+  if (!view) return
+  let sid = String(view.__srcCurrent || '')
+  if (!sid) {
+    // Normal (non-failover) playback: a single-source channel still tells us
+    // which source just delivered frames, clearing stale playback-only errors.
+    try {
+      if (Array.isArray(view.__srcIds) && view.__srcIds.length === 1) sid = String(view.__srcIds[0])
+      else if (view.__srcMap && Object.keys(view.__srcMap).length === 1) sid = String(Object.keys(view.__srcMap)[0])
+    } catch { /* ignore */ }
+  }
+  if (sid) healthOkSource(sid, -1)
   try { delete failoverSessions[view.id] } catch { /* ignore */ }
 }
 
@@ -8451,6 +8478,7 @@ function healthCheckAll() {
   healthRenderSoon()
   const done = () => {
     healthChecking = false
+    try { healthClearPlaybackFails() } catch { /* ignore */ }
     try { healthReconcileFromApp() } catch { /* ignore */ }
     try { healthMergeDesktopExpiry(true) } catch { /* ignore */ }
     if (healthUi) setTimeout(healthRender, 700)
@@ -27016,12 +27044,11 @@ try {
   }, true)
   /* What's New sheet */
   var WN = [
-    ['⚡', 'Smooth Motion Pack — 180ms transitions, spring sheets, poster→player animation, Reduce Motion toggle'],
-    ['🔗', 'Link Expiry — expiry pills on sources, token expiry in Stream Info & Doctor, one-tap Refresh tokens'],
-    ['🏠', 'Home Discovery — Trending Live hero, Continue Watching cards, Aapke liye picks, swipeable category chips'],
-    ['🎬', 'Player & Watch Party — double-tap ripple, 2x speed pill, bubbles, draggable mini player, floating reactions'],
-    ['📺', 'Guide — live NOW line + clock, sticky chips, Jump-to-Now button, collapsible legend'],
-    ['🧪', 'Lucifer Labs — Watch Party 2.0, Parental Superpowers, Mood Rows, Colour Buttons, Universal Search 3.0, Mini Player, Sleep Timer 2.0'],
+    ['🎮', 'Next-Gen Suite on TV — remote D-pad focus inside all 16 tool panels, OK opens the focused tool, Back closes & returns to your Settings row'],
+    ['🗂️', 'Next-Gen tabs fixed — Smart EPG 2.0, Source Health 2.0, DVR 2.0, Backup & Sync, Search 4.0 and every panel tab now opens its real content'],
+    ['🩺', 'Source Health 2.0 — “Refresh all” clears stale single-channel playback errors; a loaded feed is no longer stuck on “ID expired”'],
+    ['ℹ️', 'Diagnostics 2.0 shows the real app version (0.18.3 TV / 2.8.3 desktop) instead of dev-2.8.1'],
+    ['📡', 'Hotstar Digital Playlist stays built in — fresh installs and existing profile migration unchanged; phone build stays 2.8.2 (code 54)'],
   ]
   function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
   function openWhatsNew(force) {
@@ -28403,6 +28430,106 @@ try {
     version: VERSION, modules: {}, moduleOrder: [], panels: {}, ticks: [], rows: {}, hubDirty: false, translator: null,
   }
   var panelBg = null, curPanel = '', currentTab = {}
+  var navFocus = null, navPrevFocus = null, navNextKey = '', navOkSwallow = false, navTypeOk = false
+
+  /* ---------------- Remote / keyboard navigation (TV D-pad + Back) ---------------- */
+  function navVisible(el) { try { return !!(el.offsetWidth || el.offsetHeight) && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none' } catch (e) { return false } }
+  function navEls() { if (!panelBg) return []; return Array.prototype.slice.call(panelBg.querySelectorAll('#vsNgCard [data-f]')).filter(navVisible) }
+  function navKeyOf(el) {
+    if (!el) return ''
+    if (el.hasAttribute('data-ng-tab')) return 'tab:' + el.getAttribute('data-ng-tab')
+    if (el.hasAttribute('data-ng-chip')) return 'chip:' + el.getAttribute('data-ng-chip')
+    if (el.hasAttribute('data-ng-toggle')) return 'toggle:' + el.getAttribute('data-ng-toggle')
+    if (el.hasAttribute('data-ng-item')) return 'item:' + el.getAttribute('data-ng-item')
+    if (el.id) return 'id:' + el.id
+    var cls = String(el.className || ''), txt = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48)
+    if (/vs-ng-btn/.test(cls)) return 'btn:' + txt
+    if (/vs-ng-row/.test(cls)) return 'row:' + txt
+    return ''
+  }
+  function navFind(key) { if (!key || !panelBg) return null; var els = navEls(); for (var i = 0; i < els.length; i++) { if (navKeyOf(els[i]) === key) return els[i] } return null }
+  function navSet(el) {
+    if (navFocus && navFocus !== el) { try { navFocus.classList.remove('focus') } catch (e) { } }
+    navFocus = el || null
+    if (!navFocus) return
+    try { navFocus.classList.add('focus'); navFocus.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } catch (e) { }
+  }
+  function navInitial(card) {
+    var els = navEls(); if (!els.length) { navSet(null); return }
+    var body = card ? card.querySelector('#vsNgBody') : null
+    if (body) { var b = els.filter(function (el) { return body.contains(el) }); if (b.length) { navSet(b[0]); return } }
+    navSet(els[0])
+  }
+  function navMove(dir) {
+    var els = navEls(); if (!els.length) return false
+    if (!navFocus || els.indexOf(navFocus) < 0) { navSet(els[0]); return true }
+    var from = navFocus.getBoundingClientRect(), fx = from.left + from.width / 2, fy = from.top + from.height / 2
+    var best = null, bestScore = Infinity
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i]; if (el === navFocus) continue
+      var r = el.getBoundingClientRect(); if (!r.width && !r.height) continue
+      var cx = r.left + r.width / 2, cy = r.top + r.height / 2, dx = cx - fx, dy = cy - fy
+      var primary = 0, perp = 0, ok = false
+      if (dir === 'left') { primary = -dx; perp = Math.abs(dy); ok = dx < -2 }
+      else if (dir === 'right') { primary = dx; perp = Math.abs(dy); ok = dx > 2 }
+      else if (dir === 'up') { primary = -dy; perp = Math.abs(dx); ok = dy < -2 }
+      else { primary = dy; perp = Math.abs(dx); ok = dy > 2 }
+      if (!ok) continue
+      var score = primary + perp * 2.4
+      if (score < bestScore) { bestScore = score; best = el }
+    }
+    if (best) { navSet(best); return true }
+    var idx = els.indexOf(navFocus), next = els[idx + ((dir === 'down' || dir === 'right') ? 1 : -1)]
+    if (next) { navSet(next); return true }
+    return false
+  }
+  function navFocusInfo() {
+    if (!panelBg || !navFocus || !panelBg.contains(navFocus)) return null
+    return { tag: navFocus.tagName, cls: String(navFocus.className || ''), item: navFocus.getAttribute('data-ng-item') || '', tab: navFocus.getAttribute('data-ng-tab') || '', chip: navFocus.getAttribute('data-ng-chip') || '', toggle: navFocus.getAttribute('data-ng-toggle') || '', txt: (navFocus.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80) }
+  }
+  function navStop(ev) { try { ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation() } catch (e) { } }
+  function navIsBack(ev) { var c = Number(ev.keyCode || ev.which || 0), k = String(ev.key || ''); return k === 'Escape' || k === 'GoBack' || k === 'BrowserBack' || c === 27 || c === 461 || c === 10009 }
+  function navIsOk(ev) { var c = Number(ev.keyCode || ev.which || 0), k = String(ev.key || ''); return c === 13 || c === 23 || c === 166 || k === 'Enter' || k === 'OK' || k === 'Accept' }
+  function navIsDir(ev) {
+    var c = Number(ev.keyCode || ev.which || 0), k = String(ev.key || '')
+    if (c === 37 || k === 'ArrowLeft') return 'left'
+    if (c === 38 || k === 'ArrowUp') return 'up'
+    if (c === 39 || k === 'ArrowRight') return 'right'
+    if (c === 40 || k === 'ArrowDown') return 'down'
+    return ''
+  }
+  function navTyping(ev) {
+    var t = ev && ev.target, a = document.activeElement
+    if (t && /^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName || '') && panelBg && panelBg.contains(t)) return true
+    if (a && a !== document.body && /^(INPUT|TEXTAREA|SELECT)$/i.test(a.tagName || '') && panelBg && panelBg.contains(a)) return true
+    return false
+  }
+  function navKeydown(ev) {
+    if (!panelBg) return
+    if (navIsBack(ev)) { navStop(ev); NG.closePanel(); return }
+    if (navTyping(ev)) { if (navIsOk(ev)) navTypeOk = true; return }
+    var dir = navIsDir(ev)
+    if (dir) { navStop(ev); navMove(dir); return }
+    if (navIsOk(ev)) {
+      navStop(ev); navOkSwallow = true
+      if (ev.repeat) return
+      var el = navFocus || navEls()[0]
+      if (!el) return
+      if (/^(INPUT|TEXTAREA|SELECT)$/i.test(el.tagName || '')) { try { el.focus() } catch (e) { } return }
+      try { if (typeof el.click === 'function') el.click(); else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) } catch (e) { }
+      return
+    }
+    // Keep modal isolated: swallow other remote keys (colour buttons, digits, shortcuts)
+    var k = String(ev.key || '')
+    if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && !/^F\d+$/.test(k)) navStop(ev)
+  }
+  function navKeyup(ev) {
+    if (navOkSwallow && navIsOk(ev)) { navOkSwallow = false; navStop(ev); return }
+    if (navTypeOk && navIsOk(ev)) { navTypeOk = false; if (!panelBg) { navStop(ev); return } }
+    if (!panelBg) return
+    if (navIsBack(ev) || navIsDir(ev)) { try { ev.preventDefault(); ev.stopPropagation() } catch (e) { } }
+  }
+  function navInputOnly(ev) { return !!(ev && ev.target && /^(INPUT|TEXTAREA|SELECT)$/i.test(ev.target.tagName || '')) }
 
   function css() {
     if (document.getElementById(STYLE_ID)) return
@@ -28439,6 +28566,10 @@ try {
       '#vsNgCard .vs-ng-btn.danger{background:rgba(255,90,110,.18);color:#ffb3bd;border-color:rgba(255,90,110,.4)}',
       '#vsNgCard .vs-ng-btn.sm{padding:6px 10px;font-size:11.5px;border-radius:9px}',
       '#vsNgCard .vs-ng-btn[aria-disabled="true"]{opacity:.45;pointer-events:none}',
+      '#vsNgCard .vs-ng-row.click{cursor:pointer}',
+      '#vsNgCard [data-f]{outline:none}',
+      '#vsNgCard [data-f].focus,#vsNgCard .vs-ng-row.click.focus{outline:3px solid #38e8ff;outline-offset:2px;box-shadow:0 0 0 4px rgba(56,232,255,.24)}',
+      'html[data-vs-theme="light"] #vsNgCard [data-f].focus{outline-color:#1f6fe5;box-shadow:0 0 0 4px rgba(31,111,229,.22)}',
       '#vsNgCard .vs-ng-actions{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)}',
       '#vsNgCard .vs-ng-input{width:100%;box-sizing:border-box;padding:10px 13px;border-radius:11px;border:1px solid rgba(255,255,255,.16);background:rgba(0,0,0,.28);color:#fff;font:600 13px system-ui,sans-serif;outline:none}',
       '#vsNgCard .vs-ng-input:focus{border-color:#38e8ff}',
@@ -28509,6 +28640,7 @@ try {
   }
   NG.row = function (opts) {
     var r = NG.el('div', 'vs-ng-row' + (opts.onClick ? ' click' : ''))
+    if (opts.onClick) { r.setAttribute('data-f', ''); r.setAttribute('tabindex', '0'); r.setAttribute('role', 'button') }
     if (opts.id) r.setAttribute('data-ng-item', opts.id)
     var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', opts.title || ''); txt.appendChild(t)
     if (opts.desc) txt.appendChild(NG.el('div', 'd', opts.desc))
@@ -28520,7 +28652,7 @@ try {
     return r
   }
   NG.toggleEl = function (on, label, fn) {
-    var sw = NG.el('div', 'vs-ng-switch' + (on ? ' on' : '')); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', on ? 'true' : 'false'); sw.setAttribute('aria-label', label || 'Toggle'); if (label) sw.setAttribute('data-ng-toggle', label)
+    var sw = NG.el('div', 'vs-ng-switch' + (on ? ' on' : '')); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', on ? 'true' : 'false'); sw.setAttribute('aria-label', label || 'Toggle'); sw.setAttribute('tabindex', '0'); sw.setAttribute('data-f', ''); if (label) sw.setAttribute('data-ng-toggle', label)
     sw.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); if (typeof fn === 'function') fn(!on) })
     return sw
   }
@@ -28539,22 +28671,38 @@ try {
   NG.panelOpen = function () { return curPanel || null }
   NG.closePanel = function (silent) {
     if (panelBg && panelBg.parentNode) panelBg.parentNode.removeChild(panelBg)
-    panelBg = null; curPanel = ''
-    if (!silent) { try { document.dispatchEvent(new CustomEvent('lucifer-ng-panel', { detail: { id: '' } })) } catch (e) { } }
+    panelBg = null; curPanel = ''; navFocus = null; navNextKey = ''
+    if (!silent) {
+      var prev = navPrevFocus; navPrevFocus = null
+      if (prev && prev.isConnected) {
+        try { if (window.__v && typeof window.__v.focus === 'function') window.__v.focus(prev); else if (prev.classList) prev.classList.add('focus') } catch (e) { }
+      }
+      try { document.dispatchEvent(new CustomEvent('lucifer-ng-panel', { detail: { id: '' } })) } catch (e) { }
+    }
   }
   NG.openPanel = function (id) {
     var desc = NG.panels[id]; if (!desc) return false
-    css(); NG.closePanel(true); curPanel = id
+    css()
+    if (!panelBg) {
+      navPrevFocus = document.querySelector('[data-f].focus') || (window.__v && typeof window.__v.focused === 'function' ? window.__v.focused() : null)
+      if (navPrevFocus && navPrevFocus.classList) { try { navPrevFocus.classList.remove('focus') } catch (e) { } }
+    } else { NG.closePanel(true) }
+    curPanel = id; navFocus = null; navNextKey = ''
     var bg = NG.el('div', ''); bg.id = 'vsNgBg'; bg.setAttribute('role', 'dialog'); bg.setAttribute('aria-modal', 'true'); bg.setAttribute('data-ng-panel', id)
     bg.addEventListener('click', function (ev) { if (ev.target === bg) NG.closePanel() })
+    bg.addEventListener('keydown', function (ev) { if (navInputOnly(ev)) { try { ev.stopPropagation() } catch (e) { } } })
+    bg.addEventListener('keyup', function (ev) { if (navInputOnly(ev)) { try { ev.stopPropagation() } catch (e) { } } })
     document.body.appendChild(bg); panelBg = bg
     try { document.dispatchEvent(new CustomEvent('lucifer-ng-panel', { detail: { id: id } })) } catch (e) { }
     NG.refreshPanel(); return true
   }
-  NG.setTab = function (tab) { if (curPanel) { currentTab[curPanel] = tab; NG.refreshPanel() } }
+  NG.setTab = function (tab) { if (curPanel) { currentTab[curPanel] = tab; navNextKey = 'tab:' + tab; NG.refreshPanel() } }
   NG.refreshPanel = function () {
     if (!panelBg || !curPanel) return false
     var desc = NG.panels[curPanel]; if (!desc) return false
+    var keepKey = navNextKey || (navFocus && panelBg.contains(navFocus) ? navKeyOf(navFocus) : '')
+    var hadFocus = !!(navFocus && panelBg.contains(navFocus)) || !!navNextKey
+    if (navNextKey) navNextKey = ''
     while (panelBg.firstChild) panelBg.removeChild(panelBg.firstChild)
     var card = NG.el('div', ''); card.id = 'vsNgCard'; if (desc.width) card.style.width = 'min(' + desc.width + ',95vw)'
     card.appendChild(NG.el('div', 'vs-ng-kicker', desc.kicker || 'LUCIFER ASTRAX · NEXT-GEN'))
@@ -28573,14 +28721,25 @@ try {
     }
     var body = NG.el('div', 'vs-ng-body'); body.id = 'vsNgBody'
     if (desc.tabs && currentTab[curPanel] === undefined) { var tl = desc.tabs(); if (tl && tl.length) currentTab[curPanel] = tl[0][0] }
-    try { desc.body(body) } catch (e) { body.appendChild(NG.el('div', 'vs-ng-note', 'Panel error: ' + (e && e.message || e))) }
     card.appendChild(body)
+    // Attach the card (header + tabs) before body() runs: modules read the active
+    // tab from `#vsNgBg .vs-ng-tab.on`, which needs the rebuilt tabs in the DOM.
+    panelBg.appendChild(card)
+    try { desc.body(body) } catch (e) { body.appendChild(NG.el('div', 'vs-ng-note', 'Panel error: ' + (e && e.message || e))) }
     var actions = NG.el('div', 'vs-ng-actions')
     var acts = (typeof desc.actions === 'function' ? desc.actions() : (desc.actions || [])) || []
     if (!acts.some(function (a) { return /^close$/i.test(String(a && a.label || '').trim()) })) acts = acts.concat([{ label: 'Close', fn: NG.closePanel }])
     acts.forEach(function (a) { actions.appendChild(NG.button(a.label, a.cls || '', a.fn)) })
     card.appendChild(actions)
-    panelBg.appendChild(card); return true
+    // Make native form controls (inputs / textareas / selects / buttons) remote-focusable too.
+    Array.prototype.forEach.call(card.querySelectorAll('button,a[href],input,select,textarea'), function (el) {
+      if (el.disabled || el.getAttribute('type') === 'hidden') return
+      if (!el.hasAttribute('data-f')) el.setAttribute('data-f', '')
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0')
+    })
+    if (hadFocus) { var kept = keepKey ? navFind(keepKey) : null; if (kept) navSet(kept); else navInitial(card) }
+    else navInitial(card)
+    return true
   }
 
   /* ---------------- Settings rows ---------------- */
@@ -28644,10 +28803,10 @@ try {
     css(); NG.ensureHubRow()
     setInterval(function () { try { ensureRows(); NG.refreshHubRow() } catch (e) { } try { NG.translator && document.documentElement.setAttribute('data-ng-lang', localStorage.getItem('lucifer.ng.langplus') || 'en') } catch (e) { } }, 850)
     setInterval(function () { for (var i = 0; i < NG.ticks.length; i++) { try { NG.ticks[i]() } catch (e) { } } }, 700)
-    try { document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && panelBg) { NG.closePanel(); ev.preventDefault(); ev.stopPropagation() } }, true) } catch (e) { }
+    try { document.addEventListener('keydown', navKeydown, true); document.addEventListener('keyup', navKeyup, true) } catch (e) { }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
-  NG._test = { ensureRows: ensureRows, css: css, cloneRow: cloneRow }
+  NG._test = { ensureRows: ensureRows, css: css, cloneRow: cloneRow, focusInfo: navFocusInfo, navMove: navMove }
 })();
 /* LUCIFER_NEXTGEN_OVERLAY_NG_CORE_SECTION_END */
 
@@ -30571,7 +30730,7 @@ try {
   function storageBytes() { var n = 0, keys = 0; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); var v = localStorage.getItem(k) || ''; n += k.length + v.length; keys++ } } catch (e) { } return { bytes: n, kb: Math.round(n / 1024), keys: keys } }
   function sources() { try { var a = window.__luciferSourceApi; if (a && typeof a.list === 'function') { var l = a.list(); if (Array.isArray(l)) return l } } catch (e) { } return [] }
   function sourceCount() { var n = sources().length; if (n) return n; try { return window.__v.Catalog.playableChannels().length + window.__v.Catalog.freeChannels().length } catch (e) { return 0 } }
-  function appVersion() { try { if (window.__luciferDesktopOverlay) { } } catch (e) { } try { var b = window.__luciferSafeDiag && window.__luciferSafeDiag.bootInfo ? window.__luciferSafeDiag.bootInfo() : null; if (b && b.version) return String(b.version) } catch (e) { } try { if (window.__APP_VERSION__) return String(window.__APP_VERSION__) } catch (e) { } return 'dev-2.8.1' }
+  function appVersion() { try { if (window.__v && window.__v.version) return String(window.__v.version) } catch (e) { } try { if (window.__luciferDesktopOverlay) { } } catch (e) { } try { var b = window.__luciferSafeDiag && window.__luciferSafeDiag.bootInfo ? window.__luciferSafeDiag.bootInfo() : null; if (b && b.version) return String(b.version) } catch (e) { } try { if (window.__APP_VERSION__) return String(window.__APP_VERSION__) } catch (e) { } return '2.8.2' }
   function probeUrl(url, timeoutMs) {
     url = String(url || '').trim(); if (!/^https?:\/\//i.test(url)) return Promise.resolve({ ok: false, url: url, error: 'invalid_url', ms: 0 })
     timeoutMs = Math.max(400, Math.min(15000, Number(timeoutMs) || 4000)); stats.probes++

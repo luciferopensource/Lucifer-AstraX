@@ -87,12 +87,11 @@
   }, true)
   /* What's New sheet */
   var WN = [
-    ['⚡', 'Smooth Motion Pack — 180ms transitions, spring sheets, poster→player animation, Reduce Motion toggle'],
-    ['🔗', 'Link Expiry — expiry pills on sources, token expiry in Stream Info & Doctor, one-tap Refresh tokens'],
-    ['🏠', 'Home Discovery — Trending Live hero, Continue Watching cards, Aapke liye picks, swipeable category chips'],
-    ['🎬', 'Player & Watch Party — double-tap ripple, 2x speed pill, bubbles, draggable mini player, floating reactions'],
-    ['📺', 'Guide — live NOW line + clock, sticky chips, Jump-to-Now button, collapsible legend'],
-    ['🧪', 'Lucifer Labs — Watch Party 2.0, Parental Superpowers, Mood Rows, Colour Buttons, Universal Search 3.0, Mini Player, Sleep Timer 2.0'],
+    ['🎮', 'Next-Gen Suite on TV — remote D-pad focus inside all 16 tool panels, OK opens the focused tool, Back closes & returns to your Settings row'],
+    ['🗂️', 'Next-Gen tabs fixed — Smart EPG 2.0, Source Health 2.0, DVR 2.0, Backup & Sync, Search 4.0 and every panel tab now opens its real content'],
+    ['🩺', 'Source Health 2.0 — “Refresh all” clears stale single-channel playback errors; a loaded feed is no longer stuck on “ID expired”'],
+    ['ℹ️', 'Diagnostics 2.0 shows the real app version (0.18.3 TV / 2.8.3 desktop) instead of dev-2.8.1'],
+    ['📡', 'Hotstar Digital Playlist stays built in — fresh installs and existing profile migration unchanged; phone build stays 2.8.2 (code 54)'],
   ]
   function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
   function openWhatsNew(force) {

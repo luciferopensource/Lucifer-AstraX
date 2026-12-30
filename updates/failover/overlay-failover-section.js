@@ -86,20 +86,39 @@ function healthMergeDesktopExpiry(force) {
   } catch (e) { /* ignore */ }
 }
 function healthUpdate(id, patch) { return healthPatch(id, patch) }
-function healthFailSource(id, err, latencyMs, forceExpired) {
+function healthFailSource(id, err, latencyMs, forceExpired, playback) {
   if (!id) return
   const msg = String(err == null ? '' : err).trim().slice(0, 140) || 'Unavailable'
   const patch = { error: msg, lastFailure: Date.now(), lastCheckedAt: Date.now() }
   if (typeof latencyMs === 'number' && latencyMs >= 0) patch.latencyMs = latencyMs
   if (forceExpired || healthLooksExpired(msg)) patch.expired = true
+  if (playback) patch.playbackFail = true
   healthPatch(id, patch)
 }
 function healthOkSource(id, latencyMs) {
   if (!id) return
   const now = Date.now()
-  const patch = { error: '', expired: false, lastSuccess: now, lastCheckedAt: now, resolverOk: true }
+  const patch = { error: '', expired: false, playbackFail: false, lastSuccess: now, lastCheckedAt: now, resolverOk: true }
   if (typeof latencyMs === 'number' && latencyMs >= 0) patch.latencyMs = latencyMs
   healthPatch(id, patch)
+}
+// A single channel playback error must not keep a working multi-channel source
+// marked expired forever (plain playlist URLs have no fetch observer). After a
+// real source refresh, clear playback-only failures when the feed is loaded.
+function healthClearPlaybackFails() {
+  const list = healthSourceList()
+  if (!list.length) return
+  const counts = healthCountsFromCatalog()
+  const v = window.__v, Bt = v && v.Free
+  const now = Date.now()
+  const playbackErr = /^(manifestLoadError|Shaka Error|fragLoadError|Playback failed|appendBuffer|bufferStalledError)/i
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i], rec = healthGet(s.id) || {}
+    if (!rec.playbackFail && !playbackErr.test(String(rec.error || ''))) continue
+    const avail = !!(Bt && ((Bt.sources && Bt.sources[s.id]) || (s.id === 'main-streambox' && Bt.box)))
+    const count = counts[s.id] || rec.count || 0
+    if (avail && count > 0) healthPatch(s.id, { error: '', expired: false, playbackFail: false, lastSuccess: now, lastCheckedAt: now })
+  }
 }
 
 function healthSourceList() {
@@ -284,14 +303,14 @@ window.__luciferSourceHealthReport = function (sourceId, ok, error) {
   const sid = String(sourceId || '')
   if (!sid) return
   if (ok) healthOkSource(sid, -1)
-  else healthFailSource(sid, error || 'Playback failed', -1, healthLooksExpired(error))
+  else healthFailSource(sid, error || 'Playback failed', -1, healthLooksExpired(error), true)
 }
 
 // Smart failover for the web player (build-tv-web calls these from player onError/onFirstFrame).
 window.__luciferFailoverTake = function (view, err) {
   if (!view || !view.id || !view.__srcMap) return null
   const cur = String(view.__srcCurrent || '')
-  if (cur) healthFailSource(cur, String(err == null ? '' : err).slice(0, 140) || 'Playback failed', -1, healthLooksExpired(err))
+  if (cur) healthFailSource(cur, String(err == null ? '' : err).slice(0, 140) || 'Playback failed', -1, healthLooksExpired(err), true)
   let sess = failoverSessions[view.id]
   if (!sess || Date.now() - (sess.at || 0) > 45000) sess = failoverSessions[view.id] = { tried: Object.create(null), at: 0 }
   sess.at = Date.now()
@@ -330,8 +349,17 @@ window.__luciferFailoverTake = function (view, err) {
   return o
 }
 window.__luciferFailoverOk = function (view) {
-  if (!view || !view.__srcCurrent) return
-  healthOkSource(view.__srcCurrent, -1)
+  if (!view) return
+  let sid = String(view.__srcCurrent || '')
+  if (!sid) {
+    // Normal (non-failover) playback: a single-source channel still tells us
+    // which source just delivered frames, clearing stale playback-only errors.
+    try {
+      if (Array.isArray(view.__srcIds) && view.__srcIds.length === 1) sid = String(view.__srcIds[0])
+      else if (view.__srcMap && Object.keys(view.__srcMap).length === 1) sid = String(Object.keys(view.__srcMap)[0])
+    } catch { /* ignore */ }
+  }
+  if (sid) healthOkSource(sid, -1)
   try { delete failoverSessions[view.id] } catch { /* ignore */ }
 }
 
@@ -509,6 +537,7 @@ function healthCheckAll() {
   healthRenderSoon()
   const done = () => {
     healthChecking = false
+    try { healthClearPlaybackFails() } catch { /* ignore */ }
     try { healthReconcileFromApp() } catch { /* ignore */ }
     try { healthMergeDesktopExpiry(true) } catch { /* ignore */ }
     if (healthUi) setTimeout(healthRender, 700)
