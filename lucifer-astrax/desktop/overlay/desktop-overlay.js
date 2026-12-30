@@ -14586,6 +14586,9 @@ tp2Init()
     check: 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
     chevron: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
     arrowLeft: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
+    back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+    download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+    record: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z',
   }
 
   var ap = {
@@ -14840,6 +14843,7 @@ tp2Init()
     topMeta.appendChild(clock); topMeta.appendChild(srcBadge)
     top.appendChild(topMeta)
     var actions = apEl('div', 'vs-ap-actions')
+    actions.appendChild(apCircle('back', AP_ICON.back, 'Back'))
     actions.appendChild(apCircle('party', AP_ICON.group, 'Watch Together'))
     actions.appendChild(apCircle('external', AP_ICON.external, 'Open in external player'))
     actions.appendChild(apCircle('pip', AP_ICON.pip, 'Picture-in-Picture'))
@@ -14884,6 +14888,8 @@ tp2Init()
     left.appendChild(apMediaBtn('audio', AP_ICON.audio, 'Audio tracks'))
     left.appendChild(apMediaBtn('sources', AP_ICON.cloud, 'Sources'))
     left.appendChild(apMediaBtn('info', AP_ICON.info, 'Stream info'))
+    left.appendChild(apHudAction('download', AP_ICON.download, 'Download', function () { var tp = window.__luciferTvPro; if (tp && typeof tp.downloadVod === 'function') tp.downloadVod(); }))
+    left.appendChild(apHudAction('record', AP_ICON.record, 'Record', function () { var tp = window.__luciferTvPro; if (tp && typeof tp.toggleRecording === 'function') tp.toggleRecording(); }))
     controls.appendChild(left)
 
     var right = apEl('div', 'vs-ap-right')
@@ -14975,6 +14981,7 @@ tp2Init()
       else if (key === 'pip') apTogglePip()
       else if (key === 'fullscreen') { toggleFullscreen(); apShowHud() }
       else if (key === 'close') { if (ap.panel) apClosePanel(); else apExitPlayer() }
+      else if (key === 'back') { if (ap.panel) apClosePanel(); else apExitPlayer() }
     })
     return b
   }
@@ -14990,6 +14997,21 @@ tp2Init()
       ev.preventDefault(); ev.stopPropagation()
       if (ap.panel === key) { apClosePanel(); return }
       apOpenPanel(key)
+    })
+    return b
+  }
+
+  function apHudAction(key, path, label, fn) {
+    var b = apEl('button', 'vs-ap-btn')
+    b.type = 'button'
+    b.setAttribute('data-ap-key', key)
+    b.setAttribute('data-f', '')
+    b.setAttribute('aria-label', label); b.setAttribute('title', label)
+    b.innerHTML = apSvg(path, 23)
+    b.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation()
+      try { if (typeof fn === 'function') fn(ev) } catch (e) { /* ignore */ }
+      if (typeof apShowHud === 'function') apShowHud()
     })
     return b
   }
@@ -27045,13 +27067,12 @@ try {
   }, true)
   /* What's New sheet */
   var WN = [
-    ['???', 'iOS-style slide switches ? Settings ke On/Off rows ab green/gray slider switch hain: tap ya drag karke on/off, white knob smooth slide hota hai (Windows, Android TV, webOS, Tizen + phone).'],
-    ['??', 'Player HUD layout fix ? Watch Party pill ab top-right circular actions (PiP, fullscreen, close) ke upar overlap nahi karta; clock + source badge, Watch Party aur action buttons properly spaced hain.'],
-    ['??', 'Remote Keys button ab player me bottom controls ke upar nahi aata (player me hidden), aur Home par Recent channels strip khuli ho to uske upar shift hota hai; legend bhi clean 2-column panel.'],
-    ['??', 'Phone 2.8.3 me naya native IosSwitch: Settings, Appearance, Liquid Glass, Parental Lock, Reminders auto-switch, Player gestures aur Playback/Engine dialogs me.',],
-    ['??', 'Hotstar Digital Playlist built-in + Next-Gen Suite continue; DRM/ClearKey/DASH/encrypted-HLS recording stays blocked.'],
+    ['\u2B07\uFE0F', 'New player buttons \u2014 Back (\u2190), Download (\u2B07) aur Record (\u25C9) ab naye Astra player HUD me matching icon style me hain. Back player band karta hai; Record desktop par red active state + Stop recording dikhata hai; Download VOD download chalata hai.'],
+    ['\uD83D\uDCFA', 'Player HUD layout fix \u2014 Watch Party pill, clock + source badge aur 5 action circles (Back, external, PiP, fullscreen, close) properly spaced; duplicate party circle hidden.'],
+    ['\uD83C\uDFAE', 'Remote Keys button player me hidden rehta hai aur Home par Recent channels strip ke upar shift hota hai; legend clean 2-column panel.'],
+    ['\uD83C\uDF9A\uFE0F', 'iOS-style slide switches phone (2.8.3) aur sab TV/desktop screens par; Hotstar Digital Playlist + Next-Gen Suite stay.'],
   ]
-function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
+  function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
   function openWhatsNew(force) {
     css()
     if (document.querySelector('.vs-fb-whatsnew-bg')) return true
@@ -27162,9 +27183,9 @@ function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg');
       /* Astra player top HUD spacing: keep meta, Watch Party pill and circular actions from overlapping */
       '.vs-ap .vs-ap-actions{right:42px!important;gap:14px!important}',
       '.vs-ap .vs-ap-actions [data-ap-key="party"]{display:none!important}',
-      '.vs-ap .vs-party-hud{right:282px!important;top:27px!important;z-index:6!important}',
-      '.vs-ap .vs-ap-topmeta{right:440px!important;top:31px!important}',
-      '.vs-ap .vs-ap-tuner-group{left:260px!important}',
+      '.vs-ap .vs-party-hud{right:342px!important;top:27px!important;z-index:6!important}',
+      '.vs-ap .vs-ap-topmeta{right:475px!important;top:31px!important}',
+      '.vs-ap .vs-ap-tuner-group{left:310px!important}',
     ].join('\n')
     document.head.appendChild(st)
   }
@@ -31663,3 +31684,68 @@ function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg');
   }
 })();
 /* LUCIFER_IOS_SWITCH_END */
+
+/* LUCIFER_ASTRA_HUD_EXTRAS_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Astra player HUD extras — state styling for the new Back / Download /
+ *  Record buttons added to the unified player shell (shared TV/Desktop).
+ *  - Recording active: red/pink highlight + Stop recording label
+ *  - Download active: mirrors the legacy HUD download state
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferAstraHudExtrasInstalled) return
+  window.__luciferAstraHudExtrasInstalled = true
+  var STYLE_ID = 'vs-astra-hud-extras-style'
+  function css() {
+    if (document.getElementById(STYLE_ID)) return
+    var st = document.createElement('style'); st.id = STYLE_ID
+    st.textContent = [
+      '.vs-ap .vs-ap-btn.vs-rec-on{background:#e5326b!important;color:#fff!important;box-shadow:0 0 0 2px rgba(255,255,255,.28),0 0 18px rgba(229,50,107,.55)!important}',
+      '.vs-ap .vs-ap-btn.vs-rec-on svg{animation:vsAstraRecPulse 1.1s ease-in-out infinite alternate}',
+      '@keyframes vsAstraRecPulse{from{opacity:.72}to{opacity:1}}',
+      '.vs-ap .vs-ap-circle[data-ap-key="back"] svg,.vs-ap .vs-ap-btn[data-ap-key="download"] svg,.vs-ap .vs-ap-btn[data-ap-key="record"] svg{display:block}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function setLabel(el, text) {
+    if (!el) return
+    if (el.getAttribute('aria-label') !== text) el.setAttribute('aria-label', text)
+    if (el.getAttribute('title') !== text) el.setAttribute('title', text)
+  }
+  function tick() {
+    css()
+    try {
+      var rec = document.querySelector('.screen.player .vs-ap [data-ap-key="record"]')
+      if (rec) {
+        var on = false
+        try { var tp = window.__luciferTvPro; on = !!(tp && typeof tp.recording === 'function' && tp.recording().active) } catch (e) { }
+        if (rec.classList.contains('vs-rec-on') !== on) rec.classList.toggle('vs-rec-on', on)
+        setLabel(rec, on ? 'Stop recording' : 'Record')
+      }
+      var dl = document.querySelector('.screen.player .vs-ap [data-ap-key="download"]')
+      if (dl) {
+        var old = document.querySelector('.screen.player [data-tp-hud="download"]')
+        var dOn = !!(old && old.classList.contains('vs-rec-on'))
+        if (dl.classList.contains('vs-rec-on') !== dOn) dl.classList.toggle('vs-rec-on', dOn)
+        setLabel(dl, dOn ? 'Downloading…' : 'Download')
+      }
+    } catch (e) { /* ignore */ }
+  }
+  setInterval(tick, 350)
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick); else tick()
+  window.__luciferAstraHudExtras = {
+    tick: tick,
+    state: function () {
+      var rec = document.querySelector('.screen.player .vs-ap [data-ap-key="record"]')
+      var dl = document.querySelector('.screen.player .vs-ap [data-ap-key="download"]')
+      var back = document.querySelector('.screen.player .vs-ap [data-ap-key="back"]')
+      return {
+        back: !!back, download: !!dl, record: !!rec,
+        recordActive: !!(rec && rec.classList.contains('vs-rec-on')),
+        downloadActive: !!(dl && dl.classList.contains('vs-rec-on')),
+      }
+    },
+  }
+})();
+/* LUCIFER_ASTRA_HUD_EXTRAS_END */

@@ -87,13 +87,12 @@
   }, true)
   /* What's New sheet */
   var WN = [
-    ['???', 'iOS-style slide switches ? Settings ke On/Off rows ab green/gray slider switch hain: tap ya drag karke on/off, white knob smooth slide hota hai (Windows, Android TV, webOS, Tizen + phone).'],
-    ['??', 'Player HUD layout fix ? Watch Party pill ab top-right circular actions (PiP, fullscreen, close) ke upar overlap nahi karta; clock + source badge, Watch Party aur action buttons properly spaced hain.'],
-    ['??', 'Remote Keys button ab player me bottom controls ke upar nahi aata (player me hidden), aur Home par Recent channels strip khuli ho to uske upar shift hota hai; legend bhi clean 2-column panel.'],
-    ['??', 'Phone 2.8.3 me naya native IosSwitch: Settings, Appearance, Liquid Glass, Parental Lock, Reminders auto-switch, Player gestures aur Playback/Engine dialogs me.',],
-    ['??', 'Hotstar Digital Playlist built-in + Next-Gen Suite continue; DRM/ClearKey/DASH/encrypted-HLS recording stays blocked.'],
+    ['\u2B07\uFE0F', 'New player buttons \u2014 Back (\u2190), Download (\u2B07) aur Record (\u25C9) ab naye Astra player HUD me matching icon style me hain. Back player band karta hai; Record desktop par red active state + Stop recording dikhata hai; Download VOD download chalata hai.'],
+    ['\uD83D\uDCFA', 'Player HUD layout fix \u2014 Watch Party pill, clock + source badge aur 5 action circles (Back, external, PiP, fullscreen, close) properly spaced; duplicate party circle hidden.'],
+    ['\uD83C\uDFAE', 'Remote Keys button player me hidden rehta hai aur Home par Recent channels strip ke upar shift hota hai; legend clean 2-column panel.'],
+    ['\uD83C\uDF9A\uFE0F', 'iOS-style slide switches phone (2.8.3) aur sab TV/desktop screens par; Hotstar Digital Playlist + Next-Gen Suite stay.'],
   ]
-function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
+  function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
   function openWhatsNew(force) {
     css()
     if (document.querySelector('.vs-fb-whatsnew-bg')) return true

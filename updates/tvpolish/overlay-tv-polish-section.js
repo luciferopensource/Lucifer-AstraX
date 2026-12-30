@@ -36,9 +36,9 @@
       /* Astra player top HUD spacing: keep meta, Watch Party pill and circular actions from overlapping */
       '.vs-ap .vs-ap-actions{right:42px!important;gap:14px!important}',
       '.vs-ap .vs-ap-actions [data-ap-key="party"]{display:none!important}',
-      '.vs-ap .vs-party-hud{right:282px!important;top:27px!important;z-index:6!important}',
-      '.vs-ap .vs-ap-topmeta{right:440px!important;top:31px!important}',
-      '.vs-ap .vs-ap-tuner-group{left:260px!important}',
+      '.vs-ap .vs-party-hud{right:342px!important;top:27px!important;z-index:6!important}',
+      '.vs-ap .vs-ap-topmeta{right:475px!important;top:31px!important}',
+      '.vs-ap .vs-ap-tuner-group{left:310px!important}',
     ].join('\n')
     document.head.appendChild(st)
   }

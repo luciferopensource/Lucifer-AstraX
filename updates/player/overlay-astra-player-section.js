@@ -47,6 +47,9 @@
     check: 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
     chevron: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
     arrowLeft: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
+    back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+    download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+    record: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z',
   }
 
   var ap = {
@@ -296,6 +299,7 @@
     // Top action row (5 circular actions; separate from the 7 media controls).
     var top = apEl('div', 'vs-ap-top')
     var actions = apEl('div', 'vs-ap-actions')
+    actions.appendChild(apCircle('back', AP_ICON.back, 'Back'))
     actions.appendChild(apCircle('party', AP_ICON.group, 'Watch Together'))
     actions.appendChild(apCircle('external', AP_ICON.external, 'Open in external player'))
     actions.appendChild(apCircle('pip', AP_ICON.pip, 'Picture-in-Picture'))
@@ -338,6 +342,8 @@
     left.appendChild(apMediaBtn('audio', AP_ICON.audio, 'Audio tracks'))
     left.appendChild(apMediaBtn('sources', AP_ICON.cloud, 'Sources'))
     left.appendChild(apMediaBtn('info', AP_ICON.info, 'Stream info'))
+    left.appendChild(apHudAction('download', AP_ICON.download, 'Download', function () { var tp = window.__luciferTvPro; if (tp && typeof tp.downloadVod === 'function') tp.downloadVod(); }))
+    left.appendChild(apHudAction('record', AP_ICON.record, 'Record', function () { var tp = window.__luciferTvPro; if (tp && typeof tp.toggleRecording === 'function') tp.toggleRecording(); }))
     controls.appendChild(left)
 
     var right = apEl('div', 'vs-ap-right')
@@ -423,6 +429,7 @@
       else if (key === 'pip') apTogglePip()
       else if (key === 'fullscreen') { toggleFullscreen(); apShowHud() }
       else if (key === 'close') { if (ap.panel) apClosePanel(); else apExitPlayer() }
+      else if (key === 'back') { if (ap.panel) apClosePanel(); else apExitPlayer() }
     })
     return b
   }
@@ -438,6 +445,21 @@
       ev.preventDefault(); ev.stopPropagation()
       if (ap.panel === key) { apClosePanel(); return }
       apOpenPanel(key)
+    })
+    return b
+  }
+
+  function apHudAction(key, path, label, fn) {
+    var b = apEl('button', 'vs-ap-btn')
+    b.type = 'button'
+    b.setAttribute('data-ap-key', key)
+    b.setAttribute('data-f', '')
+    b.setAttribute('aria-label', label); b.setAttribute('title', label)
+    b.innerHTML = apSvg(path, 23)
+    b.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation()
+      try { if (typeof fn === 'function') fn(ev) } catch (e) { /* ignore */ }
+      if (typeof apShowHud === 'function') apShowHud()
     })
     return b
   }
