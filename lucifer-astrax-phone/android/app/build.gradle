@@ -26,8 +26,8 @@ android {
         applicationId "com.luciferopensource.iptv"
         minSdk 24
         targetSdk 34
-        versionCode 52
-        versionName "2.8.0"
+        versionCode 54
+        versionName "2.8.2"
         vectorDrawables.useSupportLibrary true
         buildConfigField "String", "UPDATE_MANIFEST_URL", "\"${updateManifestUrl}\""
     }

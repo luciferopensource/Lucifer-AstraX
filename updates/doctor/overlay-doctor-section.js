@@ -242,6 +242,24 @@
     var dropped = docDropped(video)
     var levels = docLevels(tech)
     var mirror = docMirrorInfo(ch)
+    var expiry = null, expiryText = 'Not in link'
+    try {
+      var expLib = window.__luciferLinkExpiry
+      if (expLib) {
+        var expSrcs = docSources(ch), expCur = null
+        for (var exi = 0; exi < expSrcs.length; exi++) if (expSrcs[exi].current) { expCur = expSrcs[exi]; break }
+        var expUrl = (expCur && expCur.url) || (ch && ch.url) || ''
+        var expHdrs = (expCur && expCur.headers) || (ch && ch.headers) || null
+        if (expUrl || expHdrs) expiry = expLib.info(expUrl, expHdrs)
+        if ((!expiry || expiry.status === 'none') && ch) {
+          for (var exj = 0; exj < expSrcs.length; exj++) {
+            var exOne = expLib.info(expSrcs[exj].url || '', expSrcs[exj].headers || null)
+            if (exOne && exOne.status !== 'none') { expiry = exOne; break }
+          }
+        }
+        if (expiry && expiry.status !== 'none') expiryText = expLib.infoText(expiry)
+      }
+    } catch (e) { expiry = null }
     var now = docNow()
     var playing = !!(video && !video.paused && !video.ended && video.readyState >= 2)
     var stallDur = doc.stallStart ? now - doc.stallStart : 0
@@ -262,6 +280,7 @@
       dropped: dropped.dropped, totalFrames: dropped.total, droppedText: dropped.dropped > 0 ? docFmtCount(dropped.dropped) + (dropped.total ? ' / ' + docFmtCount(dropped.total) : '') : '0',
       levels: levels.length, autoLevel: auto,
       mirror: mirror.name, mirrorCount: mirror.count, mirrorId: mirror.id,
+      expiry: expiry, expiryAt: expiry ? expiry.at : 0, expiryStatus: expiry ? expiry.status : 'none', expiryText: expiryText,
       source: ch && ch.url ? 'Direct / Free' : 'StreamBox',
       playing: playing, readyState: video ? video.readyState : 0,
       stalled: !!doc.stallStart, stallMs: Math.round(stallDur), stallEpisodes: doc.episodes, stallsInWindow: doc.stalls.length,
@@ -607,6 +626,7 @@
         '<div class="vs-doc-cell"><b>Speed</b><span data-doc="speed">\u2014</span></div>' +
         '<div class="vs-doc-cell"><b>Dropped frames</b><span data-doc="dropped">0</span></div>' +
         '<div class="vs-doc-cell"><b>Mirror / Source</b><span data-doc="mirror">\u2014</span></div>' +
+        '<div class="vs-doc-cell"><b>Link expiry</b><span data-doc="expiry">\u2014</span></div>' +
       '</div>' +
       '<div class="vs-doc-last" data-doc="last"></div>' +
       '<div class="vs-doc-hudbtns"><button type="button" class="vs-doc-hudfix" data-doc-hudfix="1">Fix My Stream</button><button type="button" data-doc-hudreload="1">Reconnect</button></div>'
@@ -653,6 +673,10 @@
         if (r.speed) r.speed.textContent = st.speedText
         if (r.dropped) r.dropped.textContent = st.droppedText
         if (r.mirror) r.mirror.textContent = st.mirror + (st.mirrorCount > 1 ? ' (' + st.mirrorCount + ' mirrors)' : '')
+        if (r.expiry) {
+          r.expiry.textContent = st.expiryText || 'Not in link'
+          r.expiry.style.color = st.expiryStatus === 'expired' ? '#ff6b6b' : (st.expiryStatus === 'soon' ? '#f5b83d' : '')
+        }
         if (r.state) { r.state.textContent = st.state.toUpperCase(); r.state.className = 'vs-doc-state' + (st.state === 'healthy' ? '' : ' ' + st.state) }
         if (r.last) {
           var txt = ''

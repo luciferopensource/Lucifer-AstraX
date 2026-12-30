@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -64,6 +65,8 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
     }
 
     private EpgGridView grid;
+    private TextView guideQuickInfo;
+    private int visibleFirstRow = 0, visibleLastRow = 0;
     private TextView guideCount, remindersBtn, langPill, catPill;
     private LinearLayout chipsRow;
     private final List<TextView> dayChips = new ArrayList<>();
@@ -600,6 +603,15 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         root.addView(dayScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // ---- Next-Gen Quick Info strip: focused channel + live/next programme ----
+        guideQuickInfo = Ui.text(this, "Quick info \u00b7 guide load ho raha hai\u2026", 11, ui.muted);
+        guideQuickInfo.setMaxLines(2);
+        guideQuickInfo.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        guideQuickInfo.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 6));
+        guideQuickInfo.setContentDescription("Guide quick info");
+        root.addView(guideQuickInfo, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         // ---- timeline grid with pull-to-refresh ----
         grid = new EpgGridView(this);
         grid.setContentDescription("TV Guide grid. Swipe left and right to move through times, up and down through channels.");
@@ -609,7 +621,22 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
         refreshLayout.addView(grid, new androidx.swiperefreshlayout.widget.SwipeRefreshLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         refreshLayout.setOnRefreshListener(this::refreshGuideNow);
-        root.addView(refreshLayout, new LinearLayout.LayoutParams(
+        FrameLayout guideWrap = new FrameLayout(this);
+        guideWrap.addView(refreshLayout, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView jumpNow = Ui.chip(this, "\u23f1  Jump to Now", true, v -> {
+            if (dayOffset != 0) setDay(0);
+            if (grid != null) {
+                grid.postDelayed(() -> { try { grid.centerOn(System.currentTimeMillis()); } catch (Exception ignored) { } }, 120);
+                grid.postDelayed(() -> { try { grid.centerOn(System.currentTimeMillis()); } catch (Exception ignored) { } }, 700);
+            }
+        });
+        jumpNow.setContentDescription("Jump to Now");
+        FrameLayout.LayoutParams jlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40), Gravity.BOTTOM | Gravity.END);
+        jlp.setMargins(0, 0, Ui.dp(this, 16), Ui.dp(this, 96));
+        guideWrap.addView(jumpNow, jlp);
+        root.addView(guideWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // Let the grid run down to the floating bottom bar (like the other
@@ -941,6 +968,7 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
     public void onVisibleRows(int first, int last) {
         if (first < 0) first = 0;
         if (last >= currentRows.size()) last = currentRows.size() - 1;
+        visibleFirstRow = first; visibleLastRow = last;
         for (int i = first; i <= last; i++) {
             final EpgGridView.Row row = currentRows.get(i);
             if (row == null || row.programs != null || row.loading) continue;
@@ -951,8 +979,43 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
             EpgRepository.fetchAsync(row.epgId, dayAtRequest, list -> {
                 if (dayAtRequest != dayOffset || currentRows != rowsAtRequest) return;
                 grid.applyPrograms(row, list);
+                refreshGuideQuickInfo();
             });
         }
+        refreshGuideQuickInfo();
+    }
+
+    /** Quick Info strip: pehli visible channel ka LIVE programme + time left + Up next. */
+    private void refreshGuideQuickInfo() {
+        if (guideQuickInfo == null) return;
+        try {
+            int from = Math.max(0, Math.min(visibleFirstRow, currentRows.size() - 1));
+            int to = Math.min(Math.max(visibleLastRow, from + 2), currentRows.size() - 1);
+            long now = System.currentTimeMillis();
+            for (int i = from; i <= to; i++) {
+                EpgGridView.Row row = currentRows.get(i);
+                if (row == null || row.programs == null || row.programs.isEmpty()) continue;
+                EpgRepository.Program live = null, next = null;
+                for (EpgRepository.Program p : row.programs) {
+                    if (p.start <= now && p.end > now && live == null) live = p;
+                    if (p.start > now && (next == null || p.start < next.start)) next = p;
+                }
+                StringBuilder sb = new StringBuilder("Quick info \u00b7 ").append(row.channel.name);
+                java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("h:mm a", Locale.getDefault());
+                if (live != null) {
+                    long mins = Math.max(1L, (live.end - now + 59999L) / 60000L);
+                    sb.append(" \u00b7 LIVE ").append(live.title).append(" \u00b7 ").append(mins).append("m left");
+                } else if (next != null) {
+                    sb.append(" \u00b7 Next ").append(next.title).append(" at ").append(hm.format(new java.util.Date(next.start)));
+                } else {
+                    sb.append(" \u00b7 schedule available nahi");
+                }
+                if (next != null && live != null) sb.append(" \u00b7 Up next: ").append(next.title).append(" at ").append(hm.format(new java.util.Date(next.start)));
+                guideQuickInfo.setText(sb.toString());
+                return;
+            }
+            guideQuickInfo.setText("Quick info \u00b7 schedule load ho raha hai\u2026");
+        } catch (Exception ignored) { }
     }
 
     @Override
@@ -1031,14 +1094,26 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
                 if (set[0]) {
                     RemindersStore.remove(this, RemindersStore.idFor(channel, program));
                     set[0] = false;
-                    Ui.toast(this, "Reminder removed");
+                    com.luciferopensource.iptv.ui.Dialogs.snackbar(this, "Reminder removed" + (program.title == null || program.title.isEmpty() ? "" : ": " + program.title), "Undo", () -> {
+                        try { set[0] = RemindersStore.add(this, channel, program); refreshRemind.run(); refreshReminderBadge(); } catch (Exception ignored) { }
+                    });
                 } else {
                     long n = System.currentTimeMillis();
                     if (program.start < n - 95000L) { Ui.toast(this, "That programme has already started"); return; }
                     if (program.end < n) { Ui.toast(this, "That programme has already ended"); return; }
                     set[0] = RemindersStore.add(this, channel, program);
                     if (set[0]) {
-                        Ui.toast(this, "Reminder set for " + EpgRepository.fmtTime(program.start));
+                        final String remMsg = "Reminder set for " + EpgRepository.fmtTime(program.start);
+                        com.luciferopensource.iptv.ui.Dialogs.snackbar(this, remMsg, "Undo", () -> {
+                            try { RemindersStore.remove(this, RemindersStore.idFor(channel, program)); set[0] = false; refreshRemind.run(); refreshReminderBadge(); } catch (Exception ignored) { }
+                        });
+                        // Springy reminder bell bounce.
+                        try {
+                            remind.animate().cancel();
+                            remind.setScaleX(1f); remind.setScaleY(1f);
+                            remind.animate().scaleX(1.22f).scaleY(1.22f).setDuration(130)
+                                    .withEndAction(() -> remind.animate().scaleX(1f).scaleY(1f).setDuration(240).start()).start();
+                        } catch (Exception ignored) { }
                         ReminderUi.askNotificationPermission(this);
                     } else Ui.toast(this, "Reminder already set");
                 }
@@ -1416,6 +1491,7 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
                         rebuildChips();
                     }
                     if (grid != null) grid.refreshNow();
+                    refreshGuideQuickInfo();
                     refreshReminderBadge();
                     handler.postDelayed(this, 5000);
                 }

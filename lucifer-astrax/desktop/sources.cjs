@@ -25,6 +25,7 @@ const SOURCES = [
   { id: 'plugx-stb-ott', name: 'JIO STB \u2013 NS Player & OTT Navigator', uri: 'https://premiumplugx.live/stb/playlist.php' },
   { id: 'plugx-stb-tivimate', name: 'JIO TV+ STB \u2013 TiviMate', uri: 'https://stb.premiumplugx.net/' },
   { id: 'plugx-sonyliv', name: 'SonyLiv Playlist', uri: 'https://premiumplugx.com/sony2/playlist.php?m3u' },
+  { id: 'plugx-hotstar', name: 'Hotstar Digital Playlist', uri: 'https://premiumplugx.com/notimp/hot/sutu.php?playlist=1' },
   { id: 'airtel-digital', name: 'Airtel Digital', uri: 'streambox://open/545a22f02c227ace98af6ea7c5ca8ad9' },
   { id: 'zee-network', name: 'Zee Network', uri: 'streambox://open/ce1698e8ddbe13ce6bb31899df3110a7' },
 ]
@@ -274,13 +275,46 @@ async function resolve(uri) {
   } finally { clearTimeout(timer) }
 }
 
+// Summarize token expiry across an M3U feed (one entry per #EXTINF block).
+// Mirrors updates/failover/link-expiry-lib.js so desktop Source health can show link expiry.
+function summarizeFeedExpiry(text) {
+  const s = String(text || '')
+  if (s.indexOf('#EXTINF') < 0) return null
+  const now = Date.now()
+  const epochMs = (v) => { const n = Number(v); if (!isFinite(n) || n <= 0) return 0; if (n >= 1e12) return Math.round(n); if (n >= 1e9) return Math.round(n * 1000); return 0 }
+  const blocks = s.split(/(?=#EXTINF)/)
+  if (blocks.length && blocks[0].indexOf('#EXTINF') === 0) blocks.unshift('')
+  const entries = blocks.slice(1)
+  let withExpiry = 0, valid = 0, expired = 0, soon = 0, minAt = 0, maxAt = 0
+  const counts = Object.create(null)
+  for (const raw of entries) {
+    let block = raw
+    try { block = decodeURIComponent(block) } catch { /* ignore */ }
+    const exps = []
+    let m
+    const re = /~exp=(\d{9,14})/g
+    while ((m = re.exec(block))) { const t = epochMs(m[1]); if (t) exps.push(t) }
+    if (!exps.length) continue
+    exps.sort((a, b) => a - b)
+    withExpiry++
+    const last = exps[exps.length - 1]
+    if (last > now) { valid++; if (last - now <= 3600000) soon++ } else expired++
+    if (!minAt || exps[0] < minAt) minAt = exps[0]
+    if (last > maxAt) maxAt = last
+    counts[last] = (counts[last] || 0) + 1
+  }
+  let dominantAt = 0, best = 0
+  for (const k of Object.keys(counts)) if (counts[k] > best) { best = counts[k]; dominantAt = Number(k) }
+  return { total: entries.length, withExpiry, valid, expired, soon, minAt, maxAt, dominantAt, checkedAt: now }
+}
+
 async function loadSource(source) {
   const url = isHttp(source.uri) ? source.uri.trim() : await resolve(source.uri)
   try { feedHosts.add(new URL(url).hostname) } catch { /* ignore */ }
   const text = await fetchText(url)
   const channels = parseFeed(text, source)
   if (!channels.length) throw new Error('no playable items')
-  return { channels }
+  return { channels, expiry: summarizeFeedExpiry(text) }
 }
 
 function cacheFile() { return path.join(app.getPath('userData'), 'sources-cache-v1.json') }
@@ -315,13 +349,13 @@ async function getSources(force) {
     const old = cached && cached.feeds ? cached.feeds : []
     const feeds = await Promise.all(SOURCES.map(async (source) => {
       try {
-        const { channels } = await loadSource(source)
-        console.log('[sources]', source.name, channels.length)
-        return { id: source.id, name: source.name, channels }
+        const { channels, expiry } = await loadSource(source)
+        console.log('[sources]', source.name, channels.length, expiry ? '(tokens ' + expiry.valid + '/' + expiry.total + ' valid)' : '')
+        return { id: source.id, name: source.name, channels, expiry: expiry || null }
       } catch (e) {
         const previous = old.find((f) => f && f.id === source.id)
         console.warn('[sources]', source.name, 'failed:', e && e.message)
-        return { id: source.id, name: source.name, channels: previous && previous.channels ? previous.channels : [], error: String((e && e.message) || 'unavailable') }
+        return { id: source.id, name: source.name, channels: previous && previous.channels ? previous.channels : [], expiry: previous && previous.expiry ? previous.expiry : null, error: String((e && e.message) || 'unavailable') }
       }
     }))
     rememberCookies(feeds)
@@ -727,4 +761,4 @@ async function startPlaybackProxy () {
 }
 function playbackProxyInfo () { return playbackInfo }
 
-module.exports = { getSources, fetchBytes, proxyFetch, cookieFor, startPlaybackProxy, playbackProxyInfo, normalizeFeed, SOURCES, parseM3u }
+module.exports = { getSources, fetchBytes, proxyFetch, cookieFor, startPlaybackProxy, playbackProxyInfo, normalizeFeed, SOURCES, parseM3u, summarizeFeedExpiry }

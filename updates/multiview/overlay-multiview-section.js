@@ -5,7 +5,7 @@
  * -------------------------------------------------------------------------- */
 ;(function () {
   if (window.__luciferMultiview) return
-  var MV_MAX = 4
+  var MV_MAX = 9
   var MV_KEY = 'lucifer.multiview.v1'
   var SPORTS_RX = /(^| )(sport|sports|cricket|football|soccer|tennis|kabaddi|olympic|olympics|golf|hockey|badminton|wwe|wrestling|khel)( |$)|star sports|sony sports|sony ten|star select|espn|willow|eurosport|dd sports|sports18|ten sports|1sports|premier sports|fifa|nba|motogp|formula/
   var mv = { open: false, view: 'grid', root: null, head: null, grid: null, hub: null, tiles: [], activeId: '', fullscreenId: '', saved: null, toastTimer: 0 }
@@ -164,7 +164,7 @@
     back.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); mvBack() })
     head.appendChild(back)
     var title = el('div', 'vs-mv-title'); var ti = el('span'); ti.innerHTML = svg(ICON.grid, 24); title.appendChild(ti); title.appendChild(document.createTextNode('Multiview')); head.appendChild(title)
-    var count = el('span', 'vs-mv-count', '0 / 4'); count.id = 'vsMvCount'; head.appendChild(count)
+    var count = el('span', 'vs-mv-count', '0 / 9'); count.id = 'vsMvCount'; head.appendChild(count)
     head.appendChild(el('div', 'vs-mv-headsp'))
     function mkBtn(id, icon, text, onClick) { var b = el('button', 'vs-mv-btn'); b.type = 'button'; b.id = id; b.setAttribute('data-f', ''); if (icon) b.innerHTML = svg(icon, 19); var sp = el('span', '', text); b.appendChild(sp); b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); onClick() }); head.appendChild(b); return b }
     mkBtn('vsMvHubBtn', ICON.trophy, 'Sports Hub', function () { mvShowView(mv.view === 'hub' && mv.tiles.length ? 'grid' : 'hub') })
@@ -216,7 +216,7 @@
   function mvRefresh() {
     if (!mv.root) return
     var n = mv.tiles.length
-    mv.grid.setAttribute('data-count', String(Math.min(n, 4)))
+    mv.grid.setAttribute('data-count', String(Math.min(n, 9)))
     var count = mv.root.querySelector('#vsMvCount'); if (count) count.textContent = n + ' / ' + MV_MAX
     mv.grid.classList.toggle('hide', mv.view !== 'grid')
     mv.hub.classList.toggle('hide', mv.view !== 'hub')

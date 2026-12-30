@@ -3,6 +3,9 @@ package com.luciferopensource.iptv;
 import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
 import android.app.RemoteAction;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -57,6 +60,7 @@ import com.luciferopensource.iptv.data.ChannelMeta;
 import com.luciferopensource.iptv.data.DiagLog;
 import com.luciferopensource.iptv.data.DvrRecorder;
 import com.luciferopensource.iptv.data.EpgRepository;
+import com.luciferopensource.iptv.data.LinkExpiry;
 import com.luciferopensource.iptv.data.NetworkPolicy;
 import com.luciferopensource.iptv.data.Sources;
 import com.luciferopensource.iptv.data.StreamRef;
@@ -210,6 +214,8 @@ public class PlayerActivity extends BaseActivity {
     private final List<StreamCandidate> candidates = new ArrayList<>();
     private int candidateIndex = -1;
     private StreamCandidate currentCandidate;
+    /** Final URL (+ __hdnea__ token when present) of the active playback attempt, for link-expiry display. */
+    private volatile String lastPlaybackExpiryUrl = "";
     private String candidateChannelId = "";
     private String jioResolving = "";
     private boolean candidateReadyReported;
@@ -264,6 +270,8 @@ public class PlayerActivity extends BaseActivity {
     private String lastFallbackNote = "";
     private String lastEngineError = "";
     private float playbackSpeed = 1f;
+    private boolean memEligible;
+    private long lastWatchTickAt;
 
     private View centerControls;
     private ImageView centerLeft, centerPlay, centerRight;
@@ -356,6 +364,18 @@ public class PlayerActivity extends BaseActivity {
             index = Math.max(0, ids.indexOf(channel.id));
         }
         vodKey = catchupResumeKey.isEmpty() ? channel.id : catchupResumeKey;
+        // Per-channel memory (Quick Wins parity): restore volume / mute / aspect / speed for this channel.
+        memEligible = !localPlayback && !catchupSession && channel != null && channel.id != null && !channel.id.isEmpty();
+        if (memEligible) {
+            float[] mem = prefs.channelMem(channel.id);
+            if (mem != null) {
+                playerVolume = Math.max(0, Math.min(100, Math.round(mem[0])));
+                lastVolume = Math.max(1, playerVolume);
+                muted = mem[1] > 0.5f;
+                aspectMode = Math.max(0, Math.min(4, Math.round(mem[2])));
+                if (mem[3] >= 0.25f && mem[3] <= 2f) playbackSpeed = mem[3];
+            }
+        }
 
         touchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         gestureDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
@@ -699,7 +719,7 @@ public class PlayerActivity extends BaseActivity {
 
     private void applyAspectMode(boolean announce) {
         if (engine != null) engine.applyAspect(aspectMode);
-        if (announce) Ui.toast(this, "Aspect: " + ASPECT_LABELS[Math.max(0, Math.min(4, aspectMode))]);
+        if (announce) { saveChannelMem(); Ui.toast(this, "Aspect: " + ASPECT_LABELS[Math.max(0, Math.min(4, aspectMode))]); }
     }
 
     private View buildTopBar() {
@@ -1042,6 +1062,12 @@ public class PlayerActivity extends BaseActivity {
 
     private void saveAudio() {
         prefs.setPlayerAudio(playerVolume, muted, lastVolume);
+        saveChannelMem();
+    }
+
+    private void saveChannelMem() {
+        if (!memEligible || channel == null || channel.id == null || channel.id.isEmpty()) return;
+        prefs.saveChannelMem(channel.id, playerVolume, muted, aspectMode, playbackSpeed);
     }
 
     private void updateAudioUi() {
@@ -1559,6 +1585,7 @@ public class PlayerActivity extends BaseActivity {
 
     private List<StreamCandidate> buildCandidates() {
         List<StreamCandidate> out = new ArrayList<>();
+        lastPlaybackExpiryUrl = "";
         if (channel == null) return out;
         LinkedHashSet<String> order = new LinkedHashSet<>();
         if (sourceOverrideId != null && !sourceOverrideId.isEmpty() && channel.streams.containsKey(sourceOverrideId)) { order.add(sourceOverrideId); sourceOverrideId = ""; }
@@ -1767,6 +1794,13 @@ public class PlayerActivity extends BaseActivity {
             final String finalToken = token;
             final String finalHost = tokenHost;
             final String finalError = error;
+            try {
+                String expProbe = targetUrl == null ? "" : targetUrl;
+                if (!expProbe.isEmpty() && token != null && !token.isEmpty() && !expProbe.contains("__hdnea__")) {
+                    expProbe += (expProbe.indexOf('?') >= 0 ? "&" : "?") + "__hdnea__=" + token;
+                }
+                lastPlaybackExpiryUrl = expProbe;
+            } catch (Exception ignored) { }
             handler.post(() -> {
                 if (gen != playGeneration.get() || isFinishing() || isDestroyed()) return;
                 if (finalError != null) {
@@ -2298,9 +2332,16 @@ public class PlayerActivity extends BaseActivity {
 
     private void toggleFavourite() {
         if (channel == null) return;
-        prefs.toggleFavourite(channel.id);
+        final String favId = channel.id;
+        final String favName = channel.name == null ? "" : channel.name;
+        boolean added = prefs.toggleFavourite(favId);
         setChannelUi();
-        Ui.toast(this, prefs.isFavourite(channel.id) ? "Added to favourites" : "Removed from favourites");
+        Dialogs.snackbar(this, (added ? "Added to favourites" : "Removed from favourites") + (favName.isEmpty() ? "" : ": " + favName), "Undo", () -> {
+            try {
+                prefs.toggleFavourite(favId);
+                if (channel != null && favId.equals(channel.id)) setChannelUi();
+            } catch (Exception ignored) { }
+        });
         showControls();
     }
 
@@ -2358,6 +2399,7 @@ public class PlayerActivity extends BaseActivity {
             aspectMode = i;
             prefs.setPlayerAspect(i);
             applyAspectMode(true);
+            saveChannelMem();
             showControls();
         });
     }
@@ -2386,6 +2428,7 @@ public class PlayerActivity extends BaseActivity {
         Dialogs.options(this, "Playback speed", labels, selected, i -> {
             playbackSpeed = speeds[Math.max(0, Math.min(speeds.length - 1, i))];
             if (engine != null) engine.setSpeed(playbackSpeed);
+            saveChannelMem();
             Ui.toast(this, "Speed: " + speedLabel(playbackSpeed));
             showControls();
         });
@@ -2877,6 +2920,15 @@ public class PlayerActivity extends BaseActivity {
         if (doctorSheetOpen && now - doctorSheetTickAt >= 1000L) { doctorSheetTickAt = now; updateDoctorSheet(); }
         if (engine != null && engine.isPlaying()) saveVodProgress(false);
         if (engine != null && engine.isPlaying()) saveLastPlayed(false);
+        if (engine != null && engine.isPlaying()) {
+            if (lastWatchTickAt > 0 && now > lastWatchTickAt) {
+                int delta = (int) Math.min(3L, (now - lastWatchTickAt) / 1000L);
+                if (delta > 0) prefs.addWatchStat(channel == null ? "" : channel.id, channel == null ? "" : channel.name, delta, delta * 65536L);
+            }
+            lastWatchTickAt = now;
+        } else {
+            lastWatchTickAt = 0L;
+        }
         if (partyHost != null && partyHost.isRunning()) {
             if (now - lastPartyHostSyncAt >= 400L) {
                 lastPartyHostSyncAt = now;
@@ -3101,6 +3153,12 @@ public class PlayerActivity extends BaseActivity {
             doctorSetVal("buffer", engine == null ? "\u2014" : doctorFormatSec(engine.bufferAheadMs()));
             doctorSetVal("speed", engine == null ? "\u2014" : doctorFormatRate(engine.bandwidthEstimateBps()));
             doctorSetVal("source", doctorMirrorLabel());
+            String expTxt = "Not in link";
+            try {
+                LinkExpiry.Info li = currentLinkExpiryInfo();
+                if (li.present()) expTxt = li.text;
+            } catch (Exception ignored2) { }
+            doctorSetVal("expiry", expTxt);
             doctorSetVal("engine", engine == null ? "\u2014" : engine.displayName());
             if (doctorLastView != null) doctorLastView.setText(doctorLastMessage.isEmpty() ? "Abhi tak koi doctor action nahi" : doctorLastMessage);
         } catch (Exception ignored) { }
@@ -3119,6 +3177,7 @@ public class PlayerActivity extends BaseActivity {
         doctorStatRow(body, "buffer", "Buffer");
         doctorStatRow(body, "speed", "Speed");
         doctorStatRow(body, "source", "Mirror / Source");
+        doctorStatRow(body, "expiry", "Link expiry");
         doctorStatRow(body, "engine", "Engine");
         sheetSection(body, "LAST DOCTOR ACTION");
         doctorLastView = Ui.text(this, doctorLastMessage.isEmpty() ? "Abhi tak koi doctor action nahi" : doctorLastMessage, 13, CLR_TEXT);
@@ -4183,7 +4242,7 @@ public class PlayerActivity extends BaseActivity {
         for (int i = 0; i < names.length; i++) {
             final int mode = i;
             body.addView(sheetRow(names[i], desc[i], aspectMode == i, false, () -> {
-                aspectMode = mode; prefs.setPlayerAspect(mode); applyAspectMode(true); dismissSheet();
+                aspectMode = mode; prefs.setPlayerAspect(mode); applyAspectMode(true); saveChannelMem(); dismissSheet();
             }));
         }
         sheetScroll(card, body);
@@ -4201,7 +4260,7 @@ public class PlayerActivity extends BaseActivity {
             String label = speed == 1f ? "1x" : speedLabel(speed);
             boolean sel = Math.abs(playbackSpeed - sp) < 0.01f;
             body.addView(sheetRow(label, sel ? "Selected" : "", sel, !seekable, () -> {
-                playbackSpeed = speed; prefs.setPlayerSpeed(speed);
+                playbackSpeed = speed; prefs.setPlayerSpeed(speed); saveChannelMem();
                 if (engine != null && engine.supportsSeek()) engine.setSpeed(speed);
                 Ui.toast(this, "Playback speed " + speedLabel(speed));
                 dismissSheet();
@@ -4349,6 +4408,28 @@ public class PlayerActivity extends BaseActivity {
         sheetKV(body, "Type", streamKindLabel(ref));
         sheetKV(body, "Category", channel.category);
         sheetKV(body, "Quality", channel.hd ? "HD" : "SD");
+        sheetSection(body, "TOKEN");
+        final LinkExpiry.Info li = currentLinkExpiryInfo();
+        LinkExpiry.Pill pill = LinkExpiry.pill(li);
+        LinearLayout pillWrap = new LinearLayout(this);
+        pillWrap.setOrientation(LinearLayout.HORIZONTAL);
+        pillWrap.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), 0, Ui.dp(this, 4));
+        pillWrap.addView(linkExpiryPill(pill));
+        body.addView(pillWrap);
+        sheetKV(body, "Status", li.present() ? ("expired".equals(li.status) ? "Expired" : ("soon".equals(li.status) ? "Expiring soon" : "Active")) : "Not in link");
+        sheetKV(body, "Expiry", li.present() ? li.text : "Not in link");
+        if (li.present()) {
+            final String expLine = li.text;
+            body.addView(sheetRow("Copy expiry time", expLine, false, false, () -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("Link expiry", expLine));
+                        Ui.toast(this, "Expiry time copied");
+                    }
+                } catch (Exception ignored) { }
+            }));
+        }
         sheetSection(body, "VIDEO");
         sheetKV(body, "Codec", md.get("videoCodec"));
         sheetKV(body, "Resolution", md.get("resolution"));
@@ -4393,6 +4474,31 @@ public class PlayerActivity extends BaseActivity {
         h.setLetterSpacing(0.08f);
         h.setPadding(Ui.dp(this, 2), Ui.dp(this, 12), 0, Ui.dp(this, 4));
         body.addView(h);
+    }
+
+    private LinkExpiry.Info currentLinkExpiryInfo() {
+        try {
+            Map<String, String> eh = currentCandidate == null || currentCandidate.ref == null ? null : currentCandidate.ref.headers;
+            LinkExpiry.Info li = LinkExpiry.info(lastPlaybackExpiryUrl, eh);
+            if (!li.present() && currentCandidate != null && currentCandidate.ref != null) {
+                li = LinkExpiry.info(currentCandidate.ref.url, eh);
+            }
+            return li;
+        } catch (Exception e) {
+            return new LinkExpiry.Info(0L, "none", "");
+        }
+    }
+
+    private TextView linkExpiryPill(LinkExpiry.Pill pill) {
+        Ui.Palette p = Ui.palette(this);
+        int fg = "good".equals(pill.status) ? p.accent2 : ("soon".equals(pill.status) ? p.star : ("bad".equals(pill.status) ? p.live : p.text2));
+        TextView t = Ui.text(this, pill.text, 12, fg);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(this, 12), Ui.dp(this, 5), Ui.dp(this, 12), Ui.dp(this, 5));
+        t.setBackground(Ui.rounded(Ui.blend(p.surface2, fg, 0.22f), Ui.dp(this, 20)));
+        return t;
     }
 
     private void sheetKV(LinearLayout body, String k, String v) {
@@ -4779,6 +4885,26 @@ public class PlayerActivity extends BaseActivity {
     private void showPartyReaction(String emoji, String from) {
         if (partyEventView != null) partyEventView.setText("Reaction " + emoji + " from " + from);
         if (partyJoinStatusView != null && partyJoinRunning) partyJoinStatusView.setText("Synced with host \u00b7 reaction " + emoji + " from " + from);
+        // Floating emoji reaction over the video (same feel as desktop/TV Watch Party).
+        try {
+            if (root != null) {
+                final String eTxt = (emoji == null || emoji.isEmpty()) ? "\ud83d\udd25" : emoji;
+                final TextView fl = Ui.text(this, eTxt, 38, Color.WHITE);
+                fl.setShadowLayer(Ui.dp(this, 6), 0, Ui.dp(this, 2), 0x99000000);
+                int w = Math.max(1, root.getWidth());
+                FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM | Gravity.START);
+                flp.leftMargin = Math.max(0, Math.min(Math.max(1, w - Ui.dp(this, 64)), (int) (w * (0.16f + Math.random() * 0.62f))));
+                flp.bottomMargin = Ui.dp(this, 150 + (int) (Math.random() * 70));
+                root.addView(fl, flp);
+                fl.setAlpha(0f);
+                fl.setScaleX(0.6f); fl.setScaleY(0.6f);
+                fl.animate().alpha(1f).scaleX(1.2f).scaleY(1.2f).translationY(-Ui.dp(this, 14)).setDuration(180)
+                        .withEndAction(() -> fl.animate().alpha(0f).translationY(-Ui.dp(this, 230)).scaleX(0.9f).scaleY(0.9f).setDuration(1050)
+                                .withEndAction(() -> { try { root.removeView(fl); } catch (Exception ignored) { } }).start()).start();
+            }
+        } catch (Exception ignored) { }
         Ui.toast(this, "Party reaction " + emoji + " \u2014 " + from);
     }
 

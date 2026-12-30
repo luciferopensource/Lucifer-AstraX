@@ -638,6 +638,29 @@ try {
       localStorage.setItem('lucifer.desktop.sources.v6', '1');
     }
   } catch (e) {}
+  try {
+    if (localStorage.getItem('lucifer.desktop.sources.v7') !== '1') {
+      if (__vsCustom) {
+        var __hot7 = null;
+        for (var __hd7 = 0; __hd7 < __vsDefaults.length; __hd7++) {
+          if (__vsDefaults[__hd7].id === 'plugx-hotstar') { __hot7 = __vsDefaults[__hd7]; break; }
+        }
+        if (__hot7) {
+          var __have7 = false;
+          for (var __h7 = 0; __h7 < __vsCustom.length; __h7++) {
+            if (__vsCustom[__h7].id === __hot7.id || String(__vsCustom[__h7].uri).toLowerCase() === String(__hot7.uri).toLowerCase()) { __have7 = true; break; }
+          }
+          if (!__have7) {
+            var __at7 = -1;
+            for (var __p7 = 0; __p7 < __vsCustom.length; __p7++) if (/^plugx-/.test(__vsCustom[__p7].id)) __at7 = __p7;
+            __vsCustom.splice(__at7 >= 0 ? __at7 + 1 : __vsCustom.length, 0, { id: __hot7.id, name: __hot7.name, uri: __hot7.uri });
+            localStorage.setItem(__vsKey, JSON.stringify(__vsCustom));
+          }
+        }
+      }
+      localStorage.setItem('lucifer.desktop.sources.v7', '1');
+    }
+  } catch (e) {}
   if (__vsCustom) {
     var __vsMain = null;
     for (var __j = 0; __j < __vsCustom.length; __j++) if (__vsCustom[__j].id === 'main-streambox') __vsMain = __vsCustom[__j];

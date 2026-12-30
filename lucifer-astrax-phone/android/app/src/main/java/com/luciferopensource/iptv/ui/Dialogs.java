@@ -31,11 +31,14 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
+import com.luciferopensource.iptv.BuildConfig;
 import com.luciferopensource.iptv.R;
 import com.luciferopensource.iptv.data.CatalogRepository;
 import com.luciferopensource.iptv.data.Channel;
 import com.luciferopensource.iptv.data.ChannelMeta;
 import com.luciferopensource.iptv.data.I18n;
+import com.luciferopensource.iptv.data.LinkExpiry;
 import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.data.SourceConfig;
 import com.luciferopensource.iptv.data.Sources;
@@ -53,6 +56,80 @@ public final class Dialogs {
 
     public interface Pick { void pick(int index); }
     public interface Done { void done(); }
+
+    /** Readable Snackbar with an optional Undo action (favourites, reminders, source actions). */
+    public static void snackbar(Activity a, String msg, String action, Runnable undo) {
+        if (a == null || a.isFinishing()) return;
+        try {
+            View root = a.findViewById(android.R.id.content);
+            if (root == null) { Ui.toast(a, msg); return; }
+            Snackbar sb = Snackbar.make(root, msg == null ? "" : msg, Snackbar.LENGTH_LONG);
+            if (undo != null) {
+                sb.setActionTextColor(Ui.palette(a).accent2);
+                sb.setAction(action == null || action.isEmpty() ? "Undo" : action, v -> { try { undo.run(); } catch (Exception ignored) { } });
+            }
+            sb.show();
+        } catch (Exception e) {
+            Ui.toast(a, msg);
+        }
+    }
+
+    /** "What's New" sheet shown once per installed version after an update. */
+    public static void whatsNewIfNeeded(Activity a, Prefs prefs) {
+        if (a == null || a.isFinishing() || prefs == null) return;
+        final String ver = BuildConfig.VERSION_NAME;
+        if (ver == null || ver.isEmpty() || ver.equals(prefs.whatsNewSeen())) return;
+        prefs.setWhatsNewSeen(ver);
+        Ui.Palette p = Ui.palette(a);
+        try {
+            BottomSheetDialog sheet = Sheets.create(a);
+            LinearLayout root = Sheets.container(a, p, "What\u2019s New \u00b7 Lucifer AstraX " + ver,
+                    "Naye updates aa gaye hain \u2014 ye naya hai:");
+            String[][] items = {
+                    {"\u26a1", "Smooth Motion Pack", "180ms transitions, spring sheets, poster-to-player animation + Reduce Motion."},
+                    {"\ud83d\udd17", "Link Expiry Trust UI", "Source health expiry pills, Stream Info TOKEN + Copy expiry time, expired par Refresh tokens."},
+                    {"\ud83c\udfe0", "Home Poster-First + Continue Watching", "Trending Live hero, category chips, Continue Watching cards, Aapke liye picks."},
+                    {"\ud83c\udfac", "Player & Watch Party", "Double-tap ripple, 2x pill, brightness/volume bubbles, mini player, mirror dots, floating reactions."},
+                    {"\ud83d\udcfa", "Guide Enhancements", "Live NOW line + clock, sticky chips, Jump to Now button, collapsible colour legend."},
+                    {"\ud83c\udf9b\ufe0f", "What\u2019s New + Undo Snackbars", "Favourite/reminder par Undo snackbar, empty states me AstraX art + quick actions."}
+            };
+            for (String[] it : items) {
+                LinearLayout row = new LinearLayout(a);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(Ui.dp(a, 10), Ui.dp(a, 6), Ui.dp(a, 10), Ui.dp(a, 6));
+                float r = Ui.dp(a, 14);
+                row.setBackground(Ui.surface(a, r));
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = Ui.dp(a, 5);
+                row.setLayoutParams(rlp);
+                TextView emoji = Ui.text(a, it[0], 17, p.text);
+                row.addView(emoji);
+                LinearLayout texts = new LinearLayout(a);
+                texts.setOrientation(LinearLayout.VERTICAL);
+                texts.setPadding(Ui.dp(a, 10), 0, 0, 0);
+                TextView title = Ui.text(a, it[1], 13.5f, p.text);
+                title.setTypeface(title.getTypeface(), Typeface.BOLD);
+                TextView desc = Ui.text(a, it[2], 11.5f, p.text2);
+                desc.setLineSpacing(0, 1.0f);
+                texts.addView(title);
+                texts.addView(desc);
+                row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                root.addView(row);
+            }
+            TextView gotIt = Sheets.action(a, p, "Got it", true, v -> sheet.dismiss());
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 44));
+            glp.topMargin = Ui.dp(a, 6);
+            gotIt.setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0);
+            root.addView(gotIt, glp);
+            ScrollView scroll = new ScrollView(a);
+            scroll.addView(root);
+            sheet.setContentView(scroll);
+            sheet.show();
+        } catch (Exception e) {
+            Ui.toast(a, "What\u2019s New: Lucifer AstraX " + ver);
+        }
+    }
 
     /** Active-source multi-select. "Manage" opens the full editable source list. */
     public static void sourcePicker(Context c, Prefs prefs, CatalogRepository repo, Done after) {
@@ -1078,13 +1155,24 @@ public final class Dialogs {
         return "HEALTHY";
     }
 
+    private static TextView expiryPill(Context c, LinkExpiry.Pill pill, Ui.Palette p) {
+        int fg = "good".equals(pill.status) ? p.accent2 : ("soon".equals(pill.status) ? p.star : ("bad".equals(pill.status) ? p.live : p.text2));
+        TextView t = Ui.text(c, pill.text, 11, fg);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(c, 10), Ui.dp(c, 3), Ui.dp(c, 10), Ui.dp(c, 3));
+        t.setBackground(Ui.rounded(Ui.blend(p.surface2, fg, 0.22f), Ui.dp(c, 20)));
+        return t;
+    }
+
     /** Source health dashboard: latency, channel count, last success and expired-ID detection. */
     public static void sourceHealth(final Context c, final Prefs prefs, final CatalogRepository repo, final Done after) {
         final Ui.Palette p = Ui.palette(c);
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(c, 20), Ui.dp(c, 8), Ui.dp(c, 20), Ui.dp(c, 8));
-        final TextView hint = Ui.text(c, "Latency, channel count, last success and expired StreamBox ID detection. Use Replace ID when a source is expired or failing.", 12, p.text2);
+        final TextView hint = Ui.text(c, "Latency, channel count, link token expiry, last success and expired StreamBox ID detection. Use Replace ID when a source is expired or failing.", 12, p.text2);
         hint.setLineSpacing(0, 1.08f);
         box.addView(hint);
         final LinearLayout listBox = new LinearLayout(c);
@@ -1133,6 +1221,30 @@ public final class Dialogs {
                 stats.setLineSpacing(0, 1.08f);
                 stats.setPadding(0, Ui.dp(c, 4), 0, 0);
                 card.addView(stats);
+                SourceConfig cfgE = Sources.byId(st.id);
+                boolean tokenSrc = LinkExpiry.isTokenUri(cfgE == null ? "" : cfgE.uri);
+                LinkExpiry.Info directInfo = cfgE != null ? LinkExpiry.infoText(cfgE.uri) : null;
+                LinkExpiry.Pill pill = LinkExpiry.pill(st.expiry, directInfo, tokenSrc);
+                String expTxt = LinkExpiry.summaryText(st.expiry, tokenSrc);
+                int expClr = p.text2;
+                if (!tokenSrc && (st.expiry == null || st.expiry.total <= 0) && directInfo != null && directInfo.present()) {
+                    expTxt = ("expired".equals(directInfo.status) ? "\u26a0 " : "\u23f1 ") + directInfo.text;
+                }
+                if (st.expiry != null) {
+                    String es = st.expiry.status();
+                    if ("expired".equals(es)) expClr = p.live; else if ("soon".equals(es)) expClr = p.star;
+                } else if ("bad".equals(pill.status)) expClr = p.live;
+                else if ("soon".equals(pill.status)) expClr = p.star;
+                else if ("good".equals(pill.status)) expClr = p.accent2;
+                TextView pillView = expiryPill(c, pill, p);
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                plp.topMargin = Ui.dp(c, 7);
+                card.addView(pillView, plp);
+                TextView exp = Ui.text(c, expTxt, 12, expClr);
+                exp.setPadding(0, Ui.dp(c, 5), 0, 0);
+                exp.setLineSpacing(0, 1.08f);
+                card.addView(exp);
                 if (!st.error.isEmpty()) {
                     TextView err = Ui.text(c, (st.expired ? "Expired / rejected: " : "Last error: ") + st.error, 12, p.live);
                     err.setPadding(0, Ui.dp(c, 4), 0, 0);
@@ -1141,6 +1253,20 @@ public final class Dialogs {
                 LinearLayout actions = new LinearLayout(c);
                 actions.setOrientation(LinearLayout.HORIZONTAL);
                 actions.setGravity(Gravity.END);
+                if ("bad".equals(pill.status) || "soon".equals(pill.status)) {
+                    TextView refresh = actionText(c, "Refresh tokens", p.accent);
+                    refresh.setPadding(Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 8), Ui.dp(c, 2));
+                    refresh.setOnClickListener(v -> {
+                        if (repo.isLoading()) { toast(c, "Already checking sources…"); return; }
+                        toast(c, "Refreshing tokens…");
+                        repo.refreshAll((ok, msg) -> {
+                            toast(c, ok ? "Tokens refreshed" : (msg.isEmpty() ? "No source could be refreshed" : msg));
+                            try { renderRef[0].run(); } catch (Exception ignored) { }
+                            if (after != null) after.done();
+                        });
+                    });
+                    actions.addView(refresh);
+                }
                 TextView replace = actionText(c, "Replace ID", p.accent);
                 replace.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), 0, Ui.dp(c, 2));
                 replace.setOnClickListener(v -> {
@@ -1159,7 +1285,7 @@ public final class Dialogs {
             }
             Ui.applyTypography(listBox);
             String sum = "Last checked: " + healthWhen(repo.lastUpdated());
-            hint.setText("Latency, channel count, last success and expired StreamBox ID detection. " + sum);
+            hint.setText("Latency, channel count, link token expiry, last success and expired StreamBox ID detection. " + sum);
         };
         dlg.setOnShowListener(x -> {
             Ui.styleDialog(dlg);

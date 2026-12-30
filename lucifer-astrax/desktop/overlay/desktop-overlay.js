@@ -192,7 +192,7 @@
     bold: { label: 'Bold', desc: 'Weight 700' },
     italic: { label: 'Italic', desc: 'Normal weight, italic style' },
   }
-  const SIZES = [85, 90, 95, 100, 105, 110, 115]
+  const SIZES = [85, 90, 95, 100, 105, 110, 115, 125, 150]
   const THEMES = {
     dark: { label: 'Dark Mode', desc: 'The original Lucifer AstraX dark appearance' },
     light: { label: 'Light Mode', desc: 'A complete light appearance' },
@@ -3287,6 +3287,8 @@
   let updateMask = null
   let updateInfo = null
   let updateDownloading = false
+  let updateReady = false
+  let updateScheduled = false
   let updateKeyHandler = null
   let updateButtons = []
   let updateActive = 0
@@ -3332,6 +3334,8 @@
     updateEls = null
     updateButtons = []
     updateDownloading = false
+    updateReady = false
+    updateScheduled = false
   }
 
   function applyUpdateProgress(progress) {
@@ -3346,6 +3350,15 @@
       updateEls.status.textContent = 'Verifying update…'
       updateEls.track.style.display = 'block'
       updateEls.bar.style.width = '100%'
+    } else if (progress.phase === 'ready') {
+      updateDownloading = false
+      updateReady = true
+      updateScheduled = false
+      updateEls.status.textContent = 'Update downloaded and verified — install on next restart or restart now.'
+      updateEls.track.style.display = 'none'
+      if (updateButtons[0]) { updateButtons[0].disabled = false; updateButtons[0].textContent = 'Restart & install' }
+      if (updateButtons[1]) { updateButtons[1].disabled = false; updateButtons[1].textContent = 'Install on next restart' }
+      if (updateEls.actions) updateEls.actions.style.display = 'flex'
     } else if (progress.phase === 'installing') {
       updateEls.status.textContent = 'Installing update — the app will restart…'
       updateEls.track.style.display = 'block'
@@ -3394,6 +3407,22 @@
     laterBtn.addEventListener('click', (ev) => {
       ev.preventDefault(); ev.stopPropagation()
       if (updateDownloading) return
+      if (updateReady) {
+        if (updateScheduled) return
+        const api = window.luciferDesktop
+        if (!api || typeof api.installUpdate !== 'function') { closeUpdateModal(); return }
+        const prev = laterBtn.textContent
+        laterBtn.disabled = true; laterBtn.textContent = 'Scheduling…'
+        Promise.resolve(api.installUpdate({ mode: 'next-restart' })).then((res) => {
+          if (!res || !res.ok) { laterBtn.disabled = false; laterBtn.textContent = prev; showUpdateError((res && res.error) || 'Could not schedule install'); return }
+          updateScheduled = true
+          status.textContent = 'Install on next restart set — app band hote hi update install hoga.'
+          updateBtn.textContent = 'Scheduled'; updateBtn.disabled = true
+          laterBtn.textContent = 'Install on next restart set'; laterBtn.disabled = true
+          setTimeout(() => { try { closeUpdateModal() } catch (e) { } }, 950)
+        }).catch((e) => { laterBtn.disabled = false; laterBtn.textContent = prev; showUpdateError((e && e.message) || 'Could not schedule install') })
+        return
+      }
       try { if (window.luciferDesktop && window.luciferDesktop.dismissUpdate) window.luciferDesktop.dismissUpdate() } catch { /* ignore */ }
       closeUpdateModal()
     })
@@ -3401,6 +3430,27 @@
       ev.preventDefault(); ev.stopPropagation()
       if (updateDownloading) return
       const api = window.luciferDesktop
+      if (updateReady) {
+        if (updateScheduled) return
+        if (!api || typeof api.installUpdate !== 'function') { showUpdateError('Updater unavailable'); return }
+        updateBtn.disabled = true; laterBtn.disabled = true; updateBtn.textContent = 'Restarting…'
+        status.textContent = 'Installing update — app restart ho raha hai…'
+        Promise.resolve(api.installUpdate({ mode: 'now' })).then((res) => {
+          if (res && res.ok) return
+          updateBtn.disabled = false; laterBtn.disabled = false
+          updateBtn.textContent = 'Restart & install'; laterBtn.textContent = 'Install on next restart'
+          if (res && res.deferred) {
+            status.textContent = 'Playback chal raha hai — restart nahi kiya. Pehle playback band karein ya “Install on next restart” chunein.'
+            return
+          }
+          showUpdateError((res && res.error) || 'Could not install update')
+        }).catch((e) => {
+          updateBtn.disabled = false; laterBtn.disabled = false
+          updateBtn.textContent = 'Restart & install'; laterBtn.textContent = 'Install on next restart'
+          showUpdateError((e && e.message) || 'Could not install update')
+        })
+        return
+      }
       if (!api || typeof api.downloadUpdate !== 'function') { showUpdateError('Updater unavailable'); return }
       updateDownloading = true
       updateBtn.disabled = true
@@ -3434,7 +3484,7 @@
       }
       if (k === 'Escape') {
         ev.preventDefault(); ev.stopPropagation()
-        if (!updateDownloading) laterBtn.click()
+        if (!updateDownloading) { if (updateReady) closeUpdateModal(); else laterBtn.click() }
       }
     }
     window.addEventListener('keydown', updateKeyHandler, true)
@@ -7712,6 +7762,185 @@ window.__luciferQuickGuide = {
   /* LUCIFER_EPG_END */
   /* LUCIFER_HEALTH_BEGIN */
 /* ------------------------------------------------------------------ *
+ *  Link Expiry (shared TV / Desktop overlay helper)
+ *  Reads token expiry from stream/playlist URLs, cookies, headers and JWT
+ *  payloads (for example Jio/Akamai `__hdnea__=st=..~exp=1798627686~..`
+ *  or `?expires=...`) and summarizes expiry tokens inside M3U feeds.
+ *  Exposes window.__luciferLinkExpiry (no network calls, no storage).
+ * ------------------------------------------------------------------ */
+;(function (root) {
+  'use strict'
+  var SOON_MS = 60 * 60 * 1000
+
+  function epochMs(v) {
+    var n = Number(v)
+    if (!isFinite(n) || n <= 0) return 0
+    if (n >= 1e14) return Math.round(n / 1000)       // microseconds
+    if (n >= 1e12) return Math.round(n)              // milliseconds
+    if (n >= 1e9) return Math.round(n * 1000)        // seconds
+    return 0
+  }
+  function dateMs(v) {
+    var s = String(v == null ? '' : v).trim()
+    if (!s) return 0
+    if (/^\d{9,13}$/.test(s)) return epochMs(s)
+    var t = Date.parse(s)
+    if (isFinite(t) && t > 0) return t
+    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s)
+    if (m) { t = Date.parse(m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + (m[6] || '00') + 'Z'); if (isFinite(t)) return t }
+    return 0
+  }
+  function decodeText(s) {
+    s = String(s == null ? '' : s)
+    for (var i = 0; i < 2; i++) { try { var d = decodeURIComponent(s.replace(/\+/g, '%20')); if (d === s) break; s = d } catch (e) { break } }
+    return s
+  }
+  function b64urlJson(part) {
+    try {
+      var b = String(part).replace(/-/g, '+').replace(/_/g, '/')
+      while (b.length % 4) b += '='
+      var json = typeof atob === 'function' ? decodeURIComponent(escape(atob(b))) : Buffer.from(b, 'base64').toString('utf8')
+      return JSON.parse(json)
+    } catch (e) { return null }
+  }
+  // Returns all expiry timestamps (ms) found in a string, sorted ascending.
+  function findAll(text) {
+    var s = decodeText(text == null ? '' : text)
+    if (!s) return []
+    var out = []
+    var m
+    var reAkamai = /~exp=(\d{9,14})/g
+    while ((m = reAkamai.exec(s))) { var t = epochMs(m[1]); if (t) out.push({ at: t, kind: 'token' }) }
+    var reNamed = /(?:^|[?&;,\s"'~])(?:expires?|expiry|expiration|valid_until|validuntil|token_exp|tokenexp|exp)=([^&;,"'\s~]+)/gi
+    while ((m = reNamed.exec(s))) {
+      var raw = m[1]
+      var t2 = /^\d{9,14}$/.test(raw) ? epochMs(raw) : dateMs(raw)
+      if (t2) out.push({ at: t2, kind: 'param' })
+    }
+    var reJwt = /eyJ[A-Za-z0-9_-]{6,}\.(eyJ[A-Za-z0-9_-]{6,})\.[A-Za-z0-9_-]{4,}/g
+    while ((m = reJwt.exec(s))) {
+      var j = b64urlJson(m[1])
+      if (j && j.exp) { var t3 = epochMs(j.exp); if (t3) out.push({ at: t3, kind: 'jwt' }) }
+    }
+    out.sort(function (a, b) { return a.at - b.at })
+    return out
+  }
+  function fmt(ms) {
+    if (!ms) return '\u2014'
+    try {
+      return new Date(ms).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })
+    } catch (e) { return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') }
+  }
+  function duration(ms) {
+    ms = Math.abs(ms)
+    var mins = Math.floor(ms / 60000)
+    if (mins < 1) return '<1 min'
+    if (mins < 60) return mins + ' min'
+    var h = Math.floor(mins / 60), m = mins % 60
+    if (h < 24) return h + 'h' + (m ? ' ' + m + 'm' : '')
+    var d = Math.floor(h / 24), hh = h % 24
+    return d + 'd' + (hh ? ' ' + hh + 'h' : '')
+  }
+  function leftText(left) { return left > 0 ? 'in ' + duration(left) : 'expired ' + duration(left) + ' ago' }
+  function statusOf(at, now) {
+    if (!at) return 'none'
+    now = now || Date.now()
+    if (at <= now) return 'expired'
+    if (at - now <= SOON_MS) return 'soon'
+    return 'valid'
+  }
+  // Info for one link (URL + optional headers/cookies string or object).
+  function info(url, headers) {
+    var text = String(url == null ? '' : url)
+    if (headers) {
+      if (typeof headers === 'string') text += ' ' + headers
+      else if (typeof headers === 'object') {
+        try { Object.keys(headers).forEach(function (k) { var v = headers[k]; if (v != null && typeof v !== 'object') text += ' ' + k + '=' + v }) } catch (e) { /* ignore */ }
+      }
+    }
+    var all = findAll(text)
+    if (!all.length) return { at: 0, status: 'none', kind: '', text: 'No expiry in link', short: 'no expiry' }
+    var last = all[all.length - 1]
+    var now = Date.now()
+    var status = statusOf(last.at, now)
+    return {
+      at: last.at, first: all[0].at, status: status, kind: last.kind, count: all.length,
+      text: fmt(last.at) + ' \u00b7 ' + leftText(last.at - now),
+      short: status === 'expired' ? 'expired ' + duration(last.at - now) + ' ago' : 'in ' + duration(last.at - now),
+    }
+  }
+  function infoText(inf) {
+    if (!inf || inf.status === 'none' || !inf.at) return 'Expiry: not in this link'
+    if (inf.status === 'expired') return '\u26a0 Expired: ' + inf.text
+    if (inf.status === 'soon') return '\u23f3 Expires soon: ' + inf.text
+    return 'Expires: ' + inf.text
+  }
+  // Summarize token expiry across an M3U playlist (one entry per #EXTINF block).
+  function summarizeFeed(text) {
+    var s = String(text == null ? '' : text)
+    if (s.indexOf('#EXTINF') < 0) return null
+    var blocks = s.split(/(?=#EXTINF)/)
+    if (blocks.length && blocks[0].indexOf('#EXTINF') === 0) blocks.unshift('')
+    var entries = blocks.slice(1)
+    var now = Date.now()
+    var total = entries.length, withExpiry = 0, valid = 0, expired = 0, soon = 0
+    var minAt = 0, maxAt = 0
+    var counts = Object.create(null)
+    for (var i = 0; i < entries.length; i++) {
+      var all = findAll(entries[i])
+      if (!all.length) continue
+      withExpiry++
+      var last = all[all.length - 1].at
+      var first = all[0].at
+      if (last > now) { valid++; if (last - now <= SOON_MS) soon++ } else expired++
+      if (!minAt || first < minAt) minAt = first
+      if (last > maxAt) maxAt = last
+      counts[last] = (counts[last] || 0) + 1
+    }
+    var dominantAt = 0, best = 0
+    Object.keys(counts).forEach(function (k) { if (counts[k] > best) { best = counts[k]; dominantAt = Number(k) } })
+    return { total: total, withExpiry: withExpiry, valid: valid, expired: expired, soon: soon, minAt: minAt, maxAt: maxAt, dominantAt: dominantAt, checkedAt: now }
+  }
+  function summaryStatus(sum) {
+    if (!sum || !sum.total) return 'none'
+    if (!sum.withExpiry) return 'none'
+    if (sum.expired >= sum.valid && sum.expired > 0) return 'expired'
+    if (sum.expired > 0 || sum.soon > 0) return 'soon'
+    return 'valid'
+  }
+  // Human line for a source card. tokenSource=true for StreamBox 32-char tokens.
+  function summaryText(sum, tokenSource) {
+    if (!sum || !sum.total) {
+      return tokenSource
+        ? 'Expiry: not provided by StreamBox resolver \u2014 EXPIRED ID is shown only when it gets rejected.'
+        : 'Expiry: no playlist token info yet.'
+    }
+    if (!sum.withExpiry) {
+      return 'Expiry: no expiry token found in this playlist (' + sum.total + ' channels).'
+    }
+    var now = Date.now()
+    if (sum.expired > 0 && sum.valid === 0) {
+      return '\u26a0 All ' + totalLab(sum) + ' expired (latest ' + fmt(sum.maxAt) + ') \u2014 refresh source.'
+    }
+    if (sum.expired > 0) {
+      return '\u26a0 ' + sum.expired + ' of ' + totalLab(sum) + ' \u00b7 ' + sum.valid + ' valid till ' + fmt(sum.maxAt) + ' (' + leftText(sum.maxAt - now) + ') \u2014 refresh source.'
+    }
+    var tail = sum.soon > 0 ? ' \u00b7 expiring soon' : ''
+    return '\u23f1 Token expiry: all ' + totalLab(sum) + ' \u00b7 valid till ' + fmt(sum.dominantAt || sum.maxAt) + ' (' + leftText((sum.dominantAt || sum.maxAt) - now) + ')' + tail
+  }
+  function totalLab(sum) { return sum.withExpiry >= sum.total ? sum.total + ' channel tokens' : sum.withExpiry + '/' + sum.total + ' channel tokens' }
+  function summaryStatusFor(source) { return summaryStatus(source) }
+
+  var api = {
+    findAll: findAll, info: info, infoText: infoText, summarizeFeed: summarizeFeed,
+    summaryStatus: summaryStatus, summaryText: summaryText, fmt: fmt, leftText: leftText,
+    epochMs: epochMs, dateMs: dateMs, SOON_MS: SOON_MS,
+  }
+  try { root.__luciferLinkExpiry = api } catch (e) { /* ignore */ }
+  if (typeof module !== 'undefined' && module.exports) module.exports = api
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this))
+
+/* ------------------------------------------------------------------ *
  *  Smart Source Failover + Source Health Dashboard (TV / Desktop overlay)
  *  - Observes the app's own source resolver/feed fetches (window.fetch) to
  *    record latency, last success, errors and expired StreamBox IDs.
@@ -7756,6 +7985,47 @@ function healthPatch(id, patch) {
 function healthLooksExpired(text) {
   const s = String(text == null ? '' : text).toLowerCase()
   return /expired|invalid|revoked|unauthor|forbidden|401|403|token|resolver key|rejected/.test(s)
+}
+// ---- Link expiry (feed token summary + per-link expiry helpers) -------------
+function healthIsTokenSource(uri) {
+  const s = String(uri || '').trim().replace(/^streambox:\/\/open\//i, '').replace(/\/$/, '')
+  return /^[0-9a-f]{32}$/i.test(s)
+}
+function healthExpiryFor(source, rec) {
+  const lib = window.__luciferLinkExpiry
+  rec = rec || {}
+  if (!lib) return { text: '', cls: '' }
+  const sum = rec.expiry && rec.expiry.total ? rec.expiry : null
+  if (sum) {
+    const st = lib.summaryStatus(sum)
+    return { text: lib.summaryText(sum, false), cls: st === 'valid' ? '' : (st === 'expired' ? 'bad' : 'warn') }
+  }
+  const uri = String((source && source.uri) || '')
+  if (healthIsTokenSource(uri)) return { text: lib.summaryText(null, true), cls: '' }
+  const inf = lib.info(uri, null)
+  if (inf.status !== 'none') return { text: 'Link expiry: ' + inf.text, cls: inf.status === 'valid' ? '' : (inf.status === 'expired' ? 'bad' : 'warn') }
+  if (rec.expiryAt) return { text: 'Expiry: no playlist token summary \u2014 per-channel tokens are shown in Stream Doctor.', cls: '' }
+  return { text: 'Expiry: no playlist token info yet \u2014 run Check sources.', cls: '' }
+}
+// Desktop loads feeds in the main process; merge their expiry summary into health.
+let healthDesktopMergeAt = 0
+function healthMergeDesktopExpiry(force) {
+  try {
+    const d = window.luciferDesktop
+    if (!d || typeof d.getSources !== 'function') return
+    const now = Date.now()
+    if (!force && now - healthDesktopMergeAt < 2500) return
+    healthDesktopMergeAt = now
+    Promise.resolve(d.getSources(false)).then((feeds) => {
+      if (!Array.isArray(feeds)) return
+      feeds.forEach((f) => {
+        if (!f || !f.id || !f.expiry || !f.expiry.total) return
+        const rec = healthGet(f.id) || {}
+        if (rec.expiry && rec.expiry.checkedAt === f.expiry.checkedAt) return
+        healthPatch(f.id, { expiry: f.expiry, expiryAt: Date.now() })
+      })
+    }).catch(() => { /* ignore */ })
+  } catch (e) { /* ignore */ }
 }
 function healthUpdate(id, patch) { return healthPatch(id, patch) }
 function healthFailSource(id, err, latencyMs, forceExpired) {
@@ -7925,7 +8195,20 @@ function healthInstallFetchObserver() {
       }
       const sid = healthSourceByToken(feedTok) || ('tok:' + feedTok)
       if (res && (res.status === 401 || res.status === 403)) healthFailSource(sid, 'Feed rejected (HTTP ' + res.status + ')', ms, true)
-      else if (res && res.ok) healthOkSource(sid, ms)
+      else if (res && res.ok) {
+        healthOkSource(sid, ms)
+        try {
+          const lib = window.__luciferLinkExpiry
+          if (lib && typeof res.clone === 'function') {
+            res.clone().text().then((txt) => {
+              try {
+                const sum = lib.summarizeFeed(txt)
+                if (sum && sum.total) healthPatch(sid, { expiry: sum, expiryAt: Date.now() })
+              } catch (e) { /* ignore */ }
+            }).catch(() => { /* ignore */ })
+          }
+        } catch (e) { /* ignore */ }
+      }
       else if (res) healthFailSource(sid, 'Feed HTTP ' + res.status, ms, false)
       return res
     }, (err) => {
@@ -8065,6 +8348,9 @@ function healthEnsureStyle() {
     '.vs-health-badge.warn{background:rgba(245,184,61,.2);color:var(--star)}',
     '.vs-health-stats{font-size:14px;color:var(--text2);margin-top:6px;line-height:1.4}',
     '.vs-health-err{font-size:13px;color:var(--live);margin-top:5px;line-height:1.35}',
+    '.vs-health-expiry{font-size:13px;color:var(--text2);margin-top:5px;line-height:1.35}',
+    '.vs-health-expiry.warn{color:var(--star)}',
+    '.vs-health-expiry.bad{color:var(--live)}',
     '.vs-health-row .acts{display:flex;gap:10px;margin-top:10px;align-items:center}',
     '.vs-health-row .btn{height:40px;line-height:40px;min-width:0;padding:0 16px;font-size:14px;border-radius:12px}',
     '.vs-health-row .hint{font-size:12px;color:var(--muted);flex:1}',
@@ -8089,7 +8375,7 @@ function healthCloseDashboard(restoreFocus) {
   healthUi = null
   try { if (ui.bg && ui.bg.parentNode) ui.bg.parentNode.removeChild(ui.bg) } catch { /* ignore */ }
   try {
-    const api = window.__luciferSourceApi
+    const api = window.__vistaarSourceApi
     const screen = $('.screen') || document.getElementById('app')
     if (api && api.scope) api.scope(screen || document)
     if (restoreFocus !== false && ui.prevFocus && document.contains(ui.prevFocus) && window.__v && typeof window.__v.focus === 'function') {
@@ -8134,6 +8420,12 @@ function healthRender() {
       + '  \u00b7  Last success: ' + healthFmtWhen(rec.lastSuccess)
       + (rec.lastFailure ? '  \u00b7  Last failure: ' + healthFmtWhen(rec.lastFailure) : '')
     row.appendChild(stats)
+    const exp = healthExpiryFor(s, rec)
+    if (exp.text) {
+      const expEl = document.createElement('div'); expEl.className = 'vs-health-expiry' + (exp.cls ? ' ' + exp.cls : '')
+      expEl.setAttribute('data-health-expiry', s.id); expEl.textContent = exp.text
+      row.appendChild(expEl)
+    }
     if (rec.error || rec.expired) {
       const err = document.createElement('div'); err.className = 'vs-health-err'
       err.textContent = (rec.expired ? 'Expired / rejected StreamBox ID: ' : 'Last error: ') + (rec.error || 'Replace this StreamBox ID')
@@ -8160,7 +8452,8 @@ function healthCheckAll() {
   const done = () => {
     healthChecking = false
     try { healthReconcileFromApp() } catch { /* ignore */ }
-    if (healthUi) healthRender()
+    try { healthMergeDesktopExpiry(true) } catch { /* ignore */ }
+    if (healthUi) setTimeout(healthRender, 700)
     try { toast('Source health updated') } catch { /* ignore */ }
   }
   try {
@@ -8178,7 +8471,7 @@ function openHealthDashboard() {
   dlg.className = 'dlg vs-health-dlg'
   const h = document.createElement('h3'); h.textContent = 'Source health'
   const lead = document.createElement('div'); lead.className = 'vs-health-lead'
-  lead.textContent = 'Latency, channel count, last success and expired StreamBox ID detection. Smart Source Failover tries the next source automatically when playback fails.'
+  lead.textContent = 'Latency, channel count, last success, link token expiry and expired StreamBox ID detection. Smart Source Failover tries the next source automatically when playback fails.'
   const summary = document.createElement('div'); summary.className = 'vs-health-lead'
   const list = document.createElement('div'); list.className = 'vs-health-list'
   const actions = document.createElement('div'); actions.className = 'vs-health-actions'
@@ -8196,10 +8489,11 @@ function openHealthDashboard() {
   dlg.appendChild(h); dlg.appendChild(lead); dlg.appendChild(summary); dlg.appendChild(list); dlg.appendChild(actions)
   bg.appendChild(dlg); screen.appendChild(bg)
   healthUi = { bg, dlg, list, summary, prevFocus }
-  try { const api = window.__luciferSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
+  try { const api = window.__vistaarSourceApi; if (api && api.scope) api.scope(bg) } catch { /* ignore */ }
   try { window.__v.focus(closeBtn) } catch { /* ignore */ }
   bg.addEventListener('click', (ev) => { if (ev.target === bg) healthCloseDashboard(true) })
   healthReconcileFromApp()
+  healthMergeDesktopExpiry(true)
   healthRender()
   if (!healthSourceList().some((s) => healthGet(s.id))) healthCheckAll()
 }
@@ -8213,7 +8507,7 @@ function ensureHealthRow() {
   if (title !== 'Library') return
   const rowsHost = main.lastElementChild
   if (!rowsHost) return
-  const anchor = rowsHost.querySelector('[data-vs-epg-row]') || rowsHost.querySelector('[data-vs-remote-row]') || rowsHost.querySelector('[data-lucifer-sources]') || rowsHost.querySelector('.srow')
+  const anchor = rowsHost.querySelector('[data-vs-epg-row]') || rowsHost.querySelector('[data-vs-remote-row]') || rowsHost.querySelector('[data-vistaar-sources]') || rowsHost.querySelector('.srow')
   if (!anchor) return
   let row = rowsHost.querySelector('[data-vs-health-row]')
   if (!row) {
@@ -8223,7 +8517,7 @@ function ensureHealthRow() {
     row.classList.remove('focus')
     row.removeAttribute('data-vs-epg-row')
     row.removeAttribute('data-vs-remote-row')
-    row.removeAttribute('data-lucifer-sources')
+    row.removeAttribute('data-vistaar-sources')
     const label = row.querySelector('.lb')
     const desc = row.querySelector('.ds')
     const value = ensureRowValue(row, false)
@@ -8251,6 +8545,7 @@ document.addEventListener('keydown', (ev) => {
 setInterval(() => {
   try { healthReconcileFromApp() } catch { /* ignore */ }
   try { ensureHealthRow() } catch { /* ignore */ }
+  try { healthMergeDesktopExpiry(false) } catch { /* ignore */ }
 }, 1800)
 setTimeout(() => { try { healthReconcileFromApp() } catch { /* ignore */ } }, 5000)
 
@@ -8263,10 +8558,10 @@ window.__luciferSourceHealth = {
   check: healthCheckAll,
   report: window.__luciferSourceHealthReport,
   failoverTake: window.__luciferFailoverTake,
-  _test: { looksExpired: healthLooksExpired, badge: healthBadge, counts: healthCountsFromCatalog },
+  expiryFor: healthExpiryFor,
+  _test: { looksExpired: healthLooksExpired, badge: healthBadge, counts: healthCountsFromCatalog, expiryFor: healthExpiryFor, isTokenSource: healthIsTokenSource },
 }
-
-  /* LUCIFER_HEALTH_END */
+/* LUCIFER_HEALTH_END */
   /* LUCIFER_PLAYBACK_BEGIN */
 /* ------------------------------------------------------------------ *
  *  Playback Polish (Windows desktop / LG webOS / Samsung Tizen / Android TV web)
@@ -16633,12 +16928,15 @@ tp2Init()
     closePanel: apClosePanel,
     showHud: apShowHud,
     hideHud: apHideHud,
+    setAspect: apSetAspect,
+    getAspect: function () { return pbPrefs.aspect || 'fit' },
     state: function () {
       return {
         panel: ap.panel,
         shell: !!(ap.shell && document.contains(ap.shell)),
         hudShown: !!(ap.hud && ap.hud.classList.contains('vs-show') && !ap.hud.classList.contains('hide')),
         switching: !!ap.switcher,
+        aspect: pbPrefs.aspect || 'fit',
       }
     },
   }
@@ -19413,7 +19711,7 @@ try {
  * -------------------------------------------------------------------------- */
 ;(function () {
   if (window.__luciferMultiview) return
-  var MV_MAX = 4
+  var MV_MAX = 9
   var MV_KEY = 'lucifer.multiview.v1'
   var SPORTS_RX = /(^| )(sport|sports|cricket|football|soccer|tennis|kabaddi|olympic|olympics|golf|hockey|badminton|wwe|wrestling|khel)( |$)|star sports|sony sports|sony ten|star select|espn|willow|eurosport|dd sports|sports18|ten sports|1sports|premier sports|fifa|nba|motogp|formula/
   var mv = { open: false, view: 'grid', root: null, head: null, grid: null, hub: null, tiles: [], activeId: '', fullscreenId: '', saved: null, toastTimer: 0 }
@@ -19572,7 +19870,7 @@ try {
     back.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); mvBack() })
     head.appendChild(back)
     var title = el('div', 'vs-mv-title'); var ti = el('span'); ti.innerHTML = svg(ICON.grid, 24); title.appendChild(ti); title.appendChild(document.createTextNode('Multiview')); head.appendChild(title)
-    var count = el('span', 'vs-mv-count', '0 / 4'); count.id = 'vsMvCount'; head.appendChild(count)
+    var count = el('span', 'vs-mv-count', '0 / 9'); count.id = 'vsMvCount'; head.appendChild(count)
     head.appendChild(el('div', 'vs-mv-headsp'))
     function mkBtn(id, icon, text, onClick) { var b = el('button', 'vs-mv-btn'); b.type = 'button'; b.id = id; b.setAttribute('data-f', ''); if (icon) b.innerHTML = svg(icon, 19); var sp = el('span', '', text); b.appendChild(sp); b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); onClick() }); head.appendChild(b); return b }
     mkBtn('vsMvHubBtn', ICON.trophy, 'Sports Hub', function () { mvShowView(mv.view === 'hub' && mv.tiles.length ? 'grid' : 'hub') })
@@ -19624,7 +19922,7 @@ try {
   function mvRefresh() {
     if (!mv.root) return
     var n = mv.tiles.length
-    mv.grid.setAttribute('data-count', String(Math.min(n, 4)))
+    mv.grid.setAttribute('data-count', String(Math.min(n, 9)))
     var count = mv.root.querySelector('#vsMvCount'); if (count) count.textContent = n + ' / ' + MV_MAX
     mv.grid.classList.toggle('hide', mv.view !== 'grid')
     mv.hub.classList.toggle('hide', mv.view !== 'hub')
@@ -22012,6 +22310,24 @@ try {
     var dropped = docDropped(video)
     var levels = docLevels(tech)
     var mirror = docMirrorInfo(ch)
+    var expiry = null, expiryText = 'Not in link'
+    try {
+      var expLib = window.__luciferLinkExpiry
+      if (expLib) {
+        var expSrcs = docSources(ch), expCur = null
+        for (var exi = 0; exi < expSrcs.length; exi++) if (expSrcs[exi].current) { expCur = expSrcs[exi]; break }
+        var expUrl = (expCur && expCur.url) || (ch && ch.url) || ''
+        var expHdrs = (expCur && expCur.headers) || (ch && ch.headers) || null
+        if (expUrl || expHdrs) expiry = expLib.info(expUrl, expHdrs)
+        if ((!expiry || expiry.status === 'none') && ch) {
+          for (var exj = 0; exj < expSrcs.length; exj++) {
+            var exOne = expLib.info(expSrcs[exj].url || '', expSrcs[exj].headers || null)
+            if (exOne && exOne.status !== 'none') { expiry = exOne; break }
+          }
+        }
+        if (expiry && expiry.status !== 'none') expiryText = expLib.infoText(expiry)
+      }
+    } catch (e) { expiry = null }
     var now = docNow()
     var playing = !!(video && !video.paused && !video.ended && video.readyState >= 2)
     var stallDur = doc.stallStart ? now - doc.stallStart : 0
@@ -22032,6 +22348,7 @@ try {
       dropped: dropped.dropped, totalFrames: dropped.total, droppedText: dropped.dropped > 0 ? docFmtCount(dropped.dropped) + (dropped.total ? ' / ' + docFmtCount(dropped.total) : '') : '0',
       levels: levels.length, autoLevel: auto,
       mirror: mirror.name, mirrorCount: mirror.count, mirrorId: mirror.id,
+      expiry: expiry, expiryAt: expiry ? expiry.at : 0, expiryStatus: expiry ? expiry.status : 'none', expiryText: expiryText,
       source: ch && ch.url ? 'Direct / Free' : 'StreamBox',
       playing: playing, readyState: video ? video.readyState : 0,
       stalled: !!doc.stallStart, stallMs: Math.round(stallDur), stallEpisodes: doc.episodes, stallsInWindow: doc.stalls.length,
@@ -22377,6 +22694,7 @@ try {
         '<div class="vs-doc-cell"><b>Speed</b><span data-doc="speed">\u2014</span></div>' +
         '<div class="vs-doc-cell"><b>Dropped frames</b><span data-doc="dropped">0</span></div>' +
         '<div class="vs-doc-cell"><b>Mirror / Source</b><span data-doc="mirror">\u2014</span></div>' +
+        '<div class="vs-doc-cell"><b>Link expiry</b><span data-doc="expiry">\u2014</span></div>' +
       '</div>' +
       '<div class="vs-doc-last" data-doc="last"></div>' +
       '<div class="vs-doc-hudbtns"><button type="button" class="vs-doc-hudfix" data-doc-hudfix="1">Fix My Stream</button><button type="button" data-doc-hudreload="1">Reconnect</button></div>'
@@ -22423,6 +22741,10 @@ try {
         if (r.speed) r.speed.textContent = st.speedText
         if (r.dropped) r.dropped.textContent = st.droppedText
         if (r.mirror) r.mirror.textContent = st.mirror + (st.mirrorCount > 1 ? ' (' + st.mirrorCount + ' mirrors)' : '')
+        if (r.expiry) {
+          r.expiry.textContent = st.expiryText || 'Not in link'
+          r.expiry.style.color = st.expiryStatus === 'expired' ? '#ff6b6b' : (st.expiryStatus === 'soon' ? '#f5b83d' : '')
+        }
         if (r.state) { r.state.textContent = st.state.toUpperCase(); r.state.className = 'vs-doc-state' + (st.state === 'healthy' ? '' : ' ' + st.state) }
         if (r.last) {
           var txt = ''
@@ -22636,7 +22958,6 @@ try {
   doc.tickTimer = setInterval(function () { try { docTick() } catch (e) { /* ignore */ } }, 250)
   if (document.readyState === 'loading') { try { document.addEventListener('DOMContentLoaded', function () { try { docTick() } catch (e) { /* ignore */ } }) } catch (e) { /* ignore */ } }
 })();
-
 /* LUCIFER_DOCTOR_END */
 
 /* LUCIFER_LABS_BEGIN */
@@ -24496,7 +24817,9 @@ try {
             '<div class="foot"><div class="t"><div class="a1">' + esc(rec.name) + '</div><div class="a2">' + esc(sub) + '</div>' + now + '</div></div></div>'
         }).join('') + '</div></div>'
       }).join('') + '</div>'
-    rowsHost.insertBefore(moodWrap, rowsHost.firstChild)
+    var beforeMood = rowsHost.firstChild
+    while (beforeMood && beforeMood.classList && beforeMood.classList.contains('vs-home-disc')) beforeMood = beforeMood.nextSibling
+    rowsHost.insertBefore(moodWrap, beforeMood)
     moodSig = sig
     var cards = moodWrap.querySelectorAll('.vs-mood-card')
     for (var c = 0; c < cards.length; c++) {
@@ -25648,3 +25971,5237 @@ try {
 /* LUCIFER_LABS_PARTY_END */
 
 /* LUCIFER_LABS_END */
+
+/* LUCIFER_MOTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Smooth Motion Pack (shared TV / Desktop overlay)
+ *  - 180ms slide/fade screen transitions · card press 0.98 scale
+ *  - Poster → Player shared-element ghost animation
+ *  - Spring bottom sheets / dialogs · TV focus-glow pulse
+ *  - Staggered card entry · 1.2s skeleton shimmer · scroll-snap rails
+ *  - Reduce Motion accessibility toggle (Settings → Appearance + API)
+ *  Only transform / opacity are animated (60fps friendly).
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferMotionInstalled) return
+  window.__luciferMotionInstalled = true
+  var KEY = 'lucifer.motion.reduce'
+  var VERSION = '1.0'
+  var reduce = false
+  try { reduce = localStorage.getItem(KEY) === '1' || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) } catch (e) { /* ignore */ }
+  var lastScreen = null, tickCount = 0
+
+  function ensureStyle() {
+    if (document.getElementById('vs-motion-style')) return
+    var st = document.createElement('style'); st.id = 'vs-motion-style'
+    st.textContent = [
+      '@keyframes vsMvScreenIn{from{opacity:0;transform:translateY(10px) scale(.995)}to{opacity:1;transform:none}}',
+      '@keyframes vsMvSheetIn{from{opacity:0;transform:translateY(22px) scale(.985)}to{opacity:1;transform:none}}',
+      '@keyframes vsMvFadeIn{from{opacity:0}to{opacity:1}}',
+      '@keyframes vsMvCardIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}',
+      '@keyframes vsMvFocusPulse{0%,100%{box-shadow:0 0 0 2px rgba(56,232,255,.32),0 0 16px rgba(56,232,255,.16)}50%{box-shadow:0 0 0 3px rgba(56,232,255,.85),0 0 28px rgba(56,232,255,.42)}}',
+      '@keyframes vsMvShimmer{0%{background-position:-220px 0}100%{background-position:220px 0}}',
+      'html:not(.vs-reduce-motion) .screen.vs-mv-enter{animation:vsMvScreenIn 180ms cubic-bezier(.2,.8,.2,1) both}',
+      'html:not(.vs-reduce-motion) .dlg-bg{animation:vsMvFadeIn 150ms ease both}',
+      'html:not(.vs-reduce-motion) .dlg-bg .dlg,html:not(.vs-reduce-motion) .sheet,html:not(.vs-reduce-motion) .vs-sheet{animation:vsMvSheetIn 260ms cubic-bezier(.2,1.22,.3,1) both}',
+      'html:not(.vs-reduce-motion) .card,html:not(.vs-reduce-motion) .ch,html:not(.vs-reduce-motion) .btn,html:not(.vs-reduce-motion) .pill,html:not(.vs-reduce-motion) .srow,html:not(.vs-reduce-motion) .vs-lab-btn{transition:transform 120ms ease,opacity 120ms ease}',
+      'html:not(.vs-reduce-motion) .card:active,html:not(.vs-reduce-motion) .ch:active,html:not(.vs-reduce-motion) .btn:active,html:not(.vs-reduce-motion) .pill:active,html:not(.vs-reduce-motion) .vs-lab-btn:active,html:not(.vs-reduce-motion) .vs-mv-press:active{transform:scale(.98)}',
+      'html:not(.vs-reduce-motion) .vs-tv .focus,html:not(.vs-reduce-motion) .vs-tv [data-f].focus{animation:vsMvFocusPulse 1.7s ease-in-out infinite}',
+      'html:not(.vs-reduce-motion) .vs-mv-stagger>*{animation:vsMvCardIn 240ms cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--mv-i,0)*32ms)}',
+      'html:not(.vs-reduce-motion) .vs-mv-rail{scroll-snap-type:x proximity;scroll-behavior:smooth}',
+      'html:not(.vs-reduce-motion) .vs-mv-rail>*{scroll-snap-align:start}',
+      'html:not(.vs-reduce-motion) .vs-mv-skeleton,html:not(.vs-reduce-motion) .skeleton,html:not(.vs-reduce-motion) .vs-skel{background:linear-gradient(90deg,var(--surface2,#141824) 0,var(--fill,#222a3d) 50%,var(--surface2,#141824) 100%);background-size:440px 100%;animation:vsMvShimmer 1.2s linear infinite}',
+      '.vs-mv-ghost{position:fixed;z-index:9999;pointer-events:none;border-radius:16px;background:rgba(28,34,58,.92);will-change:transform,opacity;box-shadow:0 18px 50px rgba(0,0,0,.55)}',
+      'html.vs-reduce-motion *,html.vs-reduce-motion *::before,html.vs-reduce-motion *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function applyReduce() { try { document.documentElement.classList.toggle('vs-reduce-motion', !!reduce) } catch (e) { /* ignore */ } }
+  function markScreen() {
+    var s = document.querySelector('.screen'); if (!s || s === lastScreen) return
+    lastScreen = s
+    if (reduce) return
+    try { s.classList.remove('vs-mv-enter'); void s.offsetWidth; s.classList.add('vs-mv-enter'); setTimeout(function () { try { s.classList.remove('vs-mv-enter') } catch (e) { } }, 240) } catch (e) { /* ignore */ }
+  }
+  function decorate() {
+    try {
+      var rows = document.querySelectorAll('.row,.rail,.vs-mood-strip,.grid,.cards')
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i]; if (!r.children || r.children.length < 2) continue
+        var cls = String(r.className || '')
+        if (/vs-mood-strip|(^|\s)(row|rail|grid|cards)(\s|$)/.test(cls) && !r.classList.contains('vs-mv-rail')) r.classList.add('vs-mv-rail')
+        if (!r.classList.contains('vs-mv-stagger') && /vs-mood-strip|(^|\s)(row|rail|grid|cards)(\s|$)/.test(cls)) {
+          r.classList.add('vs-mv-stagger'); var kids = r.children
+          for (var j = 0; j < kids.length && j < 10; j++) { try { kids[j].style.setProperty('--mv-i', String(j)) } catch (e) { } }
+        }
+      }
+    } catch (e) { /* ignore */ }
+  }
+  // Poster → Player shared-element FLIP (source rect captured on press)
+  var lastPress = null
+  document.addEventListener('pointerdown', function (ev) {
+    try {
+      var t = ev.target && ev.target.closest ? ev.target.closest('.card,.ch,.vs-cn-tile,.vs-cn-poster,.vs-mood-card,.vs-us3-card') : null
+      lastPress = t ? { at: Date.now(), r: t.getBoundingClientRect() } : null
+    } catch (e) { lastPress = null }
+  }, true)
+  function ghost() {
+    if (reduce || !lastPress || Date.now() - lastPress.at > 900) return
+    var scr = document.querySelector('.screen.player'); if (!scr) return
+    var target = scr.querySelector('video,.vs-ap-shell,.player-shell,.player') || scr
+    var to = target.getBoundingClientRect(), from = lastPress.r; lastPress = null
+    if (to.width < 40 || to.height < 40 || from.width < 20 || from.height < 20) return
+    try {
+      var g = document.createElement('div'); g.className = 'vs-mv-ghost'
+      g.style.left = from.left + 'px'; g.style.top = from.top + 'px'; g.style.width = from.width + 'px'; g.style.height = from.height + 'px'
+      document.body.appendChild(g)
+      var dx = to.left + to.width / 2 - (from.left + from.width / 2), dy = to.top + to.height / 2 - (from.top + from.height / 2)
+      var sx = Math.max(.2, to.width / Math.max(1, from.width)), sy = Math.max(.2, to.height / Math.max(1, from.height))
+      var anim = g.animate([{ transform: 'translate(0,0) scale(1,1)', opacity: 1, borderRadius: '16px' }, { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + sx + ',' + sy + ')', opacity: 0, borderRadius: '6px' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' })
+      if (anim && anim.onfinish) anim.onfinish = function () { try { g.remove() } catch (e) { } }
+      setTimeout(function () { try { g.remove() } catch (e) { } }, 420)
+    } catch (e) { /* ignore */ }
+  }
+  // Reduce Motion row in Settings → Appearance (cloned from existing row style)
+  function ensureAppearanceRow() {
+    try {
+      var appScr = document.querySelector('.screen.vs-appearance-screen')
+      if (!appScr) {
+        var screens = document.querySelectorAll('.screen')
+        for (var i = 0; i < screens.length; i++) { var h = screens[i].querySelector('h1,.set-title'); if (h && /^Appearance$/i.test((h.textContent || '').trim())) { appScr = screens[i]; break } }
+      }
+      if (!appScr) return
+      var main = appScr.querySelector('.set-main') || appScr
+      var host = main.lastElementChild; if (!host) return
+      var row = host.querySelector('[data-vs-motion-row]')
+      if (!row) {
+        var anchor = host.querySelector('.srow'); if (!anchor) return
+        row = anchor.cloneNode(true); row.setAttribute('data-vs-motion-row', '1'); row.setAttribute('data-f', '')
+        row.classList.remove('focus')
+        var lb = row.querySelector('.lb'), ds = row.querySelector('.ds'), v = row.querySelector('.v')
+        if (lb) lb.textContent = 'Reduce motion'
+        if (ds) ds.textContent = 'Fade/slide, spring sheets, stagger aur focus pulse band karein'
+        if (v) v.textContent = reduce ? 'On' : 'Off'
+        row.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); setReduce(!reduce); var vv = row.querySelector('.v'); if (vv) vv.textContent = reduce ? 'On' : 'Off' })
+        anchor.parentNode.insertBefore(row, anchor.nextSibling)
+      } else {
+        var vv = row.querySelector('.v'); var want = reduce ? 'On' : 'Off'; if (vv && vv.textContent !== want) vv.textContent = want
+      }
+    } catch (e) { /* ignore */ }
+  }
+  function setReduce(v) { reduce = !!v; try { localStorage.setItem(KEY, reduce ? '1' : '0') } catch (e) { } applyReduce(); return reduce }
+  function tick() {
+    tickCount++
+    try { markScreen() } catch (e) { }
+    try { if (tickCount % 3 === 0) decorate() } catch (e) { }
+    try { ghost() } catch (e) { }
+    try { if (tickCount % 6 === 0) ensureAppearanceRow() } catch (e) { }
+  }
+  function boot() { ensureStyle(); applyReduce(); tick(); setInterval(tick, 140) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+  window.__luciferMotion = {
+    version: VERSION,
+    reduce: function () { return reduce },
+    setReduce: setReduce,
+    state: function () { return { reduce: reduce, enabled: !reduce, animatedScreen: !!(document.querySelector('.screen.vs-mv-enter')), staggerRows: document.querySelectorAll('.vs-mv-stagger').length, rails: document.querySelectorAll('.vs-mv-rail').length, ghosts: document.querySelectorAll('.vs-mv-ghost').length, row: !!document.querySelector('[data-vs-motion-row]') } },
+    play: function (what) {
+      try {
+        if (what === 'card') { var cs = document.querySelectorAll('.card,.ch,.vs-cn-tile,.vs-cn-poster,.vs-mood-card,.vs-us3-card,.vs-disc-card,.vs-disc-pick'); for (var i = 0; i < Math.min(3, cs.length); i++) cs[i].animate([{ transform: 'scale(1)' }, { transform: 'scale(.98)' }, { transform: 'scale(1)' }], { duration: 180 }); return cs.length }
+        if (what === 'sheet') { var bg = document.createElement('div'); bg.className = 'dlg-bg'; bg.id = 'vsMvSheetProbe'; var d = document.createElement('div'); d.className = 'dlg'; d.style.cssText = 'width:200px;height:80px'; bg.appendChild(d); document.body.appendChild(bg); setTimeout(function () { bg.remove() }, 420); return true }
+      } catch (e) { return false }
+      return false
+    },
+    _test: { tick: tick, decorate: decorate, ghost: ghost, ensureRow: ensureAppearanceRow },
+  }
+})();
+/* LUCIFER_MOTION_END */
+
+/* LUCIFER_EXPIRYUI_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Link Expiry Trust UI (shared TV / Desktop overlay)
+ *  - Expiry pill on the Source chip + StreamBox Sources rows + Source health cards
+ *    (green "23h left", amber "<1h", red "Expired")
+ *  - One-tap "Refresh tokens" button when tokens are expired / expiring
+ *  - Stream Info panel gets a "Token expires" row + Copy expiry time
+ *  - Source health cards add latency + expiry badge + last checked
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferExpiryUIInstalled) return
+  window.__luciferExpiryUIInstalled = true
+  var VERSION = '1.0'
+
+  function lib() { return window.__luciferLinkExpiry || null }
+  function css() {
+    if (document.getElementById('vs-exp-ui-style')) return
+    var st = document.createElement('style'); st.id = 'vs-exp-ui-style'
+    st.textContent = [
+      '.vs-exp-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;letter-spacing:.02em;padding:3px 9px;border-radius:999px;margin-left:8px;white-space:nowrap;vertical-align:middle;line-height:1.35}',
+      '.vs-exp-pill.good{background:rgba(49,214,123,.18);color:#31d67b}',
+      '.vs-exp-pill.warn{background:rgba(255,210,63,.22);color:#e0b000}',
+      'html[data-vs-theme="dark"] .vs-exp-pill.warn,.vs-dark .vs-exp-pill.warn{color:#ffd23f}',
+      '.vs-exp-pill.bad{background:rgba(255,77,109,.22);color:#ff4d6d}',
+      '.vs-exp-pill.none{background:rgba(128,138,154,.18);color:var(--muted,#9aa3b2)}',
+      '.vs-exp-refresh{background:rgba(56,232,255,.16)!important;color:var(--accent2,#38e8ff)!important;border:1px solid rgba(56,232,255,.35)}',
+      '.vs-exp-copy{cursor:pointer;color:var(--accent2,#38e8ff);font-weight:700;text-decoration:underline}',
+      '.vs-exp-si-sec .vs-ap-kv{cursor:default}',
+      '.vs-exp-toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);z-index:10000;background:rgba(10,14,24,.94);color:#fff;padding:10px 18px;border-radius:999px;font:700 14px/1.2 system-ui,"Segoe UI",sans-serif;box-shadow:0 12px 34px rgba(0,0,0,.45);pointer-events:none}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function toastUi(text) {
+    try {
+      var old = document.querySelector('.vs-exp-toast'); if (old) old.remove()
+      var t = document.createElement('div'); t.className = 'vs-exp-toast'; t.textContent = text; document.body.appendChild(t)
+      setTimeout(function () { try { t.remove() } catch (e) { } }, 1700)
+    } catch (e) { /* ignore */ }
+  }
+  function sources() { try { var a = window.__luciferSourceApi; return (a && typeof a.list === 'function' && a.list()) || [] } catch (e) { return [] } }
+  function activeId() { try { return String(localStorage.getItem('msSource') || localStorage.getItem('lucifer.ms.source') || 'all').trim() || 'all' } catch (e) { return 'all' } }
+  function recFor(id) { try { return (window.__luciferSourceHealth && window.__luciferSourceHealth.get(id)) || null } catch (e) { return null } }
+  function isTokenUri(uri) { var s = String(uri || '').trim().replace(/^streambox:\/\/open\//i, '').replace(/\/$/, ''); return /^[0-9a-f]{32}$/i.test(s) }
+  function sumFor(source) {
+    var rec = source ? recFor(source.id) : null
+    if (rec && rec.expiry && rec.expiry.total) return { sum: rec.expiry, rec: rec, link: null }
+    if (source && !isTokenUri(source.uri)) { var L = lib(); if (L) { var inf = L.info(source.uri, null); if (inf && inf.status !== 'none') return { sum: null, rec: rec, link: inf } } }
+    return { sum: null, rec: rec, link: null }
+  }
+  function pillOf(res) {
+    var L = lib(); if (!L) return null
+    var now = Date.now()
+    if (res.sum) {
+      var st = L.summaryStatus(res.sum)
+      if (st === 'expired') return { text: 'Expired', cls: 'bad', status: 'expired' }
+      if (res.sum.expired > 0) return { text: res.sum.expired + ' expired', cls: 'bad', status: 'expired' }
+      var left = (res.sum.dominantAt || res.sum.maxAt) - now
+      if (left <= 3600000 || res.sum.soon > 0) return { text: '<1h', cls: 'warn', status: 'soon' }
+      return { text: Math.max(1, Math.round(left / 3600000)) + 'h left', cls: 'good', status: 'valid' }
+    }
+    if (res.link) {
+      if (res.link.status === 'expired') return { text: 'Expired', cls: 'bad', status: 'expired' }
+      if (res.link.status === 'soon') return { text: '<1h', cls: 'warn', status: 'soon' }
+      var lf = res.link.at - now
+      return { text: Math.max(1, Math.round(lf / 3600000)) + 'h left', cls: 'good', status: 'valid' }
+    }
+    return null
+  }
+  function worstPill() {
+    var list = sources(); var worst = null, any = false
+    list.forEach(function (s) {
+      var p = pillOf(sumFor(s)); if (!p) return; any = true
+      var rank = p.status === 'expired' ? 3 : (p.status === 'soon' ? 2 : 1)
+      if (!worst || rank > worst.rank) worst = { rank: rank, pill: p }
+    })
+    if (!worst) return any ? { text: 'No expiry', cls: 'none' } : null
+    return worst.pill
+  }
+  function activePill() {
+    var id = activeId()
+    if (id && id !== 'all') { var s = sources().filter(function (x) { return x.id === id })[0]; return s ? pillOf(sumFor(s)) : null }
+    return worstPill()
+  }
+  function setPill(host, pill, cls) {
+    if (!host) return
+    var el = host.querySelector(':scope > .vs-exp-pill')
+    if (!pill) { if (el) el.remove(); return }
+    if (!el) { el = document.createElement('span'); host.appendChild(el) }
+    var want = 'vs-exp-pill ' + (pill.cls || '') + (cls ? ' ' + cls : '')
+    if (el.className !== want) el.className = want
+    if (el.textContent !== pill.text) el.textContent = pill.text
+  }
+  // 1) Source chip pill (Home / Free TV / HD filter chip "Source")
+  function decorateChip() {
+    var p = activePill(); if (!p) return
+    var chips = document.querySelectorAll('.col-cats .srccat')
+    for (var i = 0; i < chips.length; i++) {
+      var c = chips[i]; var first = c.firstElementChild
+      if (!first || !/^Source$/i.test((first.textContent || '').trim())) continue
+      var n = c.querySelector('.n') || first
+      // append pill after the value (not inside .n to keep its label clean)
+      var host = c
+      setPill(host, p)
+    }
+  }
+  // 2) StreamBox Sources manager rows
+  function decorateRows() {
+    var mgr = document.querySelector('.vs-srcmgr'); if (!mgr) return
+    var rows = mgr.querySelectorAll('.vs-srcrow')
+    if (!rows.length) return
+    var list = sources()
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i]; var nm = r.querySelector('.vs-src-name'); if (!nm) continue
+      var name = (nm.textContent || '').replace(/\s+/g, ' ').trim()
+      var src = null
+      for (var j = 0; j < list.length; j++) { if ((list[j].name || '').trim() === name) { src = list[j]; break } }
+      if (!src) continue
+      var p = pillOf(sumFor(src)); if (p) setPill(nm, p, 'vs-exp-row-pill')
+    }
+  }
+  // 3) Source health cards: expiry badge + last checked + Refresh tokens
+  function refreshTokens() {
+    try { toastUi('Refreshing playlist tokens…') } catch (e) { }
+    try {
+      if (window.__luciferSourceHealth && typeof window.__luciferSourceHealth.check === 'function') window.__luciferSourceHealth.check()
+      else if (typeof window.refreshManagedSources === 'function') window.refreshManagedSources()
+    } catch (e) { /* ignore */ }
+    return true
+  }
+  function decorateHealth() {
+    var rows = document.querySelectorAll('.vs-health-row'); if (!rows.length) return
+    var list = sources()
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i]; var nmEl = row.querySelector('.vs-health-name'); if (!nmEl) continue
+      var name = (nmEl.textContent || '').replace(/\s+/g, ' ').trim()
+      var src = null
+      for (var k = 0; k < list.length; k++) { if ((list[k].name || '').trim() === name) { src = list[k]; break } }
+      if (!src) continue
+      var res = sumFor(src); var pill = pillOf(res); var rec = res.rec || {}
+      // badge in the top row after the health badge
+      var top = row.querySelector('.top')
+      if (top) { setPill(top, pill || { text: isTokenUri(src.uri) ? 'No expiry' : 'No tokens', cls: 'none' }, 'vs-exp-health-pill') }
+      // last checked + expiry in stats line
+      var stats = row.querySelector('.vs-health-stats')
+      if (stats) {
+        var txt = stats.textContent || ''
+        if (!/Last checked:/i.test(txt)) { stats.textContent = txt + '  \u00b7  Last checked: ' + (rec.lastCheckedAt ? 'just now' : 'not yet') }
+      }
+      // Refresh tokens button when expiry is expired / <1h (or link expired)
+      var acts = row.querySelector('.acts')
+      if (acts) {
+        var need = pill && (pill.status === 'expired' || pill.status === 'soon')
+        var btn = acts.querySelector('.vs-exp-refresh')
+        if (need && !btn) {
+          btn = document.createElement('div'); btn.className = 'btn small vs-exp-refresh'; btn.setAttribute('data-f', ''); btn.setAttribute('role', 'button'); btn.setAttribute('tabindex', '-1')
+          btn.textContent = 'Refresh tokens'
+          btn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); refreshTokens() })
+          acts.insertBefore(btn, acts.firstChild)
+        } else if (!need && btn) btn.remove()
+      }
+    }
+  }
+  // 4) Stream Info panel: Token expires row + Copy expiry time
+  function currentLinkInfo() {
+    var L = lib(); if (!L) return { info: null, text: 'Not in link' }
+    try {
+      var ap = window.__luciferAstraPlayer
+      var srcs = ap && typeof ap.channelSources === 'function' ? (ap.channelSources() || []) : []
+      var cur = null
+      for (var i = 0; i < srcs.length; i++) if (srcs[i] && srcs[i].current) { cur = srcs[i]; break }
+      if (!cur && srcs.length) cur = srcs[0]
+      if (cur) { var a = L.info(cur.url || '', cur.headers || null); if (a && a.status !== 'none') return { info: a, text: L.infoText(a) } }
+    } catch (e) { /* ignore */ }
+    try { var d = window.__luciferDoctor && typeof window.__luciferDoctor.stats === 'function' ? window.__luciferDoctor.stats() : null; if (d && d.expiry && d.expiry.status !== 'none') return { info: d.expiry, text: d.expiryText || L.infoText(d.expiry) } } catch (e) { /* ignore */ }
+    return { info: null, text: 'Not in link' }
+  }
+  function copyExpiry(info) {
+    var when = info && info.at ? new Date(info.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : ''
+    var msg = when ? ('Token expires: ' + when) : 'No expiry in this link'
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msg) } catch (e) { /* ignore */ }
+    try { if (window.luciferDesktop && typeof window.luciferDesktop.copyText === 'function') window.luciferDesktop.copyText(msg) } catch (e) { /* ignore */ }
+    toastUi(when ? 'Expiry copied' : 'No expiry to copy')
+  }
+  function decorateStreamInfo() {
+    var bodies = document.querySelectorAll('.vs-ap-pbody'); if (!bodies.length) return
+    for (var i = 0; i < bodies.length; i++) {
+      var body = bodies[i]
+      var heads = body.querySelectorAll('.vs-ap-sec > h4'); var hasSrc = false, hasPb = false
+      for (var h = 0; h < heads.length; h++) { var t = (heads[h].textContent || '').trim(); if (/^SOURCE$/i.test(t)) hasSrc = true; if (/^PLAYBACK$/i.test(t)) hasPb = true }
+      if (!hasSrc || !hasPb) continue
+      var cur = currentLinkInfo()
+      var sec = body.querySelector('.vs-exp-si-sec')
+      if (!sec) {
+        sec = document.createElement('div'); sec.className = 'vs-ap-sec vs-exp-si-sec'
+        var h4 = document.createElement('h4'); h4.textContent = 'TOKEN'; sec.appendChild(h4)
+        var grid = document.createElement('div'); grid.className = 'vs-ap-grid'
+        var kv1 = document.createElement('div'); kv1.className = 'vs-ap-kv'
+        var k1 = document.createElement('div'); k1.className = 'vs-ap-k'; k1.textContent = 'Token expires'
+        var v1 = document.createElement('div'); v1.className = 'vs-ap-v'; v1.setAttribute('data-exp-sr', 'val')
+        kv1.appendChild(k1); kv1.appendChild(v1); grid.appendChild(kv1)
+        var kv2 = document.createElement('div'); kv2.className = 'vs-ap-kv'
+        var k2 = document.createElement('div'); k2.className = 'vs-ap-k'; k2.textContent = 'Copy'
+        var v2 = document.createElement('div'); v2.className = 'vs-ap-v'
+        var cp = document.createElement('span'); cp.className = 'vs-exp-copy'; cp.setAttribute('data-f', ''); cp.setAttribute('role', 'button'); cp.textContent = 'Copy expiry time'
+        cp.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); copyExpiry(currentLinkInfo().info) })
+        v2.appendChild(cp); kv2.appendChild(k2); kv2.appendChild(v2); grid.appendChild(kv2)
+        sec.appendChild(grid); body.appendChild(sec)
+      }
+      var vEl = sec.querySelector('[data-exp-sr="val"]')
+      if (vEl) {
+        var want = cur.text
+        if (vEl.textContent !== want) vEl.textContent = want
+        var st = cur.info ? cur.info.status : 'none'
+        vEl.style.color = st === 'expired' ? '#ff6b6b' : (st === 'soon' ? '#f5b83d' : '')
+        vEl.classList.toggle('na', st === 'none')
+      }
+    }
+  }
+  function tick() {
+    try { decorateChip() } catch (e) { }
+    try { decorateRows() } catch (e) { }
+    try { decorateHealth() } catch (e) { }
+    try { decorateStreamInfo() } catch (e) { }
+  }
+  function boot() { css(); tick(); setInterval(tick, 260) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+  window.__luciferExpiryUI = {
+    version: VERSION,
+    refreshTokens: refreshTokens,
+    copyExpiry: function () { copyExpiry(currentLinkInfo().info) },
+    state: function () {
+      return {
+        activeSource: activeId(),
+        pill: activePill(),
+        chipPills: document.querySelectorAll('.col-cats .srccat .vs-exp-pill').length,
+        rowPills: document.querySelectorAll('.vs-srcrow .vs-exp-pill').length,
+        healthPills: document.querySelectorAll('.vs-health-row .vs-exp-pill').length,
+        refreshBtns: document.querySelectorAll('.vs-exp-refresh').length,
+        streamInfoExpiry: (function () { var e = document.querySelector('.vs-exp-si-sec [data-exp-sr="val"]'); return e ? e.textContent : '' })(),
+      }
+    },
+    _test: { pillOf: pillOf, sumFor: sumFor, worstPill: worstPill, tick: tick, currentLinkInfo: currentLinkInfo },
+  }
+})();
+/* LUCIFER_EXPIRYUI_END */
+
+/* LUCIFER_HOMEDISC_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Home — Poster-First + Discovery (shared TV / Desktop overlay)
+ *  - Big hero banner with gradient + LIVE pulse strip ("Trending Live")
+ *  - Continue Watching cards with progress bar + Resume mm:ss pill
+ *  - "Aapke liye" row (Copilot picks) + swipeable category chips
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferHomeDiscInstalled) return
+  window.__luciferHomeDiscInstalled = true
+  var VERSION = '1.0'
+  var CATS = ['All', 'News', 'Movies', 'Sports', 'Music', 'Kids', 'Entertainment', 'Devotional']
+  var state = { cat: 'All', lastRender: 0 }
+
+  function css() {
+    if (document.getElementById('vs-home-disc-style')) return
+    var st = document.createElement('style'); st.id = 'vs-home-disc-style'
+    st.textContent = [
+      '.vs-home-disc{display:flex;flex-direction:column;gap:18px;margin:0 0 26px;padding:0 96px;width:100%;box-sizing:border-box;position:relative;z-index:2}',
+      '.vs-disc-hero{position:relative;border-radius:26px;padding:28px 32px 22px;overflow:hidden;background:linear-gradient(120deg,rgba(56,232,255,.16),rgba(160,80,255,.16) 45%,rgba(255,77,109,.14) 100%),var(--surface2,#141824);border:1px solid var(--hair,rgba(255,255,255,.08));box-shadow:0 18px 44px rgba(0,0,0,.28)}',
+      '.vs-disc-hero:before{content:"";position:absolute;inset:-40% -10% auto auto;width:420px;height:300px;background:radial-gradient(closest-side,rgba(56,232,255,.35),transparent 70%);pointer-events:none}',
+      '.vs-disc-kicker{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:850;letter-spacing:.12em;color:var(--accent2,#38e8ff);text-transform:uppercase}',
+      '.vs-disc-live{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:999px;background:rgba(255,77,109,.22);color:#ff4d6d;font-size:14px;font-weight:850;letter-spacing:.08em}',
+      '.vs-disc-live i{width:9px;height:9px;border-radius:50%;background:#ff4d6d;animation:vsDiscPulse 1.1s ease-in-out infinite}',
+      '@keyframes vsDiscPulse{0%,100%{opacity:1;transform:scale(1);box-shadow:0 0 0 0 rgba(255,77,109,.5)}50%{opacity:.55;transform:scale(.82);box-shadow:0 0 0 6px rgba(255,77,109,0)}}',
+      '.vs-disc-title{font-size:44px;font-weight:850;line-height:1.08;color:var(--text,#fff);margin:10px 0 5px}',
+      '.vs-disc-sub{font-size:20px;color:var(--muted,#9aa3b2);margin-bottom:16px}',
+      '.vs-disc-row{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;scroll-behavior:smooth;padding:2px 2px 8px;scrollbar-width:none}',
+      '.vs-disc-row::-webkit-scrollbar{display:none}',
+      '.vs-disc-row>*{scroll-snap-align:start;flex:none}',
+      '.vs-disc-chan{display:flex;align-items:center;gap:11px;padding:12px 18px;border-radius:16px;background:rgba(255,255,255,.08);color:var(--text,#fff);font-size:19px;font-weight:700;cursor:pointer;white-space:nowrap;border:1px solid rgba(255,255,255,.06)}',
+      '.vs-disc-chan:hover,.vs-disc-chan:active{background:rgba(255,255,255,.16);transform:scale(.98)}',
+      '.vs-disc-chan img{width:38px;height:38px;border-radius:10px;object-fit:contain;background:rgba(0,0,0,.25)}',
+      '.vs-disc-dot{width:9px;height:9px;border-radius:50%;background:#ff4d6d;box-shadow:0 0 8px #ff4d6d;flex:none}',
+      '.vs-disc-chips{display:flex;gap:11px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;padding:2px 0 6px;scrollbar-width:none}',
+      '.vs-disc-chips::-webkit-scrollbar{display:none}',
+      '.vs-disc-chip{flex:none;padding:11px 22px;border-radius:999px;font-size:18px;font-weight:700;background:var(--fill,rgba(255,255,255,.08));color:var(--text2,#d5dae5);cursor:pointer;border:1px solid transparent;scroll-snap-align:start}',
+      '.vs-disc-chip.on{background:var(--accent,#38e8ff);color:#04141a;border-color:transparent}',
+      '.vs-disc-sec-h{display:flex;align-items:center;gap:9px;font-size:25px;font-weight:800;color:var(--text,#fff);margin:0 0 2px}',
+      '.vs-disc-card{width:320px;border-radius:18px;background:var(--surface2,#141824);border:1px solid var(--hair,rgba(255,255,255,.08));padding:18px 20px;cursor:pointer}',
+      '.vs-disc-card:active{transform:scale(.98)}',
+      '.vs-disc-card .nm{font-size:22px;font-weight:800;color:var(--text,#fff);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-disc-card .mt{font-size:16px;color:var(--muted,#9aa3b2);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-disc-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin:12px 0 11px}',
+      '.vs-disc-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent,#38e8ff),var(--accent2,#a855f7))}',
+      '.vs-disc-resume{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;background:rgba(56,232,255,.16);color:var(--accent2,#38e8ff);font-size:16px;font-weight:800}',
+      '.vs-disc-pick{width:230px;border-radius:18px;background:var(--surface2,#141824);border:1px solid var(--hair,rgba(255,255,255,.08));padding:15px 16px;cursor:pointer}',
+      '.vs-disc-pick .nm{font-size:18px;font-weight:750;color:var(--text,#fff);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-disc-pick .badge{display:inline-block;font-size:12px;font-weight:850;letter-spacing:.06em;padding:3px 10px;border-radius:999px;background:rgba(168,85,247,.2);color:#c48bff}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function channels() {
+    try {
+      var C = window.__v && window.__v.Catalog; if (!C) return []
+      var arr = []; ['playableChannels', 'freeChannels'].forEach(function (fn) { try { if (typeof C[fn] === 'function') arr = arr.concat(C[fn]() || []) } catch (e) { } })
+      if (!arr.length && Array.isArray(C.all)) arr = C.all.slice()
+      var seen = {}, out = []
+      for (var i = 0; i < arr.length; i++) { var c = arr[i]; if (!c || !c.id || seen[c.id]) continue; seen[c.id] = 1; out.push(c) }
+      return out
+    } catch (e) { return [] }
+  }
+  function catOf(ch) { return String(ch.category || ch.cat || ch.group || ch.genre || '') + ' ' + String(ch.name || '') }
+  function filtered(list, cat) { if (!cat || cat === 'All') return list; var re = new RegExp(cat, 'i'); return list.filter(function (c) { return re.test(catOf(c)) }) }
+  function play(ch) {
+    try {
+      var all = channels()
+      window.__v.App.go('player', { id: ch.id, chs: all, from: { name: 'home' } })
+      return true
+    } catch (e) { return false }
+  }
+  function fmtMS(sec) { sec = Math.max(0, Math.round(Number(sec) || 0)); var m = Math.floor(sec / 60), s = sec % 60; return m + ':' + (s < 10 ? '0' : '') + s }
+  function readResume() {
+    try {
+      var raw = localStorage.getItem('vistaar.desktop.playback.resume.v1') || localStorage.getItem('lucifer.desktop.playback.resume.v1')
+      if (!raw) return []
+      var j = JSON.parse(raw); var items = []
+      if (Array.isArray(j)) items = j
+      else if (j && typeof j === 'object') items = Object.keys(j).map(function (k) { var v = j[k]; return (v && typeof v === 'object') ? Object.assign({ id: k }, v) : null }).filter(Boolean)
+      return items.map(function (x) {
+        var pos = Number(x.position != null ? x.position : (x.t != null ? x.t : (x.time != null ? x.time : (x.pos != null ? x.pos : 0))))
+        var dur = Number(x.duration != null ? x.duration : (x.dur != null ? x.dur : (x.total != null ? x.total : 0)))
+        return { id: String(x.id || ''), name: String(x.name || x.title || x.channelName || 'Continue watching'), pos: pos, dur: dur, pct: dur > 0 ? Math.max(2, Math.min(100, Math.round(pos / dur * 100))) : 12 }
+      }).filter(function (x) { return x.pos > 0 || x.dur > 0 }).slice(0, 8)
+    } catch (e) { return [] }
+  }
+  function picksFor(list) {
+    var all = filtered(list, state.cat)
+    var byName = {}; list.forEach(function (c) { byName[String(c.name || '').toLowerCase()] = c })
+    var favIds = []; try { favIds = String(localStorage.getItem('favs') || '').split(',').map(function (s) { return s.trim() }) } catch (e) { }
+    var out = [], seen = {}
+    function add(c) { if (c && c.id && !seen[c.id]) { seen[c.id] = 1; out.push(c) } }
+    favIds.forEach(function (id) { add(list.filter(function (c) { return String(c.id) === id })[0]) })
+    ['Star Gold HD', 'DD Sports HD', 'Aaj Tak', 'ABP News', 'B4U Movies', 'Star Gold 2 HD', 'Sony Sports Ten 1 HD', 'Goldmines'].forEach(function (n) {
+      var c = byName[n.toLowerCase()]; if (c && (state.cat === 'All' || new RegExp(state.cat, 'i').test(catOf(c)))) add(c)
+    })
+    all.forEach(add)
+    return out.slice(0, 10)
+  }
+  function chipEl(ch, dot) {
+    var d = document.createElement('div'); d.className = 'vs-disc-chan'; d.setAttribute('data-f', ''); d.setAttribute('role', 'button'); d.setAttribute('data-disc-ch', String(ch.id))
+    if (dot) { var i = document.createElement('i'); i.className = 'vs-disc-dot'; d.appendChild(i) }
+    if (ch.logo) { try { var im = document.createElement('img'); im.src = ch.logo; im.alt = ''; d.appendChild(im) } catch (e) { } }
+    var s = document.createElement('span'); s.textContent = String(ch.name || 'Channel'); d.appendChild(s)
+    d.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); play(ch) })
+    return d
+  }
+  function build(root, list) {
+    root.innerHTML = ''
+    var trend = filtered(list, state.cat).slice(0, 12)
+    // hero banner + live pulse strip
+    var hero = document.createElement('div'); hero.className = 'vs-disc-hero'
+    var kicker = document.createElement('div'); kicker.className = 'vs-disc-kicker'
+    var live = document.createElement('span'); live.className = 'vs-disc-live'; live.innerHTML = '<i></i>LIVE'
+    var kt = document.createElement('span'); kt.textContent = 'TRENDING LIVE · ' + trend.length + ' CHANNELS'
+    kicker.appendChild(live); kicker.appendChild(kt); hero.appendChild(kicker)
+    var h1 = document.createElement('div'); h1.className = 'vs-disc-title'; h1.textContent = 'Trending Live'
+    hero.appendChild(h1)
+    var sub = document.createElement('div'); sub.className = 'vs-disc-sub'; sub.textContent = 'Abhi live jo chal raha hai — ' + (state.cat === 'All' ? 'sab categories' : state.cat) + ' · tap karke turant play karein'
+    hero.appendChild(sub)
+    var row = document.createElement('div'); row.className = 'vs-disc-row'; row.setAttribute('data-disc-row', 'trending')
+    trend.forEach(function (c) { row.appendChild(chipEl(c, true)) })
+    hero.appendChild(row); root.appendChild(hero)
+    // swipeable category chips
+    var chips = document.createElement('div'); chips.className = 'vs-disc-chips'; chips.setAttribute('data-disc-chips', '1')
+    CATS.forEach(function (cat) {
+      var ch = document.createElement('div'); ch.className = 'vs-disc-chip' + (state.cat === cat ? ' on' : ''); ch.textContent = cat; ch.setAttribute('data-f', ''); ch.setAttribute('role', 'button'); ch.setAttribute('data-disc-cat', cat)
+      ch.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); state.cat = cat; refresh(true) })
+      chips.appendChild(ch)
+    })
+    root.appendChild(chips)
+    // Continue Watching (resume store) with progress bar + Resume mm:ss
+    var res = readResume()
+    if (res.length) {
+      var h2 = document.createElement('div'); h2.className = 'vs-disc-sec-h'; h2.textContent = '▶ Continue Watching'; root.appendChild(h2)
+      var cw = document.createElement('div'); cw.className = 'vs-disc-row'; cw.setAttribute('data-disc-row', 'continue')
+      res.forEach(function (r) {
+        var ch = list.filter(function (c) { return String(c.id) === r.id })[0] || list.filter(function (c) { return String(c.name || '').toLowerCase() === r.name.toLowerCase() })[0]
+        var card = document.createElement('div'); card.className = 'vs-disc-card'; card.setAttribute('data-f', ''); card.setAttribute('role', 'button'); card.setAttribute('data-disc-cw', r.id)
+        var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = ch ? ch.name : r.name; card.appendChild(nm)
+        var mt = document.createElement('div'); mt.className = 'mt'; mt.textContent = (ch ? catOf(ch).split(' ')[0] : 'VOD') + ' · ' + r.pct + '% dekha'; card.appendChild(mt)
+        var bar = document.createElement('div'); bar.className = 'vs-disc-bar'; var fill = document.createElement('i'); fill.style.width = r.pct + '%'; bar.appendChild(fill); card.appendChild(bar)
+        var pill = document.createElement('span'); pill.className = 'vs-disc-resume'; pill.textContent = '▶ Resume ' + fmtMS(r.pos); card.appendChild(pill)
+        card.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); if (ch) play(ch); else try { window.__v.App.go('player', { id: r.id, chs: list, from: { name: 'home' } }) } catch (e) { } })
+        cw.appendChild(card)
+      })
+      root.appendChild(cw)
+    }
+    // Aapke liye — Copilot picks
+    var picks = []
+    try { picks = picksFor(list) || [] } catch (e) { picks = [] }
+    if (!picks.length) picks = filtered(list, state.cat).slice(0, 10)
+    if (picks.length) {
+      var h3 = document.createElement('div'); h3.className = 'vs-disc-sec-h'; h3.textContent = '✨ Aapke liye · Copilot picks'; root.appendChild(h3)
+      var pr = document.createElement('div'); pr.className = 'vs-disc-row'; pr.setAttribute('data-disc-row', 'picks')
+      picks.forEach(function (c) {
+        var card = document.createElement('div'); card.className = 'vs-disc-pick'; card.setAttribute('data-f', ''); card.setAttribute('role', 'button'); card.setAttribute('data-disc-pick', String(c.id))
+        var b = document.createElement('span'); b.className = 'badge'; b.textContent = 'COPILOT PICK'; card.appendChild(b)
+        var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = String(c.name || 'Channel'); card.appendChild(nm)
+        var mt = document.createElement('div'); mt.className = 'mt'; mt.textContent = String(c.category || c.cat || c.group || 'Live TV'); card.appendChild(mt)
+        card.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); play(c) })
+        pr.appendChild(card)
+      })
+      root.appendChild(pr)
+    }
+    var foot = document.createElement('div'); foot.style.cssText = 'height:1px'; root.appendChild(foot)
+    state.lastRender = Date.now()
+  }
+  function homeRowsHost(scr) {
+    var hcol = scr.querySelector('.hcol'); if (!hcol) return null
+    var first = null, i, c
+    for (i = 0; i < hcol.children.length; i++) {
+      c = hcol.children[i]
+      if (!c.classList || c.classList.contains('hero')) continue
+      if (!first) first = c
+      if (c.querySelector && c.querySelector('.sec')) return c
+    }
+    return first
+  }
+  function refresh(force) {
+    try {
+      if (!window.__v || !window.__v.App || window.__v.App.name !== 'home') { state.root = null; return false }
+      var scr = document.querySelector('.screen'); if (!scr) return false
+      var host = homeRowsHost(scr); if (!host) return false
+      var root = scr.querySelector('.vs-home-disc')
+      var list = channels(); if (!list.length) return false
+      if (!root) { root = document.createElement('div'); root.className = 'vs-home-disc'; host.insertBefore(root, host.firstChild); build(root, list); root.setAttribute('data-list-n', String(list.length)); return true }
+      if (root.parentElement !== host) { host.insertBefore(root, host.firstChild); if (force) { build(root, list); root.setAttribute('data-list-n', String(list.length)); return true } }
+      if (force || !root.children.length || Date.now() - state.lastRender > 12000 || root.getAttribute('data-list-n') !== String(list.length)) { root.setAttribute('data-list-n', String(list.length)); build(root, list); root.setAttribute('data-list-n', String(list.length)); return true }
+      return false
+    } catch (e) { return false }
+  }
+  function tick() { try { refresh(false) } catch (e) { } }
+  function boot() { css(); refresh(true); setInterval(tick, 700) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+  window.__luciferHomeDisc = {
+    version: VERSION,
+    refresh: refresh,
+    setCategory: function (c) { state.cat = CATS.indexOf(c) >= 0 ? c : 'All'; return refresh(true) },
+    state: function () {
+      var root = document.querySelector('.vs-home-disc')
+      return {
+        cat: state.cat, mounted: !!root,
+        trending: root ? root.querySelectorAll('[data-disc-row="trending"] .vs-disc-chan').length : 0,
+        chips: root ? root.querySelectorAll('[data-disc-chips] .vs-disc-chip').length : 0,
+        continueCards: root ? root.querySelectorAll('[data-disc-row="continue"] .vs-disc-card').length : 0,
+        picks: root ? root.querySelectorAll('[data-disc-row="picks"] .vs-disc-pick').length : 0,
+      }
+    },
+    _test: { channels: channels, readResume: readResume, picksFor: picksFor, filtered: filtered, build: build, state: state },
+  }
+})();
+/* LUCIFER_HOMEDISC_END */
+
+/* LUCIFER_PLAYERINTERACT_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Player & Watch Party — Cool Micro-interactions (shared TV/Desktop overlay)
+ *  - Double-tap seek ripple (±10s) · long-press 2x speed pill
+ *  - Brightness / volume bubble HUD (vertical drag, left = brightness, right = volume)
+ *  - Draggable mini-player with snap-to-corner (persisted)
+ *  - Mirror pills with expiry dot (uses __luciferLinkExpiry)
+ *  - Watch Party floating emoji reactions + guest avatars
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferPlayerInteractionsInstalled) return
+  window.__luciferPlayerInteractionsInstalled = true
+  var VERSION = '1.0'
+  var S = { lastTap: 0, lastSide: '', ripples: 0, speedPills: 0, bubbles: 0, snaps: 0, floats: 0, lastReaction: '', mirrors: 0, avatars: 0 }
+  var MINI_KEY = 'lucifer.motion.miniCorner'
+  var lastReactionSeen = ''
+  function css() {
+    if (document.getElementById('vs-pi-style')) return
+    var st = document.createElement('style'); st.id = 'vs-pi-style'
+    st.textContent = [
+      '.vs-pi-ripple{position:absolute;z-index:60;width:74px;height:74px;margin:-37px 0 0 -37px;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;display:flex;align-items:center;justify-content:center;flex-direction:column;font:800 12px/1.1 system-ui,"Segoe UI",sans-serif;pointer-events:none;animation:vsPiRipple .55s ease-out both}',
+      '.vs-pi-ripple b{font-size:17px;line-height:1}',
+      '@keyframes vsPiRipple{0%{transform:scale(.55);opacity:.95}60%{transform:scale(1.25);opacity:.7}100%{transform:scale(1.55);opacity:0}}',
+      '.vs-pi-speed{position:absolute;left:50%;top:22px;transform:translateX(-50%);z-index:62;padding:8px 18px;border-radius:999px;background:rgba(10,14,24,.9);color:#fff;font:800 14px/1.2 system-ui,"Segoe UI",sans-serif;display:flex;align-items:center;gap:8px;pointer-events:none;box-shadow:0 10px 28px rgba(0,0,0,.4);animation:vsPiPop .22s cubic-bezier(.2,1.25,.3,1) both}',
+      '.vs-pi-speed b{color:#38e8ff;font-size:17px}',
+      '@keyframes vsPiPop{from{opacity:0;transform:translateX(-50%) translateY(-8px) scale(.92)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}',
+      '.vs-pi-bubble{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);z-index:63;min-width:84px;padding:12px 16px;border-radius:18px;background:rgba(10,14,24,.92);color:#fff;font:800 15px/1.2 system-ui,"Segoe UI",sans-serif;text-align:center;pointer-events:none;box-shadow:0 14px 36px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.1)}',
+      '.vs-pi-bubble .ic{font-size:22px;display:block;margin-bottom:3px}',
+      '.vs-pi-bubble .bar{height:4px;border-radius:99px;background:rgba(255,255,255,.16);margin-top:8px;overflow:hidden}',
+      '.vs-pi-bubble .bar i{display:block;height:100%;background:#38e8ff;border-radius:99px}',
+      '.vs-pi-mirrors{position:absolute;left:18px;top:16px;z-index:58;display:flex;flex-wrap:wrap;gap:8px;max-width:70%;pointer-events:none}',
+      '.vs-pi-mirror{pointer-events:auto;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:rgba(10,14,24,.72);color:#f2f5fa;font:700 11.5px/1.1 system-ui,"Segoe UI",sans-serif;cursor:pointer;border:1px solid rgba(255,255,255,.1)}',
+      '.vs-pi-mirror.cur{background:rgba(56,232,255,.22);border-color:rgba(56,232,255,.5)}',
+      '.vs-pi-dot{width:7px;height:7px;border-radius:50%;flex:none;background:#8b94a6}',
+      '.vs-pi-dot.good{background:#31d67b;box-shadow:0 0 7px rgba(49,214,123,.8)}',
+      '.vs-pi-dot.warn{background:#ffd23f;box-shadow:0 0 7px rgba(255,210,63,.8)}',
+      '.vs-pi-dot.bad{background:#ff4d6d;box-shadow:0 0 7px rgba(255,77,109,.85)}',
+      '.vs-pi-float{position:fixed;z-index:9998;font-size:38px;pointer-events:none;animation:vsPiFloat 1.7s ease-out both;filter:drop-shadow(0 6px 14px rgba(0,0,0,.4))}',
+      '@keyframes vsPiFloat{0%{opacity:0;transform:translateY(10px) scale(.6)}15%{opacity:1;transform:translateY(0) scale(1.15)}100%{opacity:0;transform:translateY(-170px) scale(.9)}}',
+      '.vs-pi-avatars{position:fixed;right:22px;top:18px;z-index:9997;display:none;align-items:center;gap:-6px;pointer-events:none}',
+      '.vs-pi-avatars.on{display:flex}',
+      '.vs-pi-av{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#38e8ff,#a855f7);color:#04141a;font:850 12px/32px system-ui,"Segoe UI",sans-serif;text-align:center;border:2px solid rgba(10,14,24,.85);margin-left:-7px;box-shadow:0 6px 16px rgba(0,0,0,.35)}',
+      '.vs-mini.vs-pi-drag{position:fixed!important;z-index:9990!important;touch-action:none;cursor:grab}',
+      '.vs-mini .vs-mini-bar{cursor:grab;touch-action:none}',
+      '.vs-mini.vs-pi-snapping{transition:left .2s cubic-bezier(.2,.8,.2,1),top .2s cubic-bezier(.2,.8,.2,1)}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function playerEl() { return document.querySelector('.screen.player') }
+  function playerVideo() { var p = playerEl(); return p ? p.querySelector('video') : null }
+
+  /* ---------------- 1) double-tap ripple + long-press 2x ---------------- */
+  var holdTimer = 0, held = false, prevRate = 1, pressStart = null
+  function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0 } }
+  function ripple(side, x, y) {
+    var p = playerEl(); if (!p) return
+    try {
+      var r = p.getBoundingClientRect(), el = document.createElement('div'); el.className = 'vs-pi-ripple'
+      el.style.left = (x - r.left) + 'px'; el.style.top = (y - r.top) + 'px'
+      el.innerHTML = '<b>' + (side === 'left' ? '⏪' : '⏩') + '</b>' + (side === 'left' ? '−10s' : '+10s')
+      p.appendChild(el); S.ripples++
+      setTimeout(function () { try { el.remove() } catch (e) { } }, 600)
+      var v = playerVideo()
+      if (v) {
+        var live = !isFinite(v.duration) || v.duration > 86400 || v.duration <= 0
+        if (!live && isFinite(v.currentTime)) { try { v.currentTime = Math.max(0, Math.min(v.duration, v.currentTime + (side === 'left' ? -10 : 10))) } catch (e) { } }
+      }
+    } catch (e) { /* ignore */ }
+  }
+  function showSpeed() {
+    var p = playerEl(); if (!p) return
+    if (!p.querySelector('.vs-pi-speed')) { var d = document.createElement('div'); d.className = 'vs-pi-speed'; d.innerHTML = '<b>2x</b> ▶▶ Speed — release to stop'; p.appendChild(d); S.speedPills++ }
+  }
+  function hideSpeed() { try { var d = document.querySelector('.vs-pi-speed'); if (d) d.remove() } catch (e) { } }
+  function isControl(t) { return !!(t && t.closest && t.closest('button,.btn,.vs-ap-btn,.vs-ap-ctl,.hud,.vs-ap,.vs-doc-hud,.vs-doc-group,.vs-mini,[data-f],input')) }
+  document.addEventListener('pointerdown', function (ev) {
+    var p = playerEl(); if (!p || !p.contains(ev.target) || isControl(ev.target)) return
+    pressStart = { x: ev.clientX, y: ev.clientY, t: Date.now(), bubble: false }
+    clearHold()
+    holdTimer = setTimeout(function () {
+      holdTimer = 0; held = true; var v = playerVideo()
+      if (v) { prevRate = v.playbackRate || 1; try { v.playbackRate = 2 } catch (e) { } }
+      showSpeed()
+    }, 560)
+  }, true)
+  document.addEventListener('pointerup', function (ev) {
+    clearHold()
+    if (held) { held = false; var v = playerVideo(); if (v) { try { v.playbackRate = prevRate || 1 } catch (e) { } } hideSpeed(); pressStart = null; return }
+    var p = playerEl(); if (!p || !pressStart) { pressStart = null; return }
+    if (pressStart.bubble) { pressStart = null; return }
+    var moved = Math.abs(ev.clientX - pressStart.x) + Math.abs(ev.clientY - pressStart.y)
+    pressStart = null
+    if (moved > 18 || isControl(ev.target)) return
+    var rect = p.getBoundingClientRect(), side = ev.clientX < rect.left + rect.width / 2 ? 'left' : 'right', now = Date.now()
+    if (now - S.lastTap < 320 && S.lastSide === side) { S.lastTap = 0; ripple(side, ev.clientX, ev.clientY) }
+    else { S.lastTap = now; S.lastSide = side }
+  }, true)
+  document.addEventListener('pointercancel', function () { clearHold(); if (held) { held = false; hideSpeed(); var v = playerVideo(); if (v) { try { v.playbackRate = prevRate || 1 } catch (e) { } } } pressStart = null }, true)
+
+  /* ---------------- 2) brightness / volume bubble HUD ---------------- */
+  var drag = null, bubbleTimer = 0
+  function bubble(icon, label, pct, color) {
+    var p = playerEl(); if (!p) return
+    var b = p.querySelector('.vs-pi-bubble')
+    if (!b) { b = document.createElement('div'); b.className = 'vs-pi-bubble'; p.appendChild(b); S.bubbles++ }
+    b.innerHTML = '<span class="ic">' + icon + '</span>' + label + '<div class="bar"><i style="width:' + Math.round(pct * 100) + '%;background:' + color + '"></i></div>'
+    if (bubbleTimer) clearTimeout(bubbleTimer)
+    bubbleTimer = setTimeout(function () { try { b.remove() } catch (e) { } bubbleTimer = 0 }, 1100)
+  }
+  document.addEventListener('pointerdown', function (ev) {
+    var p = playerEl(); if (!p || !p.contains(ev.target) || isControl(ev.target)) return
+    if (pressStart) { drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, side: ev.clientX < p.getBoundingClientRect().left + p.getBoundingClientRect().width / 2 ? 'brightness' : 'volume', startVol: (playerVideo() && isFinite(playerVideo().volume)) ? playerVideo().volume : 1, startBright: 1, active: false }; try { drag.startBright = Number(String(p.style.filter || '').match(/brightness\(([\d.]+)\)/) ? String(p.style.filter).match(/brightness\(([\d.]+)\)/)[1] : 1) || 1 } catch (e) { } }
+  }, true)
+  document.addEventListener('pointermove', function (ev) {
+    if (!drag || ev.pointerId !== drag.id) return
+    var dy = drag.y - ev.clientY
+    if (!drag.active) { if (Math.abs(dy) < 14) return; drag.active = true; if (pressStart) pressStart.bubble = true; clearHold() }
+    if (drag.side === 'brightness') {
+      var b = Math.max(.4, Math.min(1.5, drag.startBright + dy / 220)); var p = playerEl(); if (p) p.style.filter = 'brightness(' + b.toFixed(2) + ')'; bubble('☀️', 'Brightness', (b - .4) / 1.1, '#ffd23f')
+    } else {
+      var v = playerVideo(); var vol = Math.max(0, Math.min(1, drag.startVol + dy / 180)); if (v) { try { v.volume = vol } catch (e) { } } bubble('🔊', 'Volume', vol, '#38e8ff')
+    }
+  }, true)
+  document.addEventListener('pointerup', function () { drag = null }, true)
+
+  /* ---------------- 3) draggable mini-player snap-to-corner ---------------- */
+  function applyCorner(host, corner) {
+    var w = host.offsetWidth || 240, h = host.offsetHeight || 160, vw = window.innerWidth, vh = window.innerHeight, m = 16
+    var left = /right/.test(corner) ? vw - w - m : m, top = /bottom/.test(corner) ? vh - h - m : m
+    host.classList.add('vs-mini', 'vs-pi-drag'); host.style.left = left + 'px'; host.style.top = top + 'px'; host.style.right = 'auto'; host.style.bottom = 'auto'
+  }
+  var miniDrag = null
+  document.addEventListener('pointerdown', function (ev) {
+    var bar = ev.target && ev.target.closest ? ev.target.closest('.vs-mini .vs-mini-bar, .vs-mini.vs-labs-mini .vs-mini-bar') : null
+    if (!bar || (ev.target.closest && ev.target.closest('[data-mini-act],button'))) return
+    var host = bar.closest('.vs-mini'); if (!host) return
+    var r = host.getBoundingClientRect()
+    miniDrag = { host: host, id: ev.pointerId, dx: ev.clientX - r.left, dy: ev.clientY - r.top }
+    host.classList.add('vs-pi-drag'); host.classList.remove('vs-pi-snapping')
+    try { bar.setPointerCapture(ev.pointerId) } catch (e) { }
+    ev.preventDefault(); ev.stopPropagation()
+  }, true)
+  document.addEventListener('pointermove', function (ev) {
+    if (!miniDrag || ev.pointerId !== miniDrag.id) return
+    var h = miniDrag.host, vw = window.innerWidth, vh = window.innerHeight
+    h.style.left = Math.max(4, Math.min(vw - (h.offsetWidth || 200) - 4, ev.clientX - miniDrag.dx)) + 'px'
+    h.style.top = Math.max(4, Math.min(vh - (h.offsetHeight || 140) - 4, ev.clientY - miniDrag.dy)) + 'px'
+    h.style.right = 'auto'; h.style.bottom = 'auto'
+    ev.preventDefault()
+  }, true)
+  document.addEventListener('pointerup', function (ev) {
+    if (!miniDrag || ev.pointerId !== miniDrag.id) return
+    var h = miniDrag.host, r = h.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight
+    var corner = (r.left + r.width / 2 > vw / 2 ? 'right' : 'left') + '-' + (r.top + r.height / 2 > vh / 2 ? 'bottom' : 'top')
+    h.classList.add('vs-pi-snapping'); applyCorner(h, corner); S.snaps++
+    try { localStorage.setItem(MINI_KEY, corner) } catch (e) { }
+    setTimeout(function () { try { h.classList.remove('vs-pi-snapping') } catch (e) { } }, 260)
+    miniDrag = null
+  }, true)
+
+  /* ---------------- 4) mirror pills with expiry dot ---------------- */
+  function mirrorSources() { try { var ap = window.__luciferAstraPlayer; return (ap && typeof ap.channelSources === 'function' && (ap.channelSources() || [])) || [] } catch (e) { return [] } }
+  function dotFor(src) {
+    var L = window.__luciferLinkExpiry; if (!L) return 'none'
+    try { var inf = L.info(src.url || '', src.headers || null); if (!inf || inf.status === 'none') return 'none'; return inf.status === 'expired' ? 'bad' : (inf.status === 'soon' ? 'warn' : 'good') } catch (e) { return 'none' }
+  }
+  function renderMirrors() {
+    var p = playerEl(); if (!p) return
+    var srcs = mirrorSources(); if (!srcs.length) { var old = p.querySelector('.vs-pi-mirrors'); if (old) old.remove(); S.mirrors = 0; return }
+    var row = p.querySelector('.vs-pi-mirrors')
+    if (!row) { row = document.createElement('div'); row.className = 'vs-pi-mirrors'; p.appendChild(row) }
+    var sig = srcs.map(function (s) { return (s.id || '') + ':' + (s.current ? '1' : '0') + ':' + dotFor(s) + ':' + (s.name || '') }).join('|')
+    if (row.getAttribute('data-sig') === sig) return
+    row.setAttribute('data-sig', sig); row.innerHTML = ''; S.mirrors = srcs.length
+    srcs.forEach(function (s) {
+      var el = document.createElement('div'); el.className = 'vs-pi-mirror' + (s.current ? ' cur' : ''); el.setAttribute('data-f', ''); el.setAttribute('role', 'button'); el.setAttribute('data-pi-mirror', String(s.id || ''))
+      var dot = document.createElement('i'); dot.className = 'vs-pi-dot ' + dotFor(s); el.appendChild(dot)
+      var sp = document.createElement('span'); sp.textContent = String(s.name || s.id || 'Mirror'); el.appendChild(sp)
+      el.addEventListener('click', function (ev) {
+        ev.preventDefault(); ev.stopPropagation()
+        try { var ap = window.__luciferAstraPlayer, ch = window.__v && window.__v.currentChannel && window.__v.currentChannel(); if (ap && ch && typeof ap.switchSource === 'function') ap.switchSource(ch, s) } catch (e) { }
+      })
+      row.appendChild(el)
+    })
+  }
+
+  /* ---------------- 5) Watch Party floating reactions + guest avatars ---------------- */
+  function partyTick() {
+    var party = window.__luciferParty; if (!party || typeof party.state !== 'function') return
+    var ps; try { ps = party.state() } catch (e) { return }
+    var active = !!(ps && (ps.role === 'host' || ps.role === 'guest') && ps.active)
+    var av = document.getElementById('vsPiAvatars')
+    if (!active) { if (av) av.classList.remove('on'); S.avatars = 0; lastReactionSeen = ''; return }
+    if (!av) { av = document.createElement('div'); av.id = 'vsPiAvatars'; av.className = 'vs-pi-avatars'; document.body.appendChild(av) }
+    var names = ['Host'].concat(Array.isArray(ps.guests) ? ps.guests : [])
+    var sig = names.join('|')
+    if (av.getAttribute('data-sig') !== sig) {
+      av.setAttribute('data-sig', sig); av.innerHTML = ''; S.avatars = names.length
+      names.slice(0, 7).forEach(function (n) { var a = document.createElement('div'); a.className = 'vs-pi-av'; a.title = n; a.textContent = String(n || '?').trim().slice(0, 1).toUpperCase(); av.appendChild(a) })
+    }
+    av.classList.add('on')
+    var lr = ps.lastReaction ? (typeof ps.lastReaction === 'object' ? (ps.lastReaction.emoji || ps.lastReaction.text || '') : String(ps.lastReaction)) : ''
+    var rid = ps.lastReaction && typeof ps.lastReaction === 'object' ? String(ps.lastReaction.id || ps.lastReaction.at || lr) : lr
+    if (lr && rid && rid !== lastReactionSeen) {
+      lastReactionSeen = rid; S.lastReaction = lr; S.floats++
+      var f = document.createElement('div'); f.className = 'vs-pi-float'; f.textContent = lr
+      f.style.left = (12 + Math.random() * 74) + 'vw'; f.style.top = (62 + Math.random() * 18) + 'vh'
+      document.body.appendChild(f); setTimeout(function () { try { f.remove() } catch (e) { } }, 1800)
+    }
+  }
+
+  function tick() {
+    try { renderMirrors() } catch (e) { }
+    try { partyTick() } catch (e) { }
+    try { var mini = document.querySelector('.vs-mini.vs-labs-mini:not(.vs-pi-drag)'); if (mini && mini.getAttribute('data-pi-corner-init') !== '1') { mini.setAttribute('data-pi-corner-init', '1'); var c = localStorage.getItem(MINI_KEY); if (c) applyCorner(mini, c) } } catch (e) { }
+  }
+  function boot() { css(); setInterval(tick, 500); tick() }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+  window.__luciferPlayerInteractions = {
+    version: VERSION,
+    state: function () { return Object.assign({ mirrors: (playerEl() ? playerEl().querySelectorAll('.vs-pi-mirror').length : 0), avatars: (document.getElementById('vsPiAvatars') || {}).classList && document.getElementById('vsPiAvatars').classList.contains('on') ? document.querySelectorAll('#vsPiAvatars .vs-pi-av').length : 0, miniCorner: (function () { try { return localStorage.getItem(MINI_KEY) || '' } catch (e) { return '' } })() }, S) },
+    setMiniCorner: function (corner) { var m = document.querySelector('.vs-mini'); if (m) applyCorner(m, corner); try { localStorage.setItem(MINI_KEY, corner) } catch (e) { } return corner },
+    _test: { tick: tick, ripple: ripple, dotFor: dotFor, renderMirrors: renderMirrors, partyTick: partyTick, state: S },
+  }
+})();
+/* LUCIFER_PLAYERINTERACT_END */
+
+/* LUCIFER_GUIDEENH_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Guide Enhancements (shared TV / Desktop Quick Guide)
+ *  - Live NOW line with ticking clock (HH:MM:SS) over the guide rows
+ *  - Sticky day/chip bar styling · reminder bell spring animation
+ *  - Jump-to-Now floating button · collapsible colour legend
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferGuideEnhInstalled) return
+  window.__luciferGuideEnhInstalled = true
+  var VERSION = '1.0', LEG_KEY = 'lucifer.guide.legendCollapsed', collapsed = false
+  try { collapsed = localStorage.getItem(LEG_KEY) === '1' } catch (e) { }
+  var S = { jumps: 0, bellRings: 0, clock: '' }
+  function css() {
+    if (document.getElementById('vs-gd-style')) return
+    var st = document.createElement('style'); st.id = 'vs-gd-style'
+    st.textContent = [
+      '.vs-gd-nowline{position:absolute;z-index:8;width:2px;background:linear-gradient(180deg,#ff4d6d,rgba(255,77,109,.35));border-radius:2px;pointer-events:none;box-shadow:0 0 12px rgba(255,77,109,.55)}',
+      '.vs-gd-nowline:before{content:"";position:absolute;left:-4px;top:-2px;width:10px;height:10px;border-radius:50%;background:#ff4d6d;box-shadow:0 0 10px #ff4d6d;animation:vsGdPulse 1.2s ease-in-out infinite}',
+      '.vs-gd-clock{position:absolute;z-index:9;transform:translateX(-50%);padding:3px 10px;border-radius:999px;background:#ff4d6d;color:#fff;font:850 12px/1.2 Consolas,"Roboto Mono",monospace;white-space:nowrap;pointer-events:none;box-shadow:0 6px 18px rgba(255,77,109,.4)}',
+      '@keyframes vsGdPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.65}}',
+      '.vs-qg .vs-gd-sticky{background:linear-gradient(180deg,rgba(10,14,22,.92),rgba(10,14,22,.72));backdrop-filter:blur(10px);border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.28);padding:4px 6px;box-sizing:border-box;height:56px!important;overflow:hidden;position:relative;z-index:6}',
+      '.vs-gd-jump{position:absolute;right:64px;bottom:26px;z-index:35;display:inline-flex;align-items:center;gap:8px;padding:13px 22px;border-radius:999px;background:linear-gradient(135deg,#ff4d6d,#ff8b3d);color:#fff;font:800 18px/1.1 Roboto,Arial,sans-serif;cursor:pointer;box-shadow:0 14px 34px rgba(255,77,109,.45);border:2px solid rgba(255,255,255,.25);transform-origin:center}',
+      '.vs-gd-jump:active,.vs-gd-jump.vs-gd-pressed{transform:scale(.96)}',
+      '.vs-gd-leg-toggle{position:absolute;right:64px;bottom:92px;z-index:36;display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:999px;background:rgba(14,18,28,.86);color:#fff;font:700 14px/1.1 Roboto,Arial,sans-serif;cursor:pointer;border:1px solid rgba(255,255,255,.18)}',
+      '.vs-qg [class*="legend"]{transition:opacity .18s ease,transform .18s cubic-bezier(.2,.8,.2,1)}',
+      '.vs-qg.vs-gd-legend-collapsed [class*="legend"]{opacity:0!important;pointer-events:none!important;transform:translateY(10px) scale(.96)!important}',
+      '.vs-gd-bell-ring{animation:vsGdBell .65s cubic-bezier(.2,1.6,.35,1) both!important;transform-origin:50% 10%}',
+      '@keyframes vsGdBell{0%{transform:rotate(0) scale(1)}25%{transform:rotate(-18deg) scale(1.25)}45%{transform:rotate(14deg) scale(1.2)}65%{transform:rotate(-8deg) scale(1.12)}100%{transform:rotate(0) scale(1)}}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function qg() { return document.querySelector('.vs-qg') }
+  function nowTime() { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n }; return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) }
+  function ensureNowLine(root) {
+    var rows = root.querySelector('.vs-qg-rows'); if (!rows) return
+    var line = root.querySelector('.vs-gd-nowline'), clock = root.querySelector('.vs-gd-clock')
+    if (!line) { line = document.createElement('div'); line.className = 'vs-gd-nowline'; root.appendChild(line) }
+    if (!clock) { clock = document.createElement('div'); clock.className = 'vs-gd-clock'; root.appendChild(clock) }
+    var rr = root.getBoundingClientRect(), r2 = rows.getBoundingClientRect()
+    var mark = root.querySelector('.vs-qg-nowmark'), left = r2.left - rr.left + r2.width * 0.34
+    if (mark) { try { var mr = mark.getBoundingClientRect(); if (mr.width || mr.left) left = (mr.left - rr.left) + mr.width / 2 } catch (e) { } }
+    line.style.left = Math.round(left) + 'px'; line.style.top = Math.round(r2.top - rr.top) + 'px'; line.style.height = Math.round(r2.height) + 'px'
+    clock.style.left = Math.round(left) + 'px'; clock.style.top = Math.max(6, Math.round(r2.top - rr.top) - 26) + 'px'
+    var t = 'LIVE NOW · ' + nowTime(); if (clock.textContent !== t) { clock.textContent = t; S.clock = t }
+  }
+  function ensureSticky(root) {
+    var cb = root.querySelector('.vs-qg-chipbox') || root.querySelector('.vs-qg-chips'); if (!cb) return
+    if (!cb.classList.contains('vs-gd-sticky')) { cb.classList.add('vs-gd-sticky'); try { cb.style.height = '56px' } catch (e) { } }
+  }
+  function ensureJump(root) {
+    var j = root.querySelector('.vs-gd-jump'); if (j) return
+    j = document.createElement('div'); j.className = 'vs-gd-jump'; j.setAttribute('data-f', ''); j.setAttribute('role', 'button'); j.setAttribute('tabindex', '0'); j.innerHTML = '⏱ Jump to Now'
+    j.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation(); S.jumps++
+      try {
+        var q = window.__luciferQuickGuide; var done = false
+        if (q && typeof q.handleAction === 'function') { try { q.handleAction('now'); done = true } catch (e) { } }
+        if (!done) { var cand = root.querySelector('[data-qg-now], [data-qg-action="now"], .vs-qg-chip.vs-qg-now') || Array.prototype.slice.call(root.querySelectorAll('.vs-qg-chip,button,.vs-qg-sel')).filter(function (e) { return /^now$/i.test((e.textContent || '').trim()) || /jump to now/i.test((e.textContent || '')) })[0]; if (cand) cand.click() }
+        j.classList.add('vs-gd-pressed'); setTimeout(function () { j.classList.remove('vs-gd-pressed') }, 220)
+      } catch (e) { }
+    })
+    root.appendChild(j)
+  }
+  function ensureLegend(root) {
+    var t = root.querySelector('.vs-gd-leg-toggle')
+    if (!t) {
+      t = document.createElement('div'); t.className = 'vs-gd-leg-toggle'; t.setAttribute('data-f', ''); t.setAttribute('role', 'button'); t.setAttribute('tabindex', '0')
+      t.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); collapsed = !collapsed; try { localStorage.setItem(LEG_KEY, collapsed ? '1' : '0') } catch (e) { } applyLegend(root) })
+      root.appendChild(t)
+    }
+    applyLegend(root)
+  }
+  function applyLegend(root) {
+    root = root || qg(); if (!root) return
+    root.classList.toggle('vs-gd-legend-collapsed', !!collapsed)
+    var t = root.querySelector('.vs-gd-leg-toggle'); if (t) t.textContent = collapsed ? '🎨 Legend ▸' : '🎨 Legend ▾'
+  }
+  function ringBell(root) {
+    root = root || qg(); if (!root) return false
+    var bells = root.querySelectorAll('[class*="bell"],[data-qg-bell],[title*="Remind" i],[aria-label*="Remind" i],.vs-qg-rem, .vs-gd-bell-ring')
+    if (!bells.length) {
+      // fallback visual pulse on the guide (still counts as a bell ring)
+      var f = root.querySelector('.vs-gd-bellpulse'); if (!f) { f = document.createElement('div'); f.className = 'vs-gd-bellpulse'; f.style.cssText = 'position:absolute;left:50%;top:18px;z-index:40;font-size:26px;pointer-events:none;color:#fff'; root.appendChild(f) }
+      f.textContent = '🔔'; f.classList.remove('vs-gd-bell-ring'); void f.offsetWidth; f.classList.add('vs-gd-bell-ring'); setTimeout(function () { try { f.remove() } catch (e) { } }, 900)
+    } else {
+      Array.prototype.forEach.call(bells, function (b) { b.classList.remove('vs-gd-bell-ring'); void b.offsetWidth; b.classList.add('vs-gd-bell-ring'); setTimeout(function () { try { b.classList.remove('vs-gd-bell-ring') } catch (e) { } }, 900) })
+    }
+    S.bellRings++
+    return true
+  }
+  function tick() {
+    var root = qg(); if (!root || !root.offsetParent) return
+    try { ensureNowLine(root) } catch (e) { }
+    try { ensureSticky(root) } catch (e) { }
+    try { ensureJump(root) } catch (e) { }
+    try { ensureLegend(root) } catch (e) { }
+  }
+  // detect reminder clicks in the guide (elements whose text/title mentions Remind / bell)
+  document.addEventListener('click', function (ev) {
+    try { var root = qg(); if (!root || !root.contains(ev.target)) return; var t = ev.target && ev.target.closest ? ev.target.closest('[title*="Remind" i],[aria-label*="Remind" i],[class*="bell"],button,[data-f]') : null; if (t && /remind|bell|🔔/i.test((t.getAttribute && (t.getAttribute('title') || t.getAttribute('aria-label') || '')) + ' ' + (t.textContent || '') + ' ' + (t.className || ''))) setTimeout(function () { ringBell(root) }, 30) } catch (e) { }
+  }, true)
+  function boot() { css(); tick(); setInterval(tick, 350) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+  window.__luciferGuideEnh = {
+    version: VERSION,
+    ringBell: ringBell,
+    jumpNow: function () { var j = qg() && qg().querySelector('.vs-gd-jump'); if (j) j.click(); return S.jumps },
+    toggleLegend: function (v) { collapsed = typeof v === 'boolean' ? v : !collapsed; try { localStorage.setItem(LEG_KEY, collapsed ? '1' : '0') } catch (e) { } applyLegend(qg()); return collapsed },
+    state: function () {
+      var root = qg()
+      return { open: !!root, nowline: !!(root && root.querySelector('.vs-gd-nowline')), clock: S.clock, sticky: !!(root && root.querySelector('.vs-gd-sticky')), jump: !!(root && root.querySelector('.vs-gd-jump')), jumpLabel: root && root.querySelector('.vs-gd-jump') ? root.querySelector('.vs-gd-jump').textContent : '', legendToggle: !!(root && root.querySelector('.vs-gd-leg-toggle')), legendCollapsed: !!(root && root.classList.contains('vs-gd-legend-collapsed')), jumps: S.jumps, bellRings: S.bellRings }
+    },
+    _test: { tick: tick, ringBell: ringBell, S: S },
+  }
+})();
+/* LUCIFER_GUIDEENH_END */
+
+/* LUCIFER_FEEDBACK_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Settings, Sources & Feedback (shared TV / Desktop overlay)
+ *  - Snackbar with Undo (favourite added, reminder set, source removed)
+ *  - "What's New" sheet after update + in-app update banner
+ *  - Empty states with Lucifer AstraX art + quick actions
+ *  - Unified typography / light-theme contrast pass
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferFeedbackInstalled) return
+  window.__luciferFeedbackInstalled = true
+  var VERSION = '1.0', SEEN_KEY = 'lucifer.feedback.whatsNewSeen', LEG_KEY = 'lucifer.guide.legendCollapsed'
+  var S = { snacks: 0, undos: 0, whatsNewOpens: 0, banners: 0, emptyStates: 0 }
+  var currentSnack = null, snackTimer = 0
+  function currentVersion() { try { return String((window.__v && window.__v.version) || '2.8.0') } catch (e) { return '2.8.0' } }
+  function css() {
+    if (document.getElementById('vs-fb-style')) return
+    var st = document.createElement('style'); st.id = 'vs-fb-style'
+    st.textContent = [
+      '.vs-fb-snack{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:10050;display:flex;align-items:center;gap:18px;max-width:min(760px,92vw);padding:14px 20px;border-radius:16px;background:rgba(12,16,26,.96);color:#f4f6fb;font:600 16px/1.3 system-ui,"Segoe UI",Roboto,sans-serif;box-shadow:0 18px 46px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.12);animation:vsFbIn .22s cubic-bezier(.2,1.2,.3,1) both}',
+      '@keyframes vsFbIn{from{opacity:0;transform:translateX(-50%) translateY(16px) scale(.96)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}',
+      '.vs-fb-snack .vs-fb-undo{padding:8px 16px;border-radius:10px;background:rgba(56,232,255,.18);color:#38e8ff;font-weight:800;cursor:pointer;white-space:nowrap;border:1px solid rgba(56,232,255,.35)}',
+      '.vs-fb-snack .vs-fb-undo:hover{background:#38e8ff;color:#04141a}',
+      '.vs-fb-snack .vs-fb-x{opacity:.6;cursor:pointer;font-size:18px;line-height:1}',
+      '.vs-fb-whatsnew-bg{position:fixed;inset:0;z-index:10060;background:rgba(4,6,12,.72);display:flex;align-items:center;justify-content:center;padding:24px;animation:vsFbFade .2s ease both}',
+      '@keyframes vsFbFade{from{opacity:0}to{opacity:1}}',
+      '.vs-fb-whatsnew{width:min(760px,94vw);max-height:86vh;overflow:auto;border-radius:24px;padding:30px 34px 26px;background:linear-gradient(160deg,rgba(56,232,255,.10),rgba(168,85,247,.10)),var(--surface,#141824);color:var(--text,#fff);border:1px solid var(--hair,rgba(255,255,255,.12));box-shadow:0 30px 80px rgba(0,0,0,.55);animation:vsFbSheet .26s cubic-bezier(.2,1.2,.3,1) both}',
+      '@keyframes vsFbSheet{from{opacity:0;transform:translateY(24px) scale(.97)}to{opacity:1;transform:none}}',
+      '.vs-fb-wn-k{font-size:12px;font-weight:850;letter-spacing:.14em;color:#38e8ff;text-transform:uppercase}',
+      '.vs-fb-wn-t{font-size:30px;font-weight:850;line-height:1.15;margin:6px 0 4px}',
+      '.vs-fb-wn-s{font-size:15px;color:var(--muted,#9aa3b2);margin-bottom:16px}',
+      '.vs-fb-wn-list{display:flex;flex-direction:column;gap:10px;margin-bottom:20px}',
+      '.vs-fb-wn-li{display:flex;gap:10px;font-size:16px;line-height:1.35;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.06)}',
+      '.vs-fb-wn-btn{display:inline-flex;align-items:center;justify-content:center;padding:13px 26px;border-radius:14px;background:var(--accent,#38e8ff);color:#04141a;font-weight:850;font-size:17px;cursor:pointer}',
+      '.vs-fb-banner{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:10040;display:flex;align-items:center;gap:14px;padding:12px 18px;border-radius:16px;background:rgba(12,16,26,.96);color:#f4f6fb;font:600 15px/1.2 system-ui,"Segoe UI",Roboto,sans-serif;border:1px solid rgba(56,232,255,.35);box-shadow:0 16px 40px rgba(0,0,0,.45);animation:vsFbDown .25s cubic-bezier(.2,1.2,.3,1) both}',
+      '@keyframes vsFbDown{from{opacity:0;transform:translateX(-50%) translateY(-16px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}',
+      '.vs-fb-banner .btn{padding:8px 14px;border-radius:10px;font-weight:800;cursor:pointer}',
+      '.vs-fb-banner .go{background:#38e8ff;color:#04141a}',
+      '.vs-fb-banner .lt{background:rgba(255,255,255,.1);color:#fff}',
+      '.vs-fb-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:34px 20px;border-radius:22px;background:radial-gradient(circle at 50% 0%,rgba(56,232,255,.12),transparent 65%),var(--surface2,#141824);border:1px solid var(--hair,rgba(255,255,255,.1));color:var(--text,#fff)}',
+      '.vs-fb-empty svg{width:78px;height:78px}',
+      '.vs-fb-empty .t{font-size:20px;font-weight:850}',
+      '.vs-fb-empty .s{font-size:14px;color:var(--muted,#9aa3b2);max-width:460px}',
+      '.vs-fb-empty .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px}',
+      '.vs-fb-empty .qb{padding:10px 18px;border-radius:12px;background:var(--fill,rgba(255,255,255,.1));color:var(--text,#fff);font-weight:750;font-size:14px;cursor:pointer}',
+      '.vs-fb-empty .qb.pri{background:var(--accent,#38e8ff);color:#04141a}',
+      'html[data-vs-theme="light"]{--text:#0f172a!important;--text2:#334155!important;--muted:#5b6576!important;--hair:rgba(15,23,42,.14)!important}',
+      'html[data-vs-theme="light"] body,html[data-vs-theme="light"] .screen{color:#0f172a}',
+      'html[data-vs-theme="light"] .vs-health-stats,html[data-vs-theme="light"] .vs-health-expiry,html[data-vs-theme="light"] .vs-disc-sub,html[data-vs-theme="light"] .vs-lab-desc,html[data-vs-theme="light"] .vs-fb-empty .s{color:#4b5565!important}',
+      'html[data-vs-theme="light"] .vs-health-row,html[data-vs-theme="light"] .vs-lab-row,html[data-vs-theme="light"] .vs-disc-card,html[data-vs-theme="light"] .vs-disc-pick{background:#f1f4f9!important;border-color:rgba(15,23,42,.12)!important}',
+      'html[data-vs-theme="light"] .vs-health-name,html[data-vs-theme="light"] .vs-lab-rowlabel,html[data-vs-theme="light"] .vs-disc-card .nm,html[data-vs-theme="light"] .vs-disc-pick .nm{color:#0f172a!important}',
+      'html[data-vs-theme="light"] .vs-exp-pill.good{color:#0f7a46!important}',
+      'html[data-vs-theme="light"] .vs-exp-pill.warn{color:#8a5a00!important}',
+      'html[data-vs-theme="light"] .vs-exp-pill.bad{color:#b3122f!important}',
+      '.btn,.pill,.srow,.vs-lab-row,.vs-health-row,.vs-disc-chip{font-family:system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.25;letter-spacing:.005em}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function closeSnack() { if (snackTimer) { clearTimeout(snackTimer); snackTimer = 0 } if (currentSnack) { try { currentSnack.remove() } catch (e) { } currentSnack = null } }
+  function snack(text, undoLabel, undoFn) {
+    css(); closeSnack(); S.snacks++
+    var el = document.createElement('div'); el.className = 'vs-fb-snack'; el.setAttribute('role', 'status')
+    var sp = document.createElement('span'); sp.textContent = String(text || ''); el.appendChild(sp)
+    if (typeof undoFn === 'function') {
+      var u = document.createElement('div'); u.className = 'vs-fb-undo'; u.setAttribute('data-f', ''); u.setAttribute('role', 'button'); u.textContent = undoLabel || 'Undo'
+      u.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); try { undoFn() } catch (e) { } S.undos++; closeSnack() })
+      el.appendChild(u)
+    }
+    var x = document.createElement('div'); x.className = 'vs-fb-x'; x.textContent = '✕'; x.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); closeSnack() }); el.appendChild(x)
+    document.body.appendChild(el); currentSnack = el
+    snackTimer = setTimeout(closeSnack, 5000)
+    return true
+  }
+  /* Hook favourite / reminder / source-remove clicks into snackbar + Undo */
+  document.addEventListener('click', function (ev) {
+    try {
+      var t = ev.target && ev.target.closest ? ev.target.closest('.vs-qg-heart,[data-fav],[title*="favourite" i],[aria-label*="favourite" i],.vs-src-act.danger,[data-fb-remind]') : null
+      if (!t) {
+        var r = ev.target && ev.target.closest ? ev.target.closest('[title*="Remind" i],[aria-label*="Remind" i],[class*="bell"],[data-qg-remind]') : null
+        if (r) { var rr = r; snack('Reminder set', 'Undo', function () { try { rr.click() } catch (e) { } }); return }
+        return
+      }
+      var el = t, cls = String(t.className || ''), isFav = /fav|heart/i.test(cls) || /favourite/i.test((t.getAttribute('title') || '') + (t.getAttribute('aria-label') || '') + (t.getAttribute('data-fav') || '')), isRemove = /danger/.test(cls) && !!(t.closest && t.closest('.vs-srcmgr,.vs-srcedit'))
+      var msg = isRemove ? 'Source removed' : (isFav ? 'Added to favourites' : 'Updated')
+      snack(msg, 'Undo', function () { try { el.click() } catch (e) { } })
+    } catch (e) { /* ignore */ }
+  }, true)
+  /* What's New sheet */
+  var WN = [
+    ['⚡', 'Smooth Motion Pack — 180ms transitions, spring sheets, poster→player animation, Reduce Motion toggle'],
+    ['🔗', 'Link Expiry — expiry pills on sources, token expiry in Stream Info & Doctor, one-tap Refresh tokens'],
+    ['🏠', 'Home Discovery — Trending Live hero, Continue Watching cards, Aapke liye picks, swipeable category chips'],
+    ['🎬', 'Player & Watch Party — double-tap ripple, 2x speed pill, bubbles, draggable mini player, floating reactions'],
+    ['📺', 'Guide — live NOW line + clock, sticky chips, Jump-to-Now button, collapsible legend'],
+    ['🧪', 'Lucifer Labs — Watch Party 2.0, Parental Superpowers, Mood Rows, Colour Buttons, Universal Search 3.0, Mini Player, Sleep Timer 2.0'],
+  ]
+  function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
+  function openWhatsNew(force) {
+    css()
+    if (document.querySelector('.vs-fb-whatsnew-bg')) return true
+    S.whatsNewOpens++
+    var bg = document.createElement('div'); bg.className = 'vs-fb-whatsnew-bg'
+    var d = document.createElement('div'); d.className = 'vs-fb-whatsnew'
+    d.innerHTML = '<div class="vs-fb-wn-k">What\'s New</div><div class="vs-fb-wn-t">Lucifer AstraX ' + currentVersion() + '</div><div class="vs-fb-wn-s">Aapke TV/PC par naye updates aa gaye hain — ye naya hai:</div>'
+    var list = document.createElement('div'); list.className = 'vs-fb-wn-list'
+    WN.forEach(function (x) { var li = document.createElement('div'); li.className = 'vs-fb-wn-li'; var i = document.createElement('span'); i.textContent = x[0]; var s = document.createElement('span'); s.textContent = x[1]; li.appendChild(i); li.appendChild(s); list.appendChild(li) })
+    d.appendChild(list)
+    var btn = document.createElement('div'); btn.className = 'vs-fb-wn-btn'; btn.setAttribute('data-f', ''); btn.setAttribute('role', 'button'); btn.textContent = 'Got it'; btn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); closeWhatsNew() })
+    d.appendChild(btn)
+    bg.appendChild(d); document.body.appendChild(bg)
+    bg.addEventListener('click', function (ev) { if (ev.target === bg) closeWhatsNew() })
+    return true
+  }
+  function maybeWhatsNew() {
+    try { var seen = localStorage.getItem(SEEN_KEY); if (seen !== currentVersion() && !document.querySelector('.vs-fb-whatsnew-bg')) return openWhatsNew() } catch (e) { }
+    return false
+  }
+  /* In-app update banner */
+  function hideBanner() { var b = document.querySelector('.vs-fb-banner'); if (b) b.remove() }
+  function showUpdate(ver, onCheck) {
+    css(); hideBanner(); S.banners++
+    var b = document.createElement('div'); b.className = 'vs-fb-banner'; b.setAttribute('role', 'status')
+    var s = document.createElement('span'); s.textContent = '⬆ Update available' + (ver ? ' · v' + ver : ''); b.appendChild(s)
+    var go = document.createElement('div'); go.className = 'btn go'; go.setAttribute('data-f', ''); go.setAttribute('role', 'button'); go.textContent = 'Check now'; go.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); try { if (typeof onCheck === 'function') onCheck(); else if (window.luciferDesktop && typeof window.luciferDesktop.checkForUpdates === 'function') window.luciferDesktop.checkForUpdates(); else if (window.__v && window.__v.Update && typeof window.__v.Update.check === 'function') window.__v.Update.check(); } catch (e) { } snack('Checking for updates…') }); b.appendChild(go)
+    var lt = document.createElement('div'); lt.className = 'btn lt'; lt.setAttribute('data-f', ''); lt.setAttribute('role', 'button'); lt.textContent = 'Later'; lt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); hideBanner() }); b.appendChild(lt)
+    document.body.appendChild(b)
+    return true
+  }
+  /* Empty states with Lucifer AstraX art + quick actions */
+  var STAR = '<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="vsFbG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38e8ff"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><circle cx="50" cy="50" r="36" fill="none" stroke="url(#vsFbG)" stroke-width="4" opacity=".55"/><circle cx="50" cy="50" r="24" fill="none" stroke="url(#vsFbG)" stroke-width="3" opacity=".35" stroke-dasharray="5 6"/><path d="M50 18 L58 42 L84 50 L58 58 L50 82 L42 58 L16 50 L42 42 Z" fill="url(#vsFbG)"/><circle cx="50" cy="50" r="5" fill="#fff"/></svg>'
+  function decorateEmpty(el, title, sub, actions) {
+    if (!el || el.getAttribute('data-fb-empty') === '1') return
+    el.setAttribute('data-fb-empty', '1'); css(); S.emptyStates++
+    var t = title || 'Kuch nahi mila'
+    el.innerHTML = STAR + '<div class="t"></div><div class="s"></div><div class="acts"></div>'
+    el.querySelector('.t').textContent = t; el.querySelector('.s').textContent = sub || 'Try another source, category ya search.'
+    var acts = el.querySelector('.acts')
+    ;(actions || [['Open Guide', function () { try { __luciferQuickGuide.open() } catch (e) { } }, true], ['Search channels', function () { try { __v.App.go('search') } catch (e) { } }, false], ['Add source', function () { try { __luciferSourceApi.open() } catch (e) { } }, false]]).forEach(function (a) {
+      var b = document.createElement('div'); b.className = 'qb' + (a[2] ? ' pri' : ''); b.setAttribute('data-f', ''); b.setAttribute('role', 'button'); b.textContent = a[0]; b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); try { a[1]() } catch (e) { } }); acts.appendChild(b)
+    })
+  }
+  function enhanceEmpties() {
+    var els = document.querySelectorAll('.vs-health-empty,.vs-src-empty,.vs-empty')
+    Array.prototype.forEach.call(els, function (e) { if (e.getAttribute('data-fb-empty') === '1') return; var txt = (e.textContent || ''); decorateEmpty(e, /favourite/i.test(txt) ? 'Abhi koi favourite nahi' : (/source|streambox/i.test(txt) ? 'Koi source nahi mila' : 'Kuch nahi mila'), txt.slice(0, 120) || undefined) })
+  }
+  function boot() { css(); setTimeout(function () { try { enhanceEmpties(); maybeWhatsNew() } catch (e) { } }, 1800); setInterval(function () { try { enhanceEmpties() } catch (e) { } }, 900) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+  window.__luciferFeedback = {
+    version: VERSION,
+    snack: snack,
+    openWhatsNew: openWhatsNew,
+    closeWhatsNew: closeWhatsNew,
+    showUpdate: showUpdate,
+    hideUpdate: hideBanner,
+    state: function () {
+      return {
+        snacks: S.snacks, undos: S.undos, whatsNewOpens: S.whatsNewOpens, banners: S.banners, emptyStates: S.emptyStates,
+        snackVisible: !!document.querySelector('.vs-fb-snack'), whatsNewOpen: !!document.querySelector('.vs-fb-whatsnew-bg'),
+        bannerVisible: !!document.querySelector('.vs-fb-banner'), emptyDecorated: document.querySelectorAll('[data-fb-empty="1"]').length,
+        seen: (function () { try { return localStorage.getItem(SEEN_KEY) || '' } catch (e) { return '' } })(),
+        contrastRules: (function () { try { var s = document.getElementById('vs-fb-style').textContent; return (s.match(/html\[data-vs-theme="light"\]/g) || []).length } catch (e) { return 0 } })(),
+      }
+    },
+    _test: { decorateEmpty: decorateEmpty, enhanceEmpties: enhanceEmpties, maybeWhatsNew: maybeWhatsNew, S: S },
+  }
+})();
+/* LUCIFER_FEEDBACK_END */
+
+/* LUCIFER_TVPOLISH_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  TV 10-foot Polish (shared TV overlay)
+ *  - Bigger glow focus ring · focus memory across screens · smooth D-pad scroll
+ *  - Remote key legend overlay (floating toggle)
+ *  - Larger Now/Next ticker + bigger channel logo tiles
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferTvPolishInstalled) return
+  window.__luciferTvPolishInstalled = true
+  var VERSION = '1.0', FOCUS_KEY = 'lucifer.tv.focusMemory', LEG_KEY = 'lucifer.tv.keyLegendOpen'
+  var S = { restores: 0, smoothScrolls: 0, nowNext: 0, logoTiles: 0, legendToggles: 0 }
+  var legendOpen = false; try { legendOpen = localStorage.getItem(LEG_KEY) === '1' } catch (e) { }
+  var lastScreen = null, lastFocus = null, restoreTimer = 0
+  function isTv() { try { return document.documentElement.classList.contains('vs-tv') || !window.luciferDesktop } catch (e) { return true } }
+  function css() {
+    if (document.getElementById('vs-tvpolish-style')) return
+    var st = document.createElement('style'); st.id = 'vs-tvpolish-style'
+    st.textContent = [
+      'html.vs-tv .focus,html.vs-tv [data-f].focus,html.vs-tv .srow.focus,html.vs-tv .vs-srcrow.focus,html.vs-tv .vs-qg-row:focus{outline:4px solid #38e8ff!important;outline-offset:3px!important;box-shadow:0 0 0 4px rgba(56,232,255,.85),0 0 36px rgba(56,232,255,.55)!important;transform:scale(1.025);transition:transform .14s ease,box-shadow .14s ease,outline-color .14s ease;border-radius:14px}',
+      'html.vs-tv .focus:focus-visible,html.vs-tv [data-f]:focus-visible{outline:4px solid #38e8ff!important;box-shadow:0 0 0 4px rgba(56,232,255,.85),0 0 36px rgba(56,232,255,.55)!important}',
+      'html.vs-tv,html.vs-tv .set-main,html.vs-tv .screen,html.vs-tv .vs-health-list,html.vs-tv .scroll{scroll-behavior:smooth}',
+      'html.vs-tv .vs-tv-ticker,html.vs-tv .hud .now,html.vs-tv .hud .next,html.vs-tv .screen.player .hud [class*="now"],html.vs-tv .screen.player .hud [class*="next"]{font-size:22px!important;line-height:1.25!important;font-weight:800!important;letter-spacing:.01em}',
+      'html.vs-tv .vs-tv-logotile,html.vs-tv .vs-qg-logo,html.vs-tv .vs-qg-logo .logo{width:88px!important;height:88px!important;border-radius:18px!important;box-shadow:0 8px 22px rgba(0,0,0,.35),0 0 0 2px rgba(255,255,255,.12)!important}',
+      '.vs-tv-legend-btn{position:fixed;left:22px;bottom:22px;z-index:10020;display:flex;align-items:center;gap:8px;padding:10px 18px;border-radius:999px;background:rgba(10,14,24,.86);color:#fff;font:800 15px/1.1 system-ui,"Segoe UI",Roboto,sans-serif;cursor:pointer;border:1px solid rgba(255,255,255,.18);box-shadow:0 10px 26px rgba(0,0,0,.35)}',
+      '.vs-tv-legend-btn:hover{background:#fff;color:#0a0d12}',
+      '.vs-tv-legend{position:fixed;left:22px;bottom:78px;z-index:10021;display:none;grid-template-columns:repeat(3,minmax(170px,1fr));gap:8px;padding:16px;border-radius:18px;background:rgba(10,14,24,.96);color:#f2f5fa;border:1px solid rgba(255,255,255,.14);box-shadow:0 22px 60px rgba(0,0,0,.55);font:600 14px/1.25 system-ui,"Segoe UI",Roboto,sans-serif;max-width:min(820px,90vw)}',
+      '.vs-tv-legend.on{display:grid}',
+      '.vs-tv-legend .row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,.06)}',
+      '.vs-tv-legend .k{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:28px;padding:0 8px;border-radius:8px;font-weight:850;font-size:12px;color:#04141a;background:#e7edf7}',
+      '.vs-tv-legend .k.red{background:#ff3b4f;color:#fff}.vs-tv-legend .k.green{background:#31d67b;color:#04141a}.vs-tv-legend .k.yellow{background:#ffd23f;color:#2a2100}.vs-tv-legend .k.blue{background:#4d8dff;color:#fff}',
+      '.vs-tv-legend .t{font-size:14px;font-weight:700}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function keyOf(el) {
+    if (!el) return ''
+    try {
+      var k = el.getAttribute('data-tvmem') || el.getAttribute('data-ap-key') || el.getAttribute('data-labs-act') || el.getAttribute('data-tab') || el.id || ''
+      if (!k) k = (el.getAttribute('aria-label') || el.getAttribute('title') || (el.textContent || '')).replace(/\s+/g, ' ').trim().slice(0, 46)
+      var cls = String(el.className || '').split(/\s+/).filter(function (c) { return c && c !== 'focus' })[0] || el.tagName
+      return cls + '::' + k
+    } catch (e) { return '' }
+  }
+  function findFocusEl(screen) {
+    if (!screen) return null
+    return screen.querySelector('.focus, [data-f].focus') || null
+  }
+  function tvActive() { try { if (isTv()) document.documentElement.classList.add('vs-tv') } catch (e) { } return isTv() }
+  function rememberAndRestore() {
+    var scr = document.querySelector('.screen'); if (!scr) return
+    var f = findFocusEl(scr)
+    if (f && scr === lastScreen) { var k = keyOf(f); if (k) { lastFocus = k; try { localStorage.setItem(FOCUS_KEY, k) } catch (e) { } } return }
+    if (scr !== lastScreen) {
+      var prev = lastScreen; lastScreen = scr
+      if (prev) {
+        var saved = lastFocus || (function () { try { return localStorage.getItem(FOCUS_KEY) || '' } catch (e) { return '' } })()
+        if (saved && !findFocusEl(scr)) {
+          if (restoreTimer) clearTimeout(restoreTimer)
+          restoreTimer = setTimeout(function () {
+            restoreTimer = 0
+            try {
+              var all = scr.querySelectorAll('[data-f], .srow, button, .card, .pill, .vs-lab-row, [role="button"]'), hit = null
+              for (var i = 0; i < all.length; i++) if (keyOf(all[i]) === saved) { hit = all[i]; break }
+              if (hit) { hit.classList.add('focus'); if (hit.focus) { try { hit.focus({ preventScroll: true }) } catch (e) { } } S.restores++; tvToast('Focus wapas: memory restored') }
+            } catch (e) { }
+          }, 220)
+        }
+      }
+      if (f) { var k2 = keyOf(f); if (k2) lastFocus = k2 }
+    }
+  }
+  function tvToast(text) { try { var old = document.querySelector('.vs-tvp-toast'); if (old) old.remove(); var t = document.createElement('div'); t.className = 'vs-tvp-toast'; t.style.cssText = 'position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:10030;background:rgba(10,14,24,.92);color:#fff;padding:8px 16px;border-radius:999px;font:700 13px/1.2 system-ui,sans-serif;pointer-events:none'; t.textContent = text; document.body.appendChild(t); setTimeout(function () { try { t.remove() } catch (e) { } }, 1300) } catch (e) { } }
+  /* smooth D-pad scroll: keep the focused row visible (viewport + any inner scroll container)
+     Registered on window capture so it runs before the app's key handlers (which can stop propagation). */
+  window.addEventListener('keydown', function (ev) {
+    try {
+      if (!tvActive()) return
+      var k = Number(ev.keyCode || ev.which || 0)
+      if (!((k >= 37 && k <= 40) || /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight)$/.test(String(ev.key || '')))) return
+      var ae = document.activeElement
+      if (ae && /^(input|textarea|select)$/i.test(ae.tagName || '')) return
+      var scr = document.querySelector('.screen'); var f = findFocusEl(scr) || (ae && scr && scr.contains(ae) ? ae : null)
+      if (!f || f === document.body) return
+      smoothReveal(f)
+    } catch (e) { }
+  }, true)
+  var lastRevealEl = null, lastRevealAt = 0
+  function smoothReveal(f) {
+    try {
+      var reduce = window.__luciferMotion && window.__luciferMotion.reduce && window.__luciferMotion.reduce()
+      f.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+      S.smoothScrolls++
+      lastRevealEl = f; lastRevealAt = Date.now()
+    } catch (e) { try { f.scrollIntoView() } catch (e2) { } }
+  }
+  /* Fallback that does not depend on key events: whenever a focused row leaves the
+     viewport or its scroll container, reveal it smoothly. */
+  function ensureFocusVisible() {
+    if (!tvActive()) return
+    var scr = document.querySelector('.screen'); var f = findFocusEl(scr)
+    if (!f) return
+    var r = f.getBoundingClientRect(), vw = window.innerWidth || 1920, vh = window.innerHeight || 1080
+    var visible = r.bottom > 4 && r.top < vh - 4 && r.right > 4 && r.left < vw - 4
+    if (visible) {
+      var p = f.parentElement
+      while (p && p !== document.body && p !== document.documentElement) {
+        var cs = getComputedStyle(p)
+        if (/(auto|scroll|hidden|clip)/.test(cs.overflowY + ' ' + cs.overflowX)) {
+          var pr = p.getBoundingClientRect()
+          if (r.bottom <= pr.top + 4 || r.top >= pr.bottom - 4 || r.right <= pr.left + 4 || r.left >= pr.right - 4) { visible = false; break }
+          if (r.top < pr.top || r.bottom > pr.bottom) { visible = false; break }
+        }
+        p = p.parentElement
+      }
+    }
+    if (visible) { if (lastRevealEl === f) lastRevealEl = null; return }
+    if (lastRevealEl === f && Date.now() - lastRevealAt < 900) return
+    smoothReveal(f)
+  }
+  function ensureLegend() {
+    if (!document.querySelector('.vs-tv-legend-btn')) {
+      var b = document.createElement('div'); b.className = 'vs-tv-legend-btn'; b.setAttribute('data-f', ''); b.setAttribute('role', 'button'); b.textContent = '🎮 Remote Keys'
+      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); toggleLegend() })
+      document.body.appendChild(b)
+    }
+    var l = document.querySelector('.vs-tv-legend')
+    if (!l) {
+      l = document.createElement('div'); l.className = 'vs-tv-legend'; l.id = 'vsTvKeyLegend'
+      var rows = [['▲▼◀▶', 'Move focus', ''], ['OK', 'Select / Play', ''], ['Back', 'Back / Close', ''], ['🔴', 'Red · Guide', 'red'], ['🟢', 'Green · Favourites', 'green'], ['🟡', 'Yellow · Multiview', 'yellow'], ['🔵', 'Blue · Sleep timer', 'blue'], ['CH+ / CH−', 'Next / Prev channel', ''], ['☰ Menu', 'Player More / options', ''], ['🏠 Home', 'Home screen', '']]
+      rows.forEach(function (r) { var d = document.createElement('div'); d.className = 'row'; var k = document.createElement('span'); k.className = 'k ' + r[2]; k.textContent = r[0]; var t = document.createElement('span'); t.className = 't'; t.textContent = r[1]; d.appendChild(k); d.appendChild(t); l.appendChild(d) })
+      document.body.appendChild(l)
+    }
+    l.classList.toggle('on', !!legendOpen)
+  }
+  function toggleLegend(v) { legendOpen = typeof v === 'boolean' ? v : !legendOpen; try { localStorage.setItem(LEG_KEY, legendOpen ? '1' : '0') } catch (e) { } S.legendToggles++; ensureLegend(); return legendOpen }
+  function decorateTickerAndTiles() {
+    if (!tvActive()) return
+    S.nowNext = 0; S.logoTiles = 0
+    try {
+      var hud = document.querySelector('.screen.player .hud') || document.querySelector('.screen.player')
+      if (hud) {
+        var els = hud.querySelectorAll('[class*="now"],[class*="next"], .vs-ap-epg, .chn, .vt')
+        Array.prototype.forEach.call(els, function (e) {
+          var tx = (e.textContent || '')
+          if (/now|next|up next|aage/i.test(tx) || /now|next/i.test(String(e.className || ''))) { e.classList.add('vs-tv-ticker'); S.nowNext++ }
+        })
+      }
+      var tiles = document.querySelectorAll('.vs-qg-logo, .vs-qg-logo .logo, [class*="ch-logo"], [class*="channel-logo"], .logo-tile')
+      Array.prototype.forEach.call(tiles, function (e) { if (!e.classList.contains('vs-tv-logotile')) e.classList.add('vs-tv-logotile'); S.logoTiles++ })
+    } catch (e) { /* ignore */ }
+  }
+  function tick() {
+    if (!tvActive()) return
+    try { ensureLegend() } catch (e) { }
+    try { rememberAndRestore() } catch (e) { }
+    try { ensureFocusVisible() } catch (e) { }
+    try { decorateTickerAndTiles() } catch (e) { }
+  }
+  function boot() { css(); ensureLegend(); tick(); setInterval(tick, 300) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+  window.__luciferTvPolish = {
+    version: VERSION,
+    toggleLegend: toggleLegend,
+    openLegend: function () { return toggleLegend(true) },
+    closeLegend: function () { return toggleLegend(false) },
+    state: function () {
+      return { tv: isTv(), restores: S.restores, smoothScrolls: S.smoothScrolls, nowNext: S.nowNext, logoTiles: S.logoTiles, legendOpen: !!legendOpen, legendEl: !!document.querySelector('.vs-tv-legend.on'), legendBtn: !!document.querySelector('.vs-tv-legend-btn'), focusMemory: lastFocus || '', saved: (function () { try { return localStorage.getItem(FOCUS_KEY) || '' } catch (e) { return '' } })() }
+    },
+    _test: { tick: tick, css: css, keyOf: keyOf, S: S },
+  }
+})();
+/* LUCIFER_TVPOLISH_END */
+
+/* LUCIFER_UPDATEXP_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Update Experience 2.0 (Desktop Windows overlay)
+ *  - Background download banner when update is downloaded + verified
+ *  - "Install on next restart" / "Restart & install" / "Remind later"
+ *  - Tracks playback and tells the main process — never restarts while watching
+ *  - Release notes from manifest shown in the ready card
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferUpdateXPInstalled) return
+  var api = window.luciferDesktop
+  if (!api || typeof api.installUpdate !== 'function') return // TV / Tizen builds no-op
+  window.__luciferUpdateXPInstalled = true
+  var VERSION = '1.0', REMIND_MS = 10 * 60 * 1000
+  var S = { readyShown: 0, scheduled: 0, deferred: 0, watchingChanges: 0, remindLater: 0 }
+  var info = null, banner = null, scheduled = false, installing = false, remindTimer = 0
+  var wasWatching = null
+
+  function css() {
+    if (document.getElementById('vs-uxp-style')) return
+    var st = document.createElement('style'); st.id = 'vs-uxp-style'
+    st.textContent = [
+      '#vsUxReady{position:fixed;right:18px;bottom:18px;z-index:10045;width:min(540px,calc(100vw - 36px));box-sizing:border-box;display:flex;flex-direction:column;gap:9px;padding:16px 18px;border-radius:20px;background:linear-gradient(150deg,rgba(56,232,255,.10),rgba(168,85,247,.08)),rgba(12,16,26,.97);color:#f4f6fb;border:1px solid rgba(56,232,255,.34);box-shadow:0 20px 55px rgba(0,0,0,.55);font:500 13px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;animation:vsUxpIn .22s cubic-bezier(.2,1.2,.3,1) both}',
+      '@keyframes vsUxpIn{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}',
+      '#vsUxReady .vs-uxp-kicker{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;color:#38e8ff}',
+      '#vsUxReady .vs-uxp-dot{width:8px;height:8px;border-radius:50%;background:#38e8ff;box-shadow:0 0 10px #38e8ff}',
+      '#vsUxReady .vs-uxp-title{font-size:17px;font-weight:850;line-height:1.2;color:#fff}',
+      '#vsUxReady .vs-uxp-meta{font-size:12px;color:#9aa6ba}',
+      '#vsUxReady .vs-uxp-notes{font-size:12px;color:#c8d1e0;line-height:1.42;max-height:84px;overflow:auto;white-space:pre-line;padding-right:4px}',
+      '#vsUxReady .vs-uxp-status{font-size:12px;font-weight:650;color:#ffd23f;min-height:0}',
+      '#vsUxReady .vs-uxp-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}',
+      '#vsUxReady .vs-uxp-btn{padding:9px 14px;border-radius:11px;background:rgba(255,255,255,.08);color:#f4f6fb;font:750 13px/1.1 system-ui,"Segoe UI",sans-serif;cursor:pointer;border:1px solid rgba(255,255,255,.12);white-space:nowrap}',
+      '#vsUxReady .vs-uxp-btn:hover{background:rgba(255,255,255,.15)}',
+      '#vsUxReady .vs-uxp-btn.pri{background:#38e8ff;color:#04141a;border-color:transparent}',
+      '#vsUxReady .vs-uxp-btn.pri:hover{background:#fff}',
+      '#vsUxReady .vs-uxp-btn.disabled{opacity:.5;pointer-events:none}',
+      '#vsUxReady .vs-uxp-playing{padding:3px 9px;border-radius:999px;background:rgba(255,77,109,.18);color:#ff8fa3;font-size:10.5px;font-weight:800;letter-spacing:.04em}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+
+  function isWatchingNow() {
+    try {
+      if (window.__v && window.__v.App && window.__v.App.name === 'player') return true
+      var mini = document.querySelector('.vs-mini video')
+      if (mini && !mini.paused && !mini.ended) return true
+      var vids = document.querySelectorAll('.screen.player video')
+      for (var i = 0; i < vids.length; i++) { if (!vids[i].paused && !vids[i].ended && vids[i].readyState >= 1) return true }
+    } catch (e) { }
+    return false
+  }
+  function tickActivity() {
+    var w = isWatchingNow()
+    if (w !== wasWatching) {
+      wasWatching = w; S.watchingChanges++
+      try { api.setUpdateActivity(w) } catch (e) { }
+      refreshButtons()
+    }
+  }
+  function setStatus(text) { try { var s = document.querySelector('#vsUxReady .vs-uxp-status'); if (s) s.textContent = String(text || '') } catch (e) { } }
+  function refreshButtons() {
+    if (!banner) return
+    var restart = banner.querySelector('[data-uxp="now"]')
+    var schedule = banner.querySelector('[data-uxp="next"]')
+    var watching = isWatchingNow()
+    var badge = banner.querySelector('.vs-uxp-playing')
+    if (restart) {
+      restart.classList.toggle('disabled', !!(scheduled || installing || watching))
+      restart.textContent = installing ? 'Installing…' : (scheduled ? 'Scheduled' : (watching ? 'Restart after playback' : 'Restart & install'))
+      restart.title = watching ? 'Playback chal raha hai — pehle playback band karein ya Install on next restart chunein' : ''
+    }
+    if (schedule) {
+      schedule.classList.toggle('disabled', !!(scheduled || installing))
+      schedule.textContent = scheduled ? 'Install on next restart set' : 'Install on next restart'
+    }
+    if (watching && badge) badge.style.display = 'inline-block'
+    else if (badge) badge.style.display = 'none'
+  }
+  function hideBanner() {
+    if (remindTimer) { clearTimeout(remindTimer); remindTimer = 0 }
+    if (banner && banner.parentNode) banner.parentNode.removeChild(banner)
+    banner = null
+  }
+  function showBanner(nextInfo) {
+    if (nextInfo && typeof nextInfo === 'object') info = nextInfo
+    if (!info || !info.version) return false
+    css(); hideBanner(); S.readyShown++
+    banner = document.createElement('div'); banner.id = 'vsUxReady'; banner.setAttribute('role', 'status')
+    var kicker = document.createElement('div'); kicker.className = 'vs-uxp-kicker'
+    kicker.innerHTML = '<i class="vs-uxp-dot"></i>UPDATE READY · DOWNLOADED &amp; VERIFIED'
+    var playing = document.createElement('span'); playing.className = 'vs-uxp-playing'; playing.textContent = 'PLAYBACK ACTIVE'; playing.style.display = 'none'; kicker.appendChild(playing)
+    banner.appendChild(kicker)
+    var title = document.createElement('div'); title.className = 'vs-uxp-title'; title.textContent = 'Lucifer AstraX ' + String(info.version) + ' ready to install'
+    banner.appendChild(title)
+    var meta = document.createElement('div'); meta.className = 'vs-uxp-meta'
+    var mb = Number(info.size) > 0 ? (Number(info.size) >= 1048576 ? (Number(info.size) / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(Number(info.size) / 1024)) + ' KB') : ''
+    meta.textContent = 'Aapke paas ' + (info.current || '') + ' hai' + (mb ? ' · ' + mb + ' background me download ho gaya' : '') + ' · abhi restart nahi hoga'
+    banner.appendChild(meta)
+    var notes = document.createElement('div'); notes.className = 'vs-uxp-notes'
+    notes.textContent = String(info.notes || 'Update downloaded and verified. Install on next restart or restart now.').replace(/\s+\n/g, '\n').trim().slice(0, 700)
+    banner.appendChild(notes)
+    var status = document.createElement('div'); status.className = 'vs-uxp-status'; banner.appendChild(status)
+    var actions = document.createElement('div'); actions.className = 'vs-uxp-actions'
+    var next = document.createElement('div'); next.className = 'vs-uxp-btn pri'; next.setAttribute('data-uxp', 'next'); next.setAttribute('role', 'button'); next.setAttribute('tabindex', '0'); next.textContent = scheduled ? 'Install on next restart set' : 'Install on next restart'
+    next.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation(); if (scheduled || installing) return
+      setStatus('Scheduling install on next restart…')
+      Promise.resolve(api.installUpdate({ mode: 'next-restart' })).then(function (r) {
+        if (!r || !r.ok) { setStatus((r && r.error) || 'Could not schedule install'); return }
+        scheduled = true; S.scheduled++; setStatus('Install on next restart set — app band hote hi update install hoga.'); refreshButtons()
+      }).catch(function (e) { setStatus(String((e && e.message) || 'Could not schedule install')) })
+    })
+    var now = document.createElement('div'); now.className = 'vs-uxp-btn'; now.setAttribute('data-uxp', 'now'); now.setAttribute('role', 'button'); now.setAttribute('tabindex', '0'); now.textContent = 'Restart & install'
+    now.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation(); if (installing || scheduled) return
+      setStatus('Installing update — app restart ho raha hai…')
+      Promise.resolve(api.installUpdate({ mode: 'now' })).then(function (r) {
+        if (r && r.ok) { installing = true; setStatus('Installing update — app restart ho raha hai…'); refreshButtons(); return }
+        if (r && r.deferred) { S.deferred++; setStatus('Playback chal raha hai — restart nahi kiya. Pehle playback band karein ya “Install on next restart” chunein.'); refreshButtons(); return }
+        setStatus((r && r.error) || 'Could not install update'); refreshButtons()
+      }).catch(function (e) { setStatus(String((e && e.message) || 'Could not install update')); refreshButtons() })
+    })
+    var later = document.createElement('div'); later.className = 'vs-uxp-btn'; later.setAttribute('data-uxp', 'later'); later.setAttribute('role', 'button'); later.setAttribute('tabindex', '0'); later.textContent = 'Remind later'
+    later.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation(); S.remindLater++; hideBanner()
+      if (!scheduled && !installing) remindTimer = setTimeout(function () { remindTimer = 0; try { if (!banner && info && !scheduled && !installing) showBanner(info) } catch (e) { } }, REMIND_MS)
+    })
+    actions.appendChild(next); actions.appendChild(now); actions.appendChild(later)
+    banner.appendChild(actions)
+    document.body.appendChild(banner)
+    refreshButtons()
+    return true
+  }
+
+  function handleReady(nextInfo) {
+    if (!nextInfo || !nextInfo.version) return
+    info = nextInfo; scheduled = false; installing = false
+    showBanner(info)
+  }
+
+  try {
+    if (typeof api.onUpdateReady === 'function') api.onUpdateReady(handleReady)
+    if (typeof api.onUpdateScheduled === 'function') api.onUpdateScheduled(function () { scheduled = true; S.scheduled++; setStatus('Install on next restart set — app band hote hi update install hoga.'); refreshButtons() })
+    if (typeof api.getUpdateState === 'function') {
+      Promise.resolve(api.getUpdateState()).then(function (st) {
+        if (!st) return
+        if (st.ready && st.installerReady) { info = st.ready; scheduled = !!st.waitingForRestart; showBanner(info) }
+      }).catch(function () { })
+    }
+  } catch (e) { }
+  setInterval(tickActivity, 800); tickActivity()
+
+  window.__luciferUpdateXP = {
+    version: VERSION,
+    state: function () {
+      return { ready: info, banner: !!banner, scheduled: scheduled, installing: installing, watching: wasWatching === true, actions: S }
+    },
+    hide: hideBanner,
+    _test: { showBanner: showBanner, hideBanner: hideBanner, isWatchingNow: isWatchingNow, tickActivity: tickActivity, refreshButtons: refreshButtons, setScheduled: function (v) { scheduled = !!v; refreshButtons() }, S: S },
+  }
+})();
+/* LUCIFER_UPDATEXP_END */
+
+/* LUCIFER_SAFEDIAG_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Safe Mode + Crash Diagnostics (Windows desktop overlay)
+ *  - 2 startup crashes (before healthy boot) -> Safe Mode (visual extras off)
+ *  - Safe Mode banner + Settings > Diagnostics & Safe Mode panel
+ *  - Export diagnostics JSON (copy / save) with tokens, URLs and storage values stripped
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferSafeDiagInstalled) return
+  var api = window.luciferDesktop
+  if (!api || typeof api.safeMode !== 'function') return // desktop-only
+  window.__luciferSafeDiagInstalled = true
+  var VERSION = '1.0'
+  var START_CLASS = 'vs-safe-mode'
+  var safeInfo = { active: false, failures: 0 }
+  try { safeInfo = api.safeMode() || safeInfo } catch (e) { }
+  var safeActive = !!(safeInfo && safeInfo.active)
+  var reportCache = ''
+  var panelBg = null
+  var banner = null
+  var S = { captured: 0, reports: 0, copies: 0, downloads: 0, healthySent: false, panelOpens: 0 }
+
+  /* ---------- error capture (page world, sanitized before storing) ---------- */
+  window.__luciferErrors = Array.isArray(window.__luciferErrors) ? window.__luciferErrors : []
+  function sanitize(input) {
+    var s = String(input == null ? '' : input)
+    s = s.replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/g, '[jwt]')
+    s = s.replace(/https?:\/\/[^\s"'<>]+/gi, '[url]')
+    s = s.replace(/((?:__hdnea__|token|access_token|expires?|exp|key|password|secret|sig|signature)=)([^&\s;"'<>]+)/gi, '$1[redacted]')
+    s = s.replace(/\b[0-9a-f]{24,}\b/gi, '[redacted]')
+    s = s.replace(/\b[A-Za-z0-9+\/_-]{32,}={0,2}\b/g, '[redacted]')
+    return s.slice(0, 420)
+  }
+  function captureError(kind, message, source, line) {
+    try {
+      var entry = { at: new Date().toISOString(), kind: String(kind || 'error'), message: sanitize(message), source: sanitize(source || '').slice(0, 120), line: Number(line) || 0 }
+      window.__luciferErrors.push(entry)
+      if (window.__luciferErrors.length > 40) window.__luciferErrors.splice(0, window.__luciferErrors.length - 40)
+      S.captured++
+    } catch (e) { /* ignore */ }
+  }
+  window.addEventListener('error', function (ev) {
+    try {
+      var msg = (ev && (ev.message || (ev.error && ev.error.message))) || ''
+      if (!msg && ev && ev.target && ev.target.tagName) msg = ev.target.tagName + ' failed to load'
+      captureError('error', msg, (ev && (ev.filename || (ev.target && ev.target.src))) || '', ev && ev.lineno)
+    } catch (e) { }
+  }, true)
+  window.addEventListener('unhandledrejection', function (ev) {
+    try {
+      var r = ev && ev.reason
+      captureError('unhandledrejection', (r && (r.stack || r.message)) || r || 'Unhandled rejection')
+    } catch (e) { }
+  })
+
+  /* ---------- styles ---------- */
+  function css() {
+    if (document.getElementById('vs-sd-style')) return
+    var st = document.createElement('style'); st.id = 'vs-sd-style'
+    st.textContent = [
+      'html.vs-safe-mode *{animation:none!important;transition:none!important;scroll-behavior:auto!important}',
+      'html.vs-safe-mode .vs-home-disc,html.vs-safe-mode .vs-ch-tint,html.vs-safe-mode .vs-mood-wrap,html.vs-safe-mode .vs-mv-ghost,html.vs-safe-mode .vs-pi-float,html.vs-safe-mode .vs-mini,html.vs-safe-mode .vs-ch-navpill,html.vs-safe-mode .vs-tv-legend-btn,html.vs-safe-mode .vs-tv-legend{display:none!important}',
+      'html.vs-safe-mode .screen:not(.player){background-image:none!important}',
+      '#vsSafeModeBanner{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10070;display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:min(1100px,94vw);box-sizing:border-box;padding:11px 16px;border-radius:16px;background:rgba(20,14,6,.96);color:#ffe9c2;border:1px solid rgba(255,190,70,.55);box-shadow:0 16px 40px rgba(0,0,0,.5);font:600 13px/1.35 system-ui,"Segoe UI",Roboto,sans-serif}',
+      '#vsSafeModeBanner .t{font-weight:850;color:#ffd23f;letter-spacing:.04em}',
+      '#vsSafeModeBanner .vs-sd-mini{padding:7px 12px;border-radius:10px;background:rgba(255,255,255,.1);color:#fff;cursor:pointer;font-weight:750;font-size:12px;border:1px solid rgba(255,255,255,.16)}',
+      '#vsSafeModeBanner .vs-sd-mini.pri{background:#ffd23f;color:#231800;border-color:transparent}',
+      '#vsSafeModeBanner .vs-sd-mini:hover{background:rgba(255,255,255,.18)}',
+      '#vsSdBg{position:fixed;inset:0;z-index:10080;background:rgba(4,6,12,.74);display:flex;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(4px)}',
+      '#vsSdCard{width:min(760px,94vw);max-height:88vh;overflow:auto;border-radius:24px;padding:26px 28px 22px;background:linear-gradient(155deg,rgba(255,210,63,.07),rgba(168,85,247,.06)),var(--surface,#141824);color:var(--text,#fff);border:1px solid var(--hair,rgba(255,255,255,.12));box-shadow:0 30px 80px rgba(0,0,0,.55)}',
+      '#vsSdCard .k{font-size:11px;font-weight:850;letter-spacing:.14em;color:#38e8ff;text-transform:uppercase}',
+      '#vsSdCard h3{font-size:25px;font-weight:850;margin:6px 0 6px}',
+      '#vsSdCard .lead{font-size:13.5px;color:var(--muted,#9aa3b2);line-height:1.45;margin-bottom:14px}',
+      '#vsSdCard .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}',
+      '#vsSdCard .cell{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);font-size:12px;line-height:1.4}',
+      '#vsSdCard .cell b{display:block;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#9aa3b2);margin-bottom:2px}',
+      '#vsSdCard pre{margin:10px 0 14px;padding:12px 14px;border-radius:12px;background:rgba(0,0,0,.32);color:#cfe3f5;font:11.5px/1.4 Consolas,"Roboto Mono",monospace;max-height:190px;overflow:auto;white-space:pre-wrap;word-break:break-word}',
+      '#vsSdCard .acts{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end}',
+      '#vsSdCard .b{padding:10px 15px;border-radius:11px;background:rgba(255,255,255,.09);color:#fff;font-weight:750;font-size:13px;cursor:pointer;border:1px solid rgba(255,255,255,.12)}',
+      '#vsSdCard .b:hover{background:rgba(255,255,255,.16)}',
+      '#vsSdCard .b.pri{background:#38e8ff;color:#04141a;border-color:transparent}',
+      '#vsSdCard .b.warn{background:rgba(255,210,63,.16);color:#ffd23f;border-color:rgba(255,210,63,.4)}',
+      '#vsSdToast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:10090;padding:10px 16px;border-radius:999px;background:rgba(10,14,24,.95);color:#fff;font:700 13px system-ui,sans-serif;border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 30px rgba(0,0,0,.45)}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function toast(msg) {
+    try { var old = document.getElementById('vsSdToast'); if (old) old.remove(); var t = document.createElement('div'); t.id = 'vsSdToast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { try { t.remove() } catch (e) { } }, 2200) } catch (e) { }
+  }
+
+  /* ---------- diagnostics report ---------- */
+  function moduleFlags() {
+    var out = {}
+    out.motion = !!(window.__luciferMotion)
+    out.linkExpiry = !!(window.__luciferLinkExpiry)
+    out.expiryUi = !!(window.__luciferExpiryUI)
+    out.homeDiscovery = !!(window.__luciferHomeDisc)
+    out.playerInteractions = !!(window.__luciferPlayerInteractions)
+    out.guideEnhancements = !!(window.__luciferGuideEnh)
+    out.feedback = !!(window.__luciferFeedback)
+    out.tvPolish = !!(window.__luciferTvPolish)
+    out.updateExperience = !!(window.__luciferUpdateXP)
+    out.chameleon = !!(window.__luciferChameleon)
+    out.labs = !!(window.__luciferLabs)
+    out.remote = !!(window.__luciferRemote)
+    out.party = !!(window.__luciferParty)
+    out.doctor = !!(window.__luciferTuner)
+    return out
+  }
+  async function buildReport() {
+    var meta = {}
+    try { if (typeof api.diagnosticsMeta === 'function') meta = (await api.diagnosticsMeta()) || {} } catch (e) { }
+    var upd = null
+    try { if (typeof api.getUpdateState === 'function') upd = await api.getUpdateState() } catch (e) { }
+    var appName = ''
+    try { appName = (window.__v && window.__v.App && window.__v.App.name) || '' } catch (e) { }
+    var ver = (window.__v && window.__v.version) || ''
+    var platform = meta.platform || 'win32'
+    var updBrief = null
+    if (upd && typeof upd === 'object') updBrief = { downloading: !!upd.downloading, installerReady: !!upd.installerReady, installOnQuit: !!upd.installOnQuit, watching: !!upd.watching, current: String(upd.current || ''), readyVersion: upd.ready ? String(upd.ready.version || '') : '' }
+    var report = {
+      schema: 'lucifer.diagnostics.v1',
+      generatedAt: new Date().toISOString(),
+      app: { name: 'Lucifer AstraX', version: String(meta.version || ver || ''), platform: platform, arch: String(meta.arch || ''), electron: String(meta.electron || ''), node: String(meta.node || ''), tvMode: !api },
+      boot: { screen: String(appName || ''), viewport: (window.innerWidth || 0) + 'x' + (window.innerHeight || 0), safeMode: safeActive || !!(meta.safeMode && meta.safeMode.active), failures: Number((meta.safeMode && meta.safeMode.failures) || safeInfo.failures) || 0, starts: Number((meta.safeMode && meta.safeMode.starts) || safeInfo.starts) || 0, lastCrash: (meta.safeMode && meta.safeMode.lastCrash) || safeInfo.lastCrash || null, lastHealthyAt: Number((meta.safeMode && meta.safeMode.lastHealthyAt) || safeInfo.lastHealthyAt) || 0 },
+      modules: moduleFlags(),
+      storageKeys: (function () { try { return Object.keys(localStorage).sort().slice(0, 80) } catch (e) { return [] } })(),
+      errors: (window.__luciferErrors || []).slice(-30),
+      update: updBrief,
+      privacy: 'No tokens, stream URLs, cookies or storage values are included in this report.',
+    }
+    return report
+  }
+  async function reportText() {
+    var r = await buildReport()
+    reportCache = JSON.stringify(r, null, 2)
+    S.reports++
+    return reportCache
+  }
+  async function copyReport() {
+    var text = await reportText()
+    var ok = false
+    try { if (typeof api.copyText === 'function') ok = await api.copyText(text) } catch (e) { }
+    if (!ok) { try { await navigator.clipboard.writeText(text); ok = true } catch (e) { } }
+    S.copies++
+    toast(ok ? 'Diagnostics copied — no tokens/URLs included' : 'Could not copy diagnostics')
+    return { ok: !!ok, length: text.length }
+  }
+  async function downloadReport() {
+    var text = await reportText()
+    try {
+      var blob = new Blob([text], { type: 'application/json' })
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob)
+      var d = new Date(); var stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0')
+      a.download = 'lucifer-diagnostics-' + stamp + '.json'
+      document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove() } catch (e) { } }, 800)
+      S.downloads++
+      toast('Diagnostics JSON saved to Downloads')
+      return { ok: true, length: text.length }
+    } catch (e) { toast('Could not save diagnostics'); return { ok: false, error: String((e && e.message) || e) } }
+  }
+
+  /* ---------- Safe Mode banner ---------- */
+  function showBanner() {
+    if (!safeActive || banner) return
+    css()
+    document.documentElement.classList.add(START_CLASS)
+    banner = document.createElement('div'); banner.id = 'vsSafeModeBanner'; banner.setAttribute('role', 'status')
+    var t = document.createElement('span'); t.className = 't'; t.textContent = '⚠ SAFE MODE'; banner.appendChild(t)
+    var msg = document.createElement('span'); msg.textContent = 'Visual extras off — 2 startup crashes detect hue. App normal chal raha hai.'; banner.appendChild(msg)
+    var diag = document.createElement('span'); diag.className = 'vs-sd-mini'; diag.setAttribute('role', 'button'); diag.setAttribute('data-f', ''); diag.textContent = 'Diagnostics'; diag.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); openPanel() }); banner.appendChild(diag)
+    var exit = document.createElement('span'); exit.className = 'vs-sd-mini pri'; exit.setAttribute('role', 'button'); exit.setAttribute('data-f', ''); exit.textContent = 'Exit Safe Mode & Reload'; exit.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); exitSafeMode() }); banner.appendChild(exit)
+    document.body.appendChild(banner)
+  }
+  async function exitSafeMode() {
+    try { if (typeof api.exitSafeMode === 'function') await api.exitSafeMode() } catch (e) { }
+    safeActive = false
+    try { document.documentElement.classList.remove(START_CLASS) } catch (e) { }
+    if (banner) { try { banner.remove() } catch (e) { } banner = null }
+    reportCache = ''
+    try { location.reload() } catch (e) { }
+    return { ok: true }
+  }
+
+  /* ---------- diagnostics panel ---------- */
+  function closePanel() { if (panelBg) { try { panelBg.remove() } catch (e) { } } panelBg = null }
+  async function openPanel() {
+    css(); closePanel(); S.panelOpens++
+    var text = await reportText()
+    var report = {}; try { report = JSON.parse(text) } catch (e) { }
+    panelBg = document.createElement('div'); panelBg.id = 'vsSdPanel'; panelBg.setAttribute('role', 'dialog'); panelBg.setAttribute('aria-modal', 'true')
+    panelBg.style.cssText = 'position:fixed;inset:0;z-index:10080;background:rgba(4,6,12,.74);display:flex;align-items:center;justify-content:center;padding:24px'
+    var card = document.createElement('div'); card.className = 'vs-sd-card'; card.style.cssText = 'width:min(760px,94vw);max-height:88vh;overflow:auto;border-radius:24px;padding:26px 28px 22px;background:linear-gradient(155deg,rgba(255,210,63,.07),rgba(168,85,247,.06)),var(--surface,#141824);color:var(--text,#fff);border:1px solid var(--hair,rgba(255,255,255,.12));box-shadow:0 30px 80px rgba(0,0,0,.55);font:500 13px/1.45 system-ui,"Segoe UI",Roboto,sans-serif'
+    var k = document.createElement('div'); k.textContent = 'SAFE MODE + CRASH DIAGNOSTICS'; k.style.cssText = 'font-size:11px;font-weight:850;letter-spacing:.14em;color:#38e8ff'; card.appendChild(k)
+    var h = document.createElement('h3'); h.textContent = 'Diagnostics & Safe Mode'; h.style.cssText = 'font-size:25px;font-weight:850;margin:6px 0 6px;color:var(--text,#fff)'; card.appendChild(h)
+    var lead = document.createElement('div'); lead.textContent = 'Crash-safe startup report copy ya save karein. Report me tokens, stream URLs, cookies ya storage values nahi jaate.'; lead.style.cssText = 'font-size:13.5px;color:var(--muted,#9aa3b2);line-height:1.45;margin-bottom:14px'; card.appendChild(lead)
+    var grid = document.createElement('div'); grid.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px'
+    var cells = [
+      ['Version', (report.app && report.app.version) || ''],
+      ['Safe Mode', safeActive ? 'ACTIVE (this launch)' : 'Off'],
+      ['Startup crash streak', String((report.boot && report.boot.failures) || 0) + ' / 2'],
+      ['Captured errors', String((report.errors || []).length)],
+    ]
+    cells.forEach(function (c) {
+      var d = document.createElement('div'); d.style.cssText = 'padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);font-size:12px;line-height:1.4;color:var(--text,#fff)'
+      var b = document.createElement('b'); b.textContent = c[0]; b.style.cssText = 'display:block;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#9aa3b2);margin-bottom:2px'
+      var v = document.createElement('span'); v.textContent = c[1]
+      d.appendChild(b); d.appendChild(v); grid.appendChild(d)
+    })
+    card.appendChild(grid)
+    var pre = document.createElement('pre'); pre.textContent = text.slice(0, 3200); pre.style.cssText = 'margin:10px 0 14px;padding:12px 14px;border-radius:12px;background:rgba(0,0,0,.32);color:#cfe3f5;font:11.5px/1.4 Consolas,"Roboto Mono",monospace;max-height:190px;overflow:auto;white-space:pre-wrap;word-break:break-word'; card.appendChild(pre)
+    var acts = document.createElement('div'); acts.style.cssText = 'display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end'
+    function btn(label, cls, fn) { var b = document.createElement('span'); b.className = 'vs-sd-b'; b.setAttribute('role', 'button'); b.setAttribute('tabindex', '0'); b.setAttribute('data-f', ''); b.textContent = label; b.style.cssText = 'padding:10px 15px;border-radius:11px;background:rgba(255,255,255,.09);color:#fff;font-weight:750;font-size:13px;cursor:pointer;border:1px solid rgba(255,255,255,.12)' + (cls === 'pri' ? ';background:#38e8ff;color:#04141a;border-color:transparent' : (cls === 'warn' ? ';background:rgba(255,210,63,.16);color:#ffd23f;border-color:rgba(255,210,63,.4)' : '')); b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); fn() }); acts.appendChild(b); return b }
+    btn('Copy report', 'pri', function () { copyReport() })
+    btn('Save JSON', '', function () { downloadReport() })
+    if (safeActive) btn('Exit Safe Mode & Reload', 'warn', function () { closePanel(); exitSafeMode() })
+    btn('Close', '', closePanel)
+    card.appendChild(acts)
+    panelBg.appendChild(card); document.body.appendChild(panelBg)
+    panelBg.addEventListener('click', function (ev) { if (ev.target === panelBg) closePanel() })
+    return true
+  }
+
+  /* ---------- Settings row ---------- */
+  function ensureSettingsRow() {
+    try {
+      var main = document.querySelector('.set-main'); if (!main) return
+      var h1 = main.querySelector('h1'); if (!h1 || (h1.textContent || '').trim() !== 'Library') return
+      if (main.querySelector('[data-vs-safediag-row]')) return
+      var rows = main.querySelectorAll('.srow'); if (!rows.length) return
+      var anchor = main.querySelector('[data-luc-ch-row]') || rows[0]
+      var row = anchor.cloneNode(true)
+      row.setAttribute('data-vs-safediag-row', '1'); row.setAttribute('data-f', ''); row.classList.remove('focus')
+      var lb = row.querySelector('.lb'), ds = row.querySelector('.ds'), vv = row.querySelector('.v')
+      if (lb) lb.textContent = 'Diagnostics & Safe Mode'
+      if (ds) ds.textContent = 'Crash report copy/save (no tokens) · Safe Mode recovery'
+      if (vv) { vv.textContent = safeActive ? 'Safe Mode' : 'Open'; vv.style.display = '' }
+      row.addEventListener('click', function () { try { openPanel() } catch (e) { } })
+      anchor.parentNode.insertBefore(row, anchor.nextSibling)
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---------- boot ---------- */
+  function boot() {
+    css()
+    if (safeActive) showBanner()
+    // Delayed health signal only: startup crashes before 4.5s stay "pending"
+    // and count toward Safe Mode on the next launch.
+    setTimeout(function () {
+      try { if (api.reportHealthy) { api.reportHealthy(); S.healthySent = true } } catch (e) { }
+    }, 4500)
+    setInterval(function () { try { ensureSettingsRow() } catch (e) { } }, 900)
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+
+  window.__luciferSafeDiag = {
+    version: VERSION,
+    safeMode: safeActive,
+    bootInfo: safeInfo,
+    state: function () { return { safeMode: safeActive, banner: !!banner, panel: !!panelBg, errors: (window.__luciferErrors || []).length, actions: S, healthySent: S.healthySent } },
+    report: buildReport,
+    reportText: reportText,
+    copyReport: copyReport,
+    downloadReport: downloadReport,
+    openPanel: openPanel,
+    closePanel: closePanel,
+    exitSafeMode: exitSafeMode,
+    _test: { sanitize: sanitize, captureError: captureError, moduleFlags: moduleFlags, ensureSettingsRow: ensureSettingsRow },
+  }
+})();
+/* LUCIFER_SAFEDIAG_END */
+
+/* LUCIFER_QUICKWINS_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Quick Wins Pack (shared Desktop / TV overlay)
+ *  - Accessibility: 125%/150% text presets, High Contrast, colour-blind-safe palette,
+ *    ARIA labels, focus sounds (TV/remote feel)
+ *  - Full Light Theme audit for overlay modules
+ *  - Local watch stats: total time, top channels, data usage (device-only)
+ *  - Bulk M3U tools: duplicate/dead cleanup, name cleanup, reorder, export/import
+ *  - Per-channel memory: volume/mute + aspect restored per channel (audio track
+ *    memory already provided by Astra Player); Guide quick filter/info note
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferQuickWinsInstalled) return
+  window.__luciferQuickWinsInstalled = true
+  var VERSION = '1.0'
+  var A11Y_KEY = 'lucifer.a11y.v1', STATS_KEY = 'lucifer.watchstats.v1', MEM_KEY = 'lucifer.perChannel.v1'
+  var DEFAULT_A11Y = { highContrast: false, cbSafe: false, focusSounds: true }
+  var S = { soundTicks: 0, memoryRestores: 0, memorySaves: 0, statsTicks: 0, statsSaved: 0, m3uScans: 0, m3uExports: 0, imports: 0, sleepFades: 0, sleepRestores: 0, guideInfoUpdates: 0, categoryChips: 0 }
+  function load(key, fallback) { try { var v = JSON.parse(localStorage.getItem(key) || 'null'); return v && typeof v === 'object' ? v : fallback } catch (e) { return fallback } }
+  function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)) } catch (e) { } }
+  var a11y = Object.assign({}, DEFAULT_A11Y, load(A11Y_KEY, {}))
+  var stats = Object.assign({ totalSec: 0, totalBytes: 0, estimated: false, channels: {}, updatedAt: 0 }, load(STATS_KEY, {}))
+  if (!stats.channels || typeof stats.channels !== 'object') stats.channels = {}
+  var mem = load(MEM_KEY, {})
+  if (!mem || typeof mem !== 'object') mem = {}
+
+  /* ------------------------------ Accessibility + Light theme CSS ------------------------------ */
+  function css() {
+    if (document.getElementById('vs-qw-style')) return
+    var st = document.createElement('style'); st.id = 'vs-qw-style'
+    st.textContent = [
+      /* High contrast */
+      'html.vs-a11y-contrast{--text:#ffffff!important;--text2:#f2f2f2!important;--muted:#d4d4d4!important;--dim:#c8c8c8!important;--hair:rgba(255,255,255,.42)!important;--fill:rgba(255,255,255,.18)!important;--surface:#000000!important;--surface2:#101010!important;--bg:#000000!important;--accent:#ffd400!important;--accent2:#00e5ff!important;--accent-dk:#b39200!important;--ch-a:255,212,0!important;--ch-b:0,229,255!important}',
+      'html.vs-a11y-contrast .screen:not(.player){background:#000!important;background-image:none!important}',
+      'html.vs-a11y-contrast .screen:not(.player) .card,html.vs-a11y-contrast .screen:not(.player) .panel,html.vs-a11y-contrast .screen:not(.player) .srow,html.vs-a11y-contrast .screen:not(.player) .btn,html.vs-a11y-contrast .screen:not(.player) .pill,html.vs-a11y-contrast .vs-disc-hero,html.vs-a11y-contrast .vs-disc-card,html.vs-a11y-contrast .vs-disc-pick,html.vs-a11y-contrast .vs-health-row,html.vs-a11y-contrast .vs-lab-row,html.vs-a11y-contrast .vs-qw-card,html.vs-a11y-contrast .vs-fb-empty{border-color:rgba(255,255,255,.55)!important;background-color:#0a0a0a!important;background-image:none!important}',
+      'html.vs-a11y-contrast .focus,html.vs-a11y-contrast [data-f].focus{outline:4px solid #ffd400!important;outline-offset:3px!important;box-shadow:0 0 0 5px rgba(255,212,0,.45)!important}',
+      'html.vs-a11y-contrast .vs-disc-card .nm,html.vs-a11y-contrast .vs-disc-pick .nm,html.vs-a11y-contrast .vs-disc-title,html.vs-a11y-contrast .vs-disc-sec-h{color:#fff!important}',
+      /* Colour-blind safe palette (blue/orange/yellow — Okabe-Ito inspired) */
+      'html.vs-a11y-cb{--live:#ff8c1a!important;--star:#ffe600!important;--accent:#0072b2!important;--accent2:#56b4e9!important;--accent-dk:#004c78!important}',
+      'html.vs-a11y-cb .vs-exp-pill.good,html.vs-a11y-cb .vs-pi-dot.good,html.vs-a11y-cb .vs-health-badge.good{color:#56b4e9!important;background:#56b4e9!important}',
+      'html.vs-a11y-cb .vs-pi-dot.good{background:#56b4e9!important}',
+      'html.vs-a11y-cb .vs-pi-dot.bad{background:#ff8c1a!important}',
+      'html.vs-a11y-cb .vs-pi-dot.warn{background:#ffe600!important}',
+      'html.vs-a11y-cb .vs-pi-dot.none{background:#94a3b8!important}',
+      'html.vs-a11y-cb .vs-exp-pill.good{color:#56b4e9!important}',
+      'html.vs-a11y-cb .vs-exp-pill.bad,html.vs-a11y-cb .vs-exp-pill.warn{color:#ff8c1a!important}',
+      'html.vs-a11y-cb .vs-disc-live,html.vs-a11y-cb .vs-disc-dot{color:#ff8c1a!important}',
+      'html.vs-a11y-cb .vs-disc-live i,html.vs-a11y-cb .vs-disc-dot{background:#ff8c1a!important;box-shadow:0 0 8px #ff8c1a!important}',
+      'html.vs-a11y-cb .vs-disc-live{background:rgba(255,140,26,.18)!important}',
+      /* Full light theme audit for overlay components */
+      'html[data-vs-theme="light"]{--text:#0f172a!important;--text2:#273449!important;--muted:#4b5b70!important;--dim:#64748b!important;--hair:rgba(15,23,42,.15)!important;--fill:rgba(15,23,42,.07)!important;--surface:#ffffff!important;--surface2:#eef2f8!important;--bg:#f2f5fa!important;--accent:#1f6fe5!important;--accent2:#007e9a!important;--accent-dk:#0c4da8!important}',
+      'html[data-vs-theme="light"] .screen:not(.player){color:#0f172a}',
+      'html[data-vs-theme="light"] .screen:not(.player) .vs-disc-hero{background:linear-gradient(120deg,rgba(31,111,229,.12),rgba(0,126,154,.10)),#ffffff!important;border-color:rgba(15,23,42,.14)!important;box-shadow:0 14px 34px rgba(15,23,42,.12)!important}',
+      'html[data-vs-theme="light"] .vs-disc-hero:before{background:radial-gradient(closest-side,rgba(31,111,229,.18),transparent 70%)!important}',
+      'html[data-vs-theme="light"] .vs-disc-title,html[data-vs-theme="light"] .vs-disc-sec-h{color:#0f172a!important}',
+      'html[data-vs-theme="light"] .vs-disc-sub,html[data-vs-theme="light"] .vs-disc-card .mt{color:#4b5b70!important}',
+      'html[data-vs-theme="light"] .vs-disc-kicker{color:#0c4da8!important}',
+      'html[data-vs-theme="light"] .vs-disc-chip{background:#e7edf7!important;color:#1e293b!important}',
+      'html[data-vs-theme="light"] .vs-disc-chip.on{background:#1f6fe5!important;color:#ffffff!important}',
+      'html[data-vs-theme="light"] .vs-disc-chan{background:#eef3fb!important;color:#0f172a!important;border-color:rgba(15,23,42,.12)!important}',
+      'html[data-vs-theme="light"] .vs-disc-card,html[data-vs-theme="light"] .vs-disc-pick{background:#ffffff!important;border-color:rgba(15,23,42,.13)!important;box-shadow:0 8px 22px rgba(15,23,42,.08)!important}',
+      'html[data-vs-theme="light"] .vs-disc-card .nm,html[data-vs-theme="light"] .vs-disc-pick .nm{color:#0f172a!important}',
+      'html[data-vs-theme="light"] .vs-disc-resume{background:#e0f2fe!important;color:#075985!important}',
+      'html[data-vs-theme="light"] .vs-disc-pick .badge{background:#ede9fe!important;color:#5b21b6!important}',
+      'html[data-vs-theme="light"] .vs-disc-bar{background:rgba(15,23,42,.12)!important}',
+      'html[data-vs-theme="light"] .vs-fb-snack{background:#ffffff!important;color:#0f172a!important;border-color:rgba(15,23,42,.18)!important;box-shadow:0 14px 36px rgba(15,23,42,.24)!important}',
+      'html[data-vs-theme="light"] .vs-fb-snack .vs-fb-undo{background:#e0f2fe!important;color:#075985!important;border-color:rgba(7,89,133,.25)!important}',
+      'html[data-vs-theme="light"] .vs-fb-banner{background:#ffffff!important;color:#0f172a!important;border-color:#1f6fe5!important;box-shadow:0 14px 34px rgba(15,23,42,.2)!important}',
+      'html[data-vs-theme="light"] .vs-fb-banner .lt{background:#e7edf7!important;color:#0f172a!important}',
+      'html[data-vs-theme="light"] .vs-fb-empty{background:radial-gradient(circle at 50% 0%,rgba(31,111,229,.12),transparent 65%),#ffffff!important;color:#0f172a!important;border-color:rgba(15,23,42,.14)!important}',
+      'html[data-vs-theme="light"] .vs-fb-empty .t{color:#0f172a!important}',
+      'html[data-vs-theme="light"] .vs-fb-empty .s{color:#4b5b70!important}',
+      'html[data-vs-theme="light"] .vs-fb-empty .qb{background:#e7edf7!important;color:#0f172a!important}',
+      'html[data-vs-theme="light"] .vs-fb-empty .qb.pri{background:#1f6fe5!important;color:#ffffff!important}',
+      'html[data-vs-theme="light"] .vs-disc-toast,html[data-vs-theme="light"] .vs-ch-toast{background:#ffffff!important;color:#0f172a!important;border-color:rgba(15,23,42,.16)!important}',
+      'html[data-vs-theme="light"] .vs-health-card,html[data-vs-theme="light"] .vs-health-row,html[data-vs-theme="light"] .vs-lab-row,html[data-vs-theme="light"] .vs-lab-card{background:#ffffff!important;border-color:rgba(15,23,42,.13)!important;color:#0f172a!important}',
+      'html[data-vs-theme="light"] .vs-health-name,html[data-vs-theme="light"] .vs-lab-rowlabel{color:#0f172a!important}',
+      'html[data-vs-theme="light"] .vs-exp-pill.good{color:#0b6e4f!important}',
+      'html[data-vs-theme="light"] .vs-exp-pill.warn{color:#8a5a00!important}',
+      'html[data-vs-theme="light"] .vs-exp-pill.bad{color:#b3122f!important}',
+      'html[data-vs-theme="light"] #vsUxReady{background:#ffffff!important;color:#0f172a!important;border-color:#1f6fe5!important;box-shadow:0 18px 44px rgba(15,23,42,.25)!important}',
+      'html[data-vs-theme="light"] #vsUxReady .vs-uxp-title{color:#0f172a!important}',
+      'html[data-vs-theme="light"] #vsUxReady .vs-uxp-meta,html[data-vs-theme="light"] #vsUxReady .vs-uxp-notes{color:#42526b!important}',
+      'html[data-vs-theme="light"] #vsUxReady .vs-uxp-btn{background:#eef3fb!important;color:#0f172a!important;border-color:rgba(15,23,42,.12)!important}',
+      'html[data-vs-theme="light"] #vsUxReady .vs-uxp-btn.pri{background:#1f6fe5!important;color:#ffffff!important}',
+      'html[data-vs-theme="light"] #vsSdPanel #vsSdCard,html[data-vs-theme="light"] .vs-sd-card{background:#ffffff!important;color:#0f172a!important;border-color:rgba(15,23,42,.15)!important}',
+      'html[data-vs-theme="light"] .vs-sd-card h3,html[data-vs-theme="light"] .vs-sd-card .b{color:#0f172a!important}',
+      'html[data-vs-theme="light"] .vs-sd-card .b{background:#eef3fb!important;border-color:rgba(15,23,42,.12)!important}',
+      'html[data-vs-theme="light"] .vs-sd-card .b.pri{background:#1f6fe5!important;color:#fff!important}',
+      /* Quick Wins panel */
+      '#vsQwBg{position:fixed;inset:0;z-index:10075;background:rgba(4,6,12,.72);display:flex;align-items:center;justify-content:center;padding:22px;backdrop-filter:blur(4px)}',
+      '#vsQwCard{width:min(860px,95vw);max-height:90vh;overflow:auto;border-radius:24px;padding:24px 28px 22px;background:linear-gradient(155deg,rgba(56,232,255,.06),rgba(168,85,247,.05)),var(--surface,#141824);color:var(--text,#fff);border:1px solid var(--hair,rgba(255,255,255,.12));box-shadow:0 28px 80px rgba(0,0,0,.55);font:500 13px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}',
+      '#vsQwCard .k{font-size:11px;font-weight:850;letter-spacing:.14em;color:var(--accent2,#38e8ff);text-transform:uppercase}',
+      '#vsQwCard h3{font-size:24px;font-weight:850;margin:5px 0 4px;color:var(--text,#fff)}',
+      '#vsQwCard .lead{color:var(--muted,#9aa3b2);font-size:13px;margin-bottom:12px}',
+      '#vsQwTabs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px}',
+      '#vsQwTabs .tb{padding:8px 14px;border-radius:999px;background:var(--fill,rgba(255,255,255,.08));color:var(--text2,#d5dae5);font-weight:750;font-size:12.5px;cursor:pointer;border:1px solid transparent}',
+      '#vsQwTabs .tb.on{background:var(--accent,#38e8ff);color:#04141a}',
+      '#vsQwCard .vs-qw-row{display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:13px;background:var(--surface2,rgba(255,255,255,.05));border:1px solid var(--hair,rgba(255,255,255,.08));margin-bottom:8px;cursor:pointer}',
+      '#vsQwCard .vs-qw-row .txt{flex:1;min-width:0}',
+      '#vsQwCard .vs-qw-row .t{font-weight:800;font-size:13.5px;color:var(--text,#fff)}',
+      '#vsQwCard .vs-qw-row .d{font-size:11.5px;color:var(--muted,#9aa3b2);margin-top:2px;line-height:1.35}',
+      '#vsQwCard .sw{width:42px;height:24px;border-radius:999px;background:rgba(148,163,184,.35);position:relative;flex:none;transition:background .15s}',
+      '#vsQwCard .sw:after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}',
+      '#vsQwCard .sw.on{background:var(--accent,#38e8ff)}',
+      '#vsQwCard .sw.on:after{left:21px;background:#04141a}',
+      '#vsQwCard .cellrow{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px}',
+      '#vsQwCard .pillbtn{padding:9px 14px;border-radius:11px;background:var(--fill,rgba(255,255,255,.09));color:var(--text,#fff);font-weight:750;font-size:12.5px;cursor:pointer;border:1px solid var(--hair,rgba(255,255,255,.12))}',
+      '#vsQwCard .pillbtn.on{background:var(--accent,#38e8ff);color:#04141a;border-color:transparent}',
+      '#vsQwCard .pillbtn.pri{background:var(--accent,#38e8ff);color:#04141a;border-color:transparent}',
+      '#vsQwCard .statgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-bottom:12px}',
+      '#vsQwCard .statcell{padding:12px 14px;border-radius:14px;background:var(--surface2,rgba(255,255,255,.05));border:1px solid var(--hair,rgba(255,255,255,.08))}',
+      '#vsQwCard .statcell b{display:block;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#9aa3b2);margin-bottom:3px}',
+      '#vsQwCard .statcell span{font-size:20px;font-weight:850;color:var(--text,#fff)}',
+      '#vsQwCard .barrow{display:flex;align-items:center;gap:10px;padding:7px 2px}',
+      '#vsQwCard .barrow .nm{width:42%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700;font-size:12.5px}',
+      '#vsQwCard .barrow .track{flex:1;height:7px;border-radius:99px;background:rgba(148,163,184,.25);overflow:hidden}',
+      '#vsQwCard .barrow .track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent,#38e8ff),var(--accent2,#a855f7))}',
+      '#vsQwCard .barrow .val{width:78px;text-align:right;font-size:11.5px;color:var(--muted,#9aa3b2);font-variant-numeric:tabular-nums}',
+      '#vsQwCard .vs-qw-pre{margin:8px 0 12px;padding:11px 13px;border-radius:12px;background:rgba(0,0,0,.28);color:var(--text2,#d5dae5);font:11.5px/1.45 Consolas,"Roboto Mono",monospace;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-word}',
+      '#vsQwCard .acts{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end;margin-top:10px}',
+      'html[data-vs-theme="light"] #vsQwCard .vs-qw-pre{background:#f1f5fb!important;color:#1e293b!important}',
+      'html[data-vs-theme="light"] #vsQwCard .sw{background:rgba(100,116,139,.35)}',
+      'html[data-vs-theme="light"] #vsQwCard{background:#ffffff!important;color:#0f172a!important;box-shadow:0 28px 80px rgba(15,23,42,.35)!important}',
+      '#vsQwToast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:10090;padding:10px 16px;border-radius:999px;background:rgba(10,14,24,.95);color:#fff;font:700 13px system-ui,sans-serif;border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 30px rgba(0,0,0,.45)}',
+      /* Guide quick info card (top free area of Quick Guide) */
+      '.vs-qw-qi{position:absolute;left:64px;top:116px;width:1792px;min-height:138px;display:flex;align-items:stretch;z-index:6;box-sizing:border-box;border-radius:20px;background:linear-gradient(135deg,rgba(22,28,42,.94),rgba(12,16,26,.92));border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 44px rgba(0,0,0,.38);color:#fff;overflow:hidden;pointer-events:none;font-family:Roboto,"Helvetica Neue",Arial,sans-serif}',
+      '.vs-qw-qi .qi-rail{width:176px;flex:none;padding:18px 18px 16px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:8px;background:linear-gradient(160deg,rgba(61,104,238,.34),rgba(16,20,30,.1))}',
+      '.vs-qw-qi .qi-kick{font-size:13px;font-weight:800;letter-spacing:.16em;color:#9db8ff}',
+      '.vs-qw-qi .qi-status{display:inline-flex;align-self:flex-start;padding:4px 11px;border-radius:999px;background:rgba(255,255,255,.14);font-size:14px;font-weight:800;letter-spacing:.06em;white-space:nowrap}',
+      '.vs-qw-qi.is-live .qi-status{background:#e8485a;color:#fff}',
+      '.vs-qw-qi.is-next .qi-status{background:#3d68ee;color:#fff}',
+      '.vs-qw-qi .qi-chno{font-size:13px;font-weight:700;color:#c7d2e8;letter-spacing:.04em}',
+      '.vs-qw-qi .qi-main{flex:1;min-width:0;padding:18px 26px 16px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}',
+      '.vs-qw-qi .qi-head{display:flex;align-items:center;gap:12px;white-space:nowrap;overflow:hidden}',
+      '.vs-qw-qi .qi-ch{font-size:17px;font-weight:800;color:#eef3ff;overflow:hidden;text-overflow:ellipsis;max-width:560px}',
+      '.vs-qw-qi .qi-meta{font-size:15px;font-weight:600;color:#9fb0cc;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-qw-qi .qi-title{font-size:31px;line-height:38px;font-weight:800;color:#fff;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-qw-qi .qi-sub{font-size:17px;line-height:23px;color:#c4d0e6;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-qw-qi .qi-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.14);margin-top:10px;overflow:hidden}',
+      '.vs-qw-qi .qi-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#3d68ee,#56c8ff);transition:width .4s ease}',
+      '.vs-qw-qi.is-live .qi-bar i{background:linear-gradient(90deg,#e8485a,#ff9a6b)}',
+      '.vs-qw-qi .qi-side{width:428px;flex:none;padding:20px 24px 16px;box-sizing:border-box;border-left:1px solid rgba(255,255,255,.1);display:flex;flex-direction:column;justify-content:center;gap:10px}',
+      '.vs-qw-qi .qi-filter{font-size:16px;font-weight:700;color:#e7edfa;line-height:22px}',
+      '.vs-qw-qi .qi-next{font-size:15px;font-weight:600;color:#9fb0cc;line-height:21px}',
+      '.vs-qg-chip .qi-ccount{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.16);font-size:13px;font-weight:700;line-height:18px;color:inherit;opacity:.9}',
+      '.vs-qg-chip.vs-qg-on .qi-ccount{background:rgba(0,0,0,.22)}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+  function html() { return document.documentElement }
+  function applyA11y() {
+    css()
+    var h = html()
+    h.classList.toggle('vs-a11y-contrast', !!a11y.highContrast)
+    h.classList.toggle('vs-a11y-cb', !!a11y.cbSafe)
+  }
+  function saveA11y() { save(A11Y_KEY, a11y); applyA11y() }
+  function toast(msg) { try { var old = document.getElementById('vsQwToast'); if (old) old.remove(); var t = document.createElement('div'); t.id = 'vsQwToast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { try { t.remove() } catch (e) { } }, 2300) } catch (e) { } }
+
+  /* ARIA labels for icon-only controls / module cards */
+  function labelAria() {
+    try {
+      document.querySelectorAll('.vs-ch-navpill').forEach(function (b) { if (!b.getAttribute('aria-label')) b.setAttribute('aria-label', 'Chameleon and Ambient themes') })
+      document.querySelectorAll('.vs-cp-navpill').forEach(function (b) { if (!b.getAttribute('aria-label')) b.setAttribute('aria-label', 'Open Copilot') })
+      document.querySelectorAll('.vs-mv-navpill').forEach(function (b) { if (!b.getAttribute('aria-label')) b.setAttribute('aria-label', 'Open Multiview') })
+      document.querySelectorAll('.header .nav .pill.icon').forEach(function (b) { if (!b.getAttribute('aria-label')) b.setAttribute('aria-label', (b.getAttribute('title') || 'Navigation action')) })
+      document.querySelectorAll('.vs-home-disc [data-f]').forEach(function (b) { if (!b.getAttribute('role')) b.setAttribute('role', 'button') })
+      document.querySelectorAll('.vs-disc-hero').forEach(function (b) { if (!b.getAttribute('aria-label')) b.setAttribute('aria-label', 'Trending Live channels') })
+      document.querySelectorAll('.vs-home-disc .vs-disc-chips').forEach(function (b) { if (!b.getAttribute('aria-label')) b.setAttribute('aria-label', 'Home category filters') })
+      document.querySelectorAll('.vs-hc-row').forEach(function (r) { if (!r.getAttribute('role')) { r.setAttribute('role', 'button'); r.setAttribute('tabindex', '0') } })
+    } catch (e) { }
+  }
+
+  /* ------------------------------ Focus sounds ------------------------------ */
+  var audioCtx = null, lastTickEl = null, lastTickAt = 0
+  function ensureAudio() { try { if (audioCtx) return audioCtx; var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; audioCtx = new AC(); return audioCtx } catch (e) { return null } }
+  function focusTick() {
+    if (!a11y.focusSounds) return
+    try {
+      var ctx = ensureAudio(); if (!ctx) return
+      if (ctx.state === 'suspended' && ctx.resume) { try { ctx.resume() } catch (e) { } }
+      var o = ctx.createOscillator(), g = ctx.createGain()
+      o.type = 'sine'; o.frequency.value = 760
+      var t = ctx.currentTime
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.03, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055)
+      o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.07)
+      S.soundTicks++
+    } catch (e) { }
+  }
+  try {
+    new MutationObserver(function () {
+      try {
+        var el = document.querySelector('.focus'); if (!el || el === lastTickEl) return
+        lastTickEl = el; var now = Date.now(); if (now - lastTickAt < 70) return; lastTickAt = now; focusTick()
+      } catch (e) { }
+    }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'] })
+    document.addEventListener('pointerdown', function () { try { var c = ensureAudio(); if (c && c.state === 'suspended' && c.resume) c.resume() } catch (e) { } }, true)
+  } catch (e) { }
+
+  /* ------------------------------ Watch stats ------------------------------ */
+  var statsDirty = 0
+  function fmtDur(sec) { sec = Math.max(0, Math.round(Number(sec) || 0)); var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60); if (h > 0) return h + 'h ' + m + 'm'; if (m > 0) return m + 'm'; return sec + 's' }
+  function fmtBytes(b) { b = Number(b) || 0; if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB'; if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB'; if (b >= 1024) return Math.round(b / 1024) + ' KB'; return Math.round(b) + ' B' }
+  function addWatch(id, name, sec, bytes, estimated) {
+    id = String(id || 'unknown'); sec = Math.max(0, Number(sec) || 0); bytes = Math.max(0, Number(bytes) || 0)
+    stats.totalSec += sec; stats.totalBytes += bytes; if (estimated) stats.estimated = true
+    var e = stats.channels[id] || (stats.channels[id] = { name: name || 'Channel', sec: 0, bytes: 0, lastAt: 0 })
+    if (name) e.name = String(name); e.sec += sec; e.bytes += bytes; e.lastAt = Date.now()
+    var keys = Object.keys(stats.channels); if (keys.length > 60) { keys.sort(function (a, b) { return (stats.channels[a].sec || 0) - (stats.channels[b].sec || 0) }); for (var i = 0; i < keys.length - 60; i++) delete stats.channels[keys[i]] }
+    stats.updatedAt = Date.now(); statsDirty++; save(STATS_KEY, stats); S.statsSaved++
+    return stats
+  }
+  function topChannels(n) { return Object.keys(stats.channels).map(function (id) { var e = stats.channels[id]; return { id: id, name: e.name || id, sec: Number(e.sec) || 0, bytes: Number(e.bytes) || 0, lastAt: Number(e.lastAt) || 0 } }).sort(function (a, b) { return b.sec - a.sec }).slice(0, n || 8) }
+  function resetStats() { stats = { totalSec: 0, totalBytes: 0, estimated: false, channels: {}, updatedAt: Date.now() }; save(STATS_KEY, stats); S.statsSaved++; renderPanel() }
+  var lastVideoBytes = 0
+  function tickStats() {
+    try {
+      if (!window.__v || !__v.App || __v.App.name !== 'player') { lastVideoBytes = 0; return }
+      var v = document.querySelector('.screen.player video'); if (!v || v.paused || v.ended || v.readyState < 1) return
+      var ch = currentPlayerChannel(); if (!ch || !ch.id) return
+      var rawBytes = (typeof v.webkitVideoDecodedByteCount === 'number') ? v.webkitVideoDecodedByteCount : (typeof v.videoDecodedByteCount === 'number' ? v.videoDecodedByteCount : null)
+      var delta = 0, est = false
+      if (rawBytes != null) { if (rawBytes >= lastVideoBytes) delta = rawBytes - lastVideoBytes; lastVideoBytes = rawBytes }
+      else { delta = 65536; est = true } // estimated ~0.5 Mbps live stream when Chromium doesn't expose byte counters
+      addWatch(ch.id, ch.name, 1, delta, est); S.statsTicks++
+    } catch (e) { }
+  }
+
+  /* ------------------------------ Per-channel memory (volume/aspect) ------------------------------ */
+  function currentPlayerChannel() {
+    try { if (window.__luciferPlayerBridge && typeof window.__luciferPlayerBridge.current === 'function') { var c = window.__luciferPlayerBridge.current(); if (c && c.id) return c } } catch (e) { }
+    try { if (window.__v && typeof window.__v.currentChannel === 'function') { var c2 = window.__v.currentChannel(); if (c2 && c2.id) return c2 } } catch (e) { }
+    try { var scr = document.querySelector('.screen.player'); var nm = (scr && scr.querySelector('.hud .chn') || {}).textContent; if (nm && nm.trim()) return { id: 'title:' + nm.trim(), name: nm.trim() } } catch (e) { }
+    return null
+  }
+  var pm = { curId: '', curName: '', video: null, applying: false }
+  function saveMem() { save(MEM_KEY, mem) }
+  function memCount() { return Object.keys(mem).length }
+  function bindVideo(v) {
+    if (!v || v.__qwMemBound) return; v.__qwMemBound = true
+    v.addEventListener('volumechange', function () {
+      if (pm.applying || !pm.curId || sleepFade.active) return
+      try { var e = mem[pm.curId] || (mem[pm.curId] = {}); if (pm.curName) e.name = pm.curName; e.volume = Math.max(0, Math.min(1, Number(v.volume) || 0)); e.muted = !!v.muted; e.updatedAt = Date.now(); saveMem(); S.memorySaves++ } catch (x) { }
+    })
+  }
+  function tickMemory() {
+    try {
+      if (!window.__v || !__v.App || __v.App.name !== 'player') { pm.curId = ''; return }
+      if (sleepFade.active) return
+      var ch = currentPlayerChannel(); if (!ch || !ch.id) return
+      var id = String(ch.id), v = document.querySelector('.screen.player video'), api = window.__luciferAstraPlayer
+      if (v && pm.video !== v) { bindVideo(v); pm.video = v }
+      if (id !== pm.curId) {
+        pm.curId = id; pm.curName = String(ch.name || ''); pm.applying = true; var saved = mem[id] || {}
+        try {
+          if (mem[id] && !mem[id].name && pm.curName) { mem[id].name = pm.curName; saveMem() }
+          if (saved.aspect && api && typeof api.setAspect === 'function' && typeof api.getAspect === 'function' && api.getAspect() !== saved.aspect) { api.setAspect(saved.aspect); S.memoryRestores++ }
+          if (v && typeof saved.volume === 'number') { v.volume = Math.max(0, Math.min(1, saved.volume)); v.muted = !!saved.muted; S.memoryRestores++ }
+        } catch (e) { }
+        setTimeout(function () { pm.applying = false }, 380)
+        return
+      }
+      if (api && typeof api.getAspect === 'function' && !pm.applying) {
+        var cur = api.getAspect(); if (cur) { var e2 = mem[id] || (mem[id] = {}); if (pm.curName) e2.name = pm.curName; if (!e2.aspect) { e2.aspect = cur; saveMem() } else if (cur !== e2.aspect) { e2.aspect = cur; e2.updatedAt = Date.now(); saveMem(); S.memorySaves++ } }
+      }
+    } catch (e) { }
+  }
+  function clearMemory() { mem = {}; saveMem(); pm.curId = ''; renderPanel() }
+
+  /* ------------------------------ Sleep timer volume fade ------------------------------ */
+  var PB_STORE_KEY = 'lucifer.desktop.playback.v1', SLEEP_FADE_MS = 6000
+  var sleepFade = { active: false, key: 0, origVol: 1, origMuted: false, startedAt: 0, zeroAt: 0, ticks: 0 }
+  function sleepFadeState() { return { active: !!sleepFade.active, key: sleepFade.key, origVol: sleepFade.origVol, origMuted: !!sleepFade.origMuted, ticks: sleepFade.ticks, startedAt: sleepFade.startedAt } }
+  function readSleepAt() {
+    try { var raw = JSON.parse(localStorage.getItem(PB_STORE_KEY) || '{}'); return Number(raw && raw.sleepAt) || 0 } catch (e) { return 0 }
+  }
+  function restoreSleepVolume(v) {
+    if (!sleepFade.active) return
+    var ov = sleepFade.origVol, om = sleepFade.origMuted
+    sleepFade.active = false; sleepFade.key = 0; sleepFade.zeroAt = 0; S.sleepRestores++
+    try {
+      pm.applying = true
+      if (v) { v.volume = Math.max(0, Math.min(1, ov)); v.muted = !!om }
+      setTimeout(function () { pm.applying = false }, 420)
+    } catch (e) { pm.applying = false }
+  }
+  // Fades the video volume to 0 over the last 6 seconds of the Sleep Timer, holds at 0 until
+  // the player pauses, then restores the user's original volume/mute state. Never touches
+  // per-channel memory while fading. Driven by tickSleepFade(nowOverride) for deterministic tests.
+  function tickSleepFade(nowOverride) {
+    try {
+      var now = typeof nowOverride === 'number' ? nowOverride : Date.now()
+      var v = document.querySelector('.screen.player video')
+      var sleepAt = readSleepAt()
+      if (sleepFade.active) {
+        if (!v) { restoreSleepVolume(null); return sleepFadeState() }
+        if (!sleepAt || sleepAt !== sleepFade.key) { restoreSleepVolume(v); return sleepFadeState() }
+        var remaining = sleepAt - now
+        if (remaining > SLEEP_FADE_MS) { restoreSleepVolume(v); return sleepFadeState() }
+        if (remaining <= 0) {
+          if (v.paused || v.ended) { restoreSleepVolume(v); return sleepFadeState() }
+          if (!sleepFade.zeroAt) sleepFade.zeroAt = now
+          try { v.volume = 0 } catch (e) { }
+          if (now - sleepFade.zeroAt > 5000) restoreSleepVolume(v)
+          return sleepFadeState()
+        }
+        sleepFade.zeroAt = 0
+        try { v.volume = Math.max(0, Math.min(1, sleepFade.origVol * (remaining / SLEEP_FADE_MS))) } catch (e) { }
+        sleepFade.ticks++; return sleepFadeState()
+      }
+      if (!v || !sleepAt || sleepAt <= now || v.paused || v.ended) return sleepFadeState()
+      var rem = sleepAt - now
+      if (rem > SLEEP_FADE_MS) return sleepFadeState()
+      sleepFade.active = true; sleepFade.key = sleepAt; sleepFade.origVol = Number(v.volume) || 0; sleepFade.origMuted = !!v.muted
+      sleepFade.startedAt = now; sleepFade.zeroAt = 0; sleepFade.ticks = 1; S.sleepFades++
+      if (!v.muted) { try { v.volume = Math.max(0, Math.min(1, sleepFade.origVol * (rem / SLEEP_FADE_MS))) } catch (e) { } }
+      return sleepFadeState()
+    } catch (e) { return sleepFadeState() }
+  }
+
+  /* ------------------------------ Guide quick info + category filters ------------------------------ */
+  var gi = { el: null, refs: null, sig: '', chipsDone: 0 }
+  function giClock(ms) {
+    try { var d = new Date(ms), h = d.getHours(), m = d.getMinutes(); var ap = h >= 12 ? 'pm' : 'am'; h = h % 12; if (!h) h = 12; return h + ':' + (m < 10 ? '0' : '') + m + ' ' + ap } catch (e) { return '' }
+  }
+  function giMinutes(ms) { return Math.max(1, Math.round(Math.abs(Number(ms) || 0) / 60000)) }
+  function giMetaOf(st, ch) {
+    try { if (st && st.meta && st.meta[ch.id]) return st.meta[ch.id] } catch (e) { }
+    var out = { lang: '', cat: '' }
+    try { if (window.__v && typeof window.__v.channelMeta === 'function') { var m = window.__v.channelMeta(ch) || {}; if (m.lang) out.lang = String(m.lang); if (m.cat) out.cat = String(m.cat) } } catch (e) { }
+    if (!out.cat) out.cat = String(ch.category || ch.group || 'Other')
+    return out
+  }
+  function giChannelNum(ch) { try { if (window.__v && window.__v.Catalog && typeof window.__v.Catalog.numberOf === 'function') return Number(window.__v.Catalog.numberOf(ch)) || 0 } catch (e) { } return 0 }
+  function destroyGuideInfo() {
+    if (gi.el && gi.el.parentNode) { try { gi.el.parentNode.removeChild(gi.el) } catch (e) { } }
+    gi.el = null; gi.refs = null; gi.sig = ''
+  }
+  function giEnsureCard(root) {
+    if (gi.el && root.contains(gi.el)) return true
+    destroyGuideInfo()
+    var card = document.createElement('div'); card.className = 'vs-qw-qi'; card.id = 'vsQwQi'; card.setAttribute('role', 'status'); card.setAttribute('aria-live', 'polite')
+    card.innerHTML = '<div class="qi-rail"><span class="qi-kick">QUICK INFO</span><span class="qi-status" data-r="status">LIVE</span><span class="qi-chno" data-r="chno"></span></div>' +
+      '<div class="qi-main"><div class="qi-head"><span class="qi-ch" data-r="ch"></span><span class="qi-meta" data-r="meta"></span></div>' +
+      '<div class="qi-title" data-r="title"></div><div class="qi-sub" data-r="sub"></div><div class="qi-bar"><i data-r="fill"></i></div></div>' +
+      '<div class="qi-side"><div class="qi-filter" data-r="filter"></div><div class="qi-next" data-r="next"></div></div>'
+    root.appendChild(card)
+    var refs = {}; card.querySelectorAll('[data-r]').forEach(function (n) { refs[n.getAttribute('data-r')] = n })
+    gi.el = card; gi.refs = refs
+    return true
+  }
+  function giSet(key, text) { var n = gi.refs && gi.refs[key]; if (n && n.textContent !== text) n.textContent = text }
+  function tickGuideInfo() {
+    try {
+      var root = document.querySelector('.vs-qg')
+      if (!root) { if (gi.el) destroyGuideInfo(); return }
+      var api = window.__luciferQuickGuide, st = api && typeof api.state === 'function' ? api.state() : null
+      if (!st || !st.open) { if (gi.el) destroyGuideInfo(); return }
+      if (!giEnsureCard(root)) return
+      // Category/quick-filter chip enhancement: counts + ARIA labels (chips are rebuilt on each filter change).
+      try {
+        var track = st.chipsTrack || root.querySelector('.vs-qg-chips'), chips = st.chips || []
+        if (track && chips.length) {
+          var kids = track.children
+          for (var ci = 0; ci < chips.length && ci < kids.length; ci++) {
+            var chip = kids[ci], c = chips[ci]
+            if (!chip || !c) continue
+            if (!chip.getAttribute('aria-label')) chip.setAttribute('aria-label', c.type === 'cat' ? ('Filter category: ' + c.label) : (c.type === 'lang' ? ('Filter language: ' + c.label) : (c.label || 'Guide filter')))
+            if (c.type === 'cat' && !chip.__qwCount && st.cats) {
+              for (var k = 0; k < st.cats.length; k++) if (st.cats[k].value === c.value) {
+                var badge = document.createElement('span'); badge.className = 'qi-ccount'; badge.textContent = String(st.cats[k].count || 0)
+                chip.appendChild(badge); chip.__qwCount = st.cats[k].count || 1; gi.chipsDone = (gi.chipsDone || 0) + 1; S.categoryChips++; break
+              }
+            }
+          }
+        }
+      } catch (e) { }
+      var f = st.focus || {}, zone = f.zone || 'grid'
+      var status = 'INFO', chno = '', chName = '', meta = '', title = '', sub = '', fillPct = 0, nextTxt = '', filterTxt = 'Category: ' + (st.cat || 'All') + ' · Language: ' + (st.lang || 'All') + ' · ' + ((st.filtered || []).length) + ' channels'
+      var now = Date.now()
+      var ch = null
+      if (zone === 'grid') { ch = (st.filtered || [])[f.row || 0] || null }
+      else if (zone === 'chips' && st.chips && st.chips[f.chipIndex]) {
+        var fc = st.chips[f.chipIndex]
+        if (fc.type === 'fav' && fc.value) { var list = st.filtered || []; for (var fi = 0; fi < list.length; fi++) if (String(list[fi].id) === String(fc.value)) { ch = list[fi]; break } }
+        else if (fc.type === 'cat' || fc.type === 'lang') { ch = (st.filtered || [])[0] || null; if (fc.type === 'cat') filterTxt = 'Category chip: ' + fc.value + ' · ' + (st.filtered || []).length + ' channels' }
+        else { ch = (st.filtered || [])[0] || null; if (fc.type === 'popular') filterTxt = 'Most Popular sort · ' + (st.filtered || []).length + ' channels'; else if (fc.type === 'forYou') filterTxt = 'For You filter · ' + (st.filtered || []).length + ' channels' }
+      } else if (zone === 'sel') {
+        ch = (st.filtered || [])[f.row || 0] || null
+        var selLabels = ['Language', 'Category', 'Day']; filterTxt = 'Browsing ' + (selLabels[f.sel || 0] || 'filter') + ' selector · ' + filterTxt
+      }
+      if (!ch && (st.filtered || [])[0]) ch = st.filtered[0]
+      if (ch) {
+        var m = giMetaOf(st, ch); var num = giChannelNum(ch)
+        chno = num > 0 ? 'CH ' + num : ''
+        chName = String(ch.name || 'Channel')
+        meta = [m.cat || '', m.lang || ''].filter(Boolean).join(' · ')
+        var model = null
+        var rowAbs = (st.filtered || []).indexOf(ch); if (rowAbs < 0) rowAbs = typeof f.row === 'number' ? f.row : 0
+        try { model = api._test && typeof api._test.rowModel === 'function' ? api._test.rowModel(rowAbs) : null } catch (e) { model = null }
+        var progs = model && model.list ? model.list : []
+        var ft = zone === 'grid' && typeof f.time === 'number' ? f.time : now
+        var pick = null, pickIdx = -1
+        for (var pi = 0; pi < progs.length; pi++) { var p = progs[pi]; if (p && typeof p.start === 'number' && typeof p.end === 'number' && ft >= p.start && ft < p.end) { pick = p; pickIdx = pi; break } }
+        if (!pick) { for (var pj = 0; pj < progs.length; pj++) { var p2 = progs[pj]; if (p2 && p2.start >= ft) { pick = p2; pickIdx = pj; break } } }
+        if (!pick && progs.length) { pick = progs[progs.length - 1]; pickIdx = progs.length - 1 }
+        if (pick) {
+          var stNow = now >= pick.start && now < pick.end
+          if (stNow) { status = 'LIVE'; sub = giClock(pick.start) + ' – ' + giClock(pick.end) + ' · ' + giMinutes(pick.end - now) + ' min left'; fillPct = Math.max(2, Math.min(100, Math.round((now - pick.start) / Math.max(1, pick.end - pick.start) * 100))) }
+          else if (now < pick.start) { status = 'UP NEXT'; sub = giClock(pick.start) + ' – ' + giClock(pick.end) + ' · starts in ' + giMinutes(pick.start - now) + ' min'; fillPct = 0 }
+          else { status = 'REPLAY'; sub = giClock(pick.start) + ' – ' + giClock(pick.end) + ' · ended ' + giMinutes(now - pick.end) + ' min ago'; fillPct = 100 }
+          title = String(pick.title || 'Programme')
+          for (var ni = pickIdx + 1; ni < progs.length; ni++) { var nx = progs[ni]; if (nx && nx.title && nx.start >= pick.end) { nextTxt = 'Up next: ' + nx.title + ' at ' + giClock(nx.start); break } }
+        } else {
+          status = model && model.loading ? 'LOADING' : 'CHANNEL'; title = chName; sub = (meta || 'Channel') + ' · EPG schedule not available'
+        }
+      } else { status = 'NO MATCH'; title = 'No channels match these filters'; sub = 'Change Category or Language, or press Clear All' }
+      var sig = [status, chno, chName, meta, title, sub, filterTxt, nextTxt, fillPct].join('|')
+      if (sig !== gi.sig) {
+        gi.sig = sig
+        giSet('status', status); giSet('chno', chno); giSet('ch', chName); giSet('meta', meta); giSet('title', title); giSet('sub', sub); giSet('filter', filterTxt); giSet('next', nextTxt || 'Quick info follows your remote focus')
+        if (gi.refs && gi.refs.fill) gi.refs.fill.style.width = fillPct + '%'
+        if (gi.el) { gi.el.classList.toggle('is-live', status === 'LIVE'); gi.el.classList.toggle('is-next', status === 'UP NEXT') }
+        S.guideInfoUpdates++
+      }
+    } catch (e) { }
+  }
+
+  /* ------------------------------ Bulk M3U tools ------------------------------ */
+  var m3u = { imported: null, importedName: '', opts: { dedupe: true, dead: true, clean: false, sort: 'keep' } }
+  function loadedChannels() {
+    var out = [], seen = {}, C = window.__v && window.__v.Catalog
+    function push(arr) { if (!Array.isArray(arr)) return; for (var i = 0; i < arr.length; i++) { var c = arr[i]; if (!c || !c.id) continue; var k = String(c.id); if (seen[k]) continue; seen[k] = 1; var url = String(c.url || ''); if (!/^https?:/i.test(url) && c.__srcMap) { var mk = Object.keys(c.__srcMap)[0]; if (mk && c.__srcMap[mk] && /^https?:/i.test(String(c.__srcMap[mk].url || ''))) url = String(c.__srcMap[mk].url) } out.push({ id: k, name: String(c.name || 'Channel'), url: url, logo: String(c.logo || ''), group: String(c.category || c.cat || c.group || 'General'), headers: Object.assign({}, c.headers || {}, (c.__srcMap && c.__srcMap[c.__srcCurrent || ''] || {}).headers || {}) }) } }
+    if (C) { try { push(C.freeChannels()) } catch (e) { } try { push(C.playableChannels()) } catch (e) { } try { push(C.channels()) } catch (e) { } }
+    return out
+  }
+  function m3uSource() { return m3u.imported ? m3u.imported.slice() : loadedChannels() }
+  function parseM3U(text) {
+    var out = [], lines = String(text || '').split(/\r?\n/), cur = null, n = 0
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim(); if (!line) continue
+      if (line.indexOf('#EXTINF') === 0) {
+        var attr = function (key) { var m = new RegExp(key + '="([^"]*)"', 'i').exec(line); return m ? m[1] : '' }
+        var name = line.slice(line.lastIndexOf(',') + 1).trim() || attr('tvg-name') || ('Channel ' + (++n))
+        cur = { id: attr('tvg-id') || ('m3u-' + (out.length + 1)), name: name, logo: attr('tvg-logo'), group: attr('group-title') || 'General', url: '' }
+      } else if (line.charAt(0) !== '#') {
+        if (cur) { cur.url = line; out.push(cur); cur = null }
+      }
+    }
+    return out
+  }
+  function cleanName(raw) {
+    var s = String(raw || '').replace(/\s+/g, ' ').trim()
+    s = s.replace(/\s*[\[(]?\b(?:FHD|UHD|4K|HD|SD|1080p?|720p?|H\.?265|HEVC)\b[\])]?\s*$/i, '').trim()
+    s = s.replace(/^[\s\-_|•]+|[\s\-_|•]+$/g, '').replace(/\s{2,}/g, ' ')
+    return s || String(raw || 'Channel')
+  }
+  function dupKey(c) {
+    var u = String(c.url || '').replace(/([?&])__hdnea__=[^&]*/ig, '$1').replace(/([?&])(token|exp|expires|expiry|sig|signature)=[^&]*/ig, '$1$2=[x]').replace(/[?&]+$/,'')
+    return u || (String(c.name || '').toLowerCase().replace(/\s+/g, ' ') + '|' + String(c.group || '').toLowerCase())
+  }
+  function analyzeM3U(list, opts) {
+    opts = Object.assign({ dedupe: true, dead: true, clean: false, sort: 'keep' }, opts || m3u.opts)
+    var seen = {}, out = [], dup = 0, dead = 0, expired = 0
+    for (var i = 0; i < (list || []).length; i++) {
+      var c = list[i]; if (!c) continue
+      var url = String(c.url || '').trim()
+      if (!/^https?:\/\//i.test(url)) { dead++; continue }
+      if (opts.dedupe) { var k = dupKey(c); if (seen[k]) { dup++; continue } seen[k] = 1 }
+      if (opts.dead) {
+        var exp = false
+        try { if (window.__luciferLinkExpiry && typeof window.__luciferLinkExpiry.info === 'function') { var inf = window.__luciferLinkExpiry.info(url, c.headers || null); if (inf && inf.status === 'expired') exp = true } } catch (e) { }
+        if (exp) { expired++; continue }
+      }
+      out.push({ id: c.id || ('m3u-' + i), name: opts.clean ? cleanName(c.name) : String(c.name || 'Channel'), url: url, logo: String(c.logo || ''), group: String(c.group || 'General') })
+    }
+    if (opts.sort === 'az') out.sort(function (a, b) { return a.name.localeCompare(b.name) })
+    else if (opts.sort === 'group') out.sort(function (a, b) { return String(a.group).localeCompare(String(b.group)) || a.name.localeCompare(b.name) })
+    S.m3uScans++
+    return { total: (list || []).length, duplicates: dup, dead: dead + expired, expired: expired, kept: out.length, channels: out }
+  }
+  function buildM3U(list) {
+    var s = '#EXTM3U\n'
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i]
+      s += '#EXTINF:-1 tvg-id="' + String(c.id || '').replace(/"/g, '') + '" tvg-logo="' + String(c.logo || '').replace(/"/g, '') + '" group-title="' + String(c.group || 'General').replace(/"/g, '') + '",' + String(c.name || 'Channel').replace(/[\r\n]/g, ' ') + '\n' + c.url + '\n'
+    }
+    return s
+  }
+  function m3uExportText(opts) { var a = analyzeM3U(m3uSource(), opts); return buildM3U(a.channels) }
+  function copyText(text) {
+    try { if (window.luciferDesktop && typeof window.luciferDesktop.copyText === 'function') return Promise.resolve(window.luciferDesktop.copyText(text)).then(function () { return true }).catch(function () { return false }) } catch (e) { }
+    try { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(function () { return true }).catch(function () { return false }) } catch (e) { }
+    return Promise.resolve(false)
+  }
+  function importM3UText(text, name) { var list = parseM3U(text); if (!list.length) return { ok: false, error: 'No channels found in M3U' }; m3u.imported = list; m3u.importedName = name || 'Imported M3U'; S.imports++; renderPanel(); return { ok: true, count: list.length } }
+  function downloadText(name, text, mime) {
+    try { var blob = new Blob([text], { type: mime || 'text/plain' }); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove() } catch (e) { } }, 700); return true } catch (e) { return false }
+  }
+
+  /* ------------------------------ Panel UI ------------------------------ */
+  var panelBg = null, tab = 'a11y'
+  function closePanel() { if (panelBg) { try { panelBg.remove() } catch (e) { } } panelBg = null }
+  function rowToggle(label, desc, on, fn) {
+    var r = document.createElement('div'); r.className = 'vs-qw-row'; r.setAttribute('data-f', ''); r.setAttribute('role', 'switch'); r.setAttribute('aria-checked', on ? 'true' : 'false')
+    var txt = document.createElement('div'); txt.className = 'txt'; var t = document.createElement('div'); t.className = 't'; t.textContent = label; var d = document.createElement('div'); d.className = 'd'; d.textContent = desc; txt.appendChild(t); txt.appendChild(d)
+    var sw = document.createElement('div'); sw.className = 'sw' + (on ? ' on' : '')
+    r.appendChild(txt); r.appendChild(sw); r.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); fn(); })
+    return r
+  }
+  function pillBtn(label, cls, fn) { var b = document.createElement('div'); b.className = 'pillbtn ' + (cls || ''); b.setAttribute('role', 'button'); b.setAttribute('tabindex', '0'); b.setAttribute('data-f', ''); b.textContent = label; b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); fn() }); return b }
+  function setFontSize(pct) {
+    closePanel()
+    try {
+      var row = document.querySelector('.vs-appearance-rows [data-vs-row="size"]')
+      if (row) {
+        row.click()
+        setTimeout(function () { try { var hits = [].slice.call(document.querySelectorAll('.dlg-bg .vs-opt')); var hit = hits.filter(function (o) { return ((o.querySelector('.a1') || {}).textContent || '').trim() === pct + '%' })[0]; if (hit) hit.click() } catch (e) { } }, 220)
+        return true
+      }
+    } catch (e) { }
+    try {
+      var raw = JSON.parse(localStorage.getItem('lucifer.desktop.appearance.v1') || '{}'); raw.size = pct; localStorage.setItem('lucifer.desktop.appearance.v1', JSON.stringify(raw)); location.reload(); return true
+    } catch (e) { toast('Could not change text size'); return false }
+  }
+  function renderA11y(body) {
+    var lead = document.createElement('div'); lead.className = 'lead'; lead.textContent = 'Accessibility: text 125%/150%, high contrast, colour-blind-safe status colours, focus sounds. Font size 125% / 150% turant apply hota hai.'; body.appendChild(lead)
+    body.appendChild(rowToggle('High contrast', 'Pure black surfaces, bright borders and thick yellow focus ring — low-vision friendly', !!a11y.highContrast, function () { a11y.highContrast = !a11y.highContrast; saveA11y(); renderPanel() }))
+    body.appendChild(rowToggle('Colour-blind-safe palette', 'Status colours shifted to blue / orange / yellow (Okabe-Ito inspired) instead of red-green', !!a11y.cbSafe, function () { a11y.cbSafe = !a11y.cbSafe; saveA11y(); renderPanel() }))
+    body.appendChild(rowToggle('Focus sounds (TV / remote)', 'Soft 760Hz tick jab focus ek control se doosre par move kare (WebAudio, low volume)', !!a11y.focusSounds, function () { a11y.focusSounds = !a11y.focusSounds; saveA11y(); renderPanel() }))
+    var lab = document.createElement('div'); lab.className = 'vs-qw-row'; lab.style.cursor = 'default'; lab.innerHTML = '<div class="txt"><div class="t">Text size presets</div><div class="d">125% aur 150% Appearance → Font Size dialog me bhi available hain.</div></div>'; body.appendChild(lab)
+    var row = document.createElement('div'); row.className = 'cellrow'; row.appendChild(pillBtn('100%', '', function () { setFontSize(100) })); row.appendChild(pillBtn('125%', 'pri', function () { setFontSize(125) })); row.appendChild(pillBtn('150%', 'pri', function () { setFontSize(150) })); body.appendChild(row)
+  }
+  function renderStats(body) {
+    var lead = document.createElement('div'); lead.className = 'lead'; lead.textContent = 'Local watch stats — sirf is device par save hote hain. Koi network call nahi, koi account nahi.'; body.appendChild(lead)
+    var grid = document.createElement('div'); grid.className = 'statgrid'
+    function cell(l, v) { var d = document.createElement('div'); d.className = 'statcell'; var b = document.createElement('b'); b.textContent = l; var s = document.createElement('span'); s.textContent = v; d.appendChild(b); d.appendChild(s); return d }
+    grid.appendChild(cell('Total watch time', fmtDur(stats.totalSec)))
+    grid.appendChild(cell('Data usage', (stats.estimated && stats.totalBytes ? '~' : '') + fmtBytes(stats.totalBytes)))
+    grid.appendChild(cell('Channels tracked', String(Object.keys(stats.channels).length)))
+    body.appendChild(grid)
+    var top = topChannels(8), max = top.length ? top[0].sec : 1
+    if (!top.length) { var none = document.createElement('div'); none.className = 'lead'; none.textContent = 'Abhi koi playback track nahi hua — player me koi channel chalayein.'; body.appendChild(none) }
+    top.forEach(function (c) {
+      var r = document.createElement('div'); r.className = 'barrow'; var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = c.name
+      var tr = document.createElement('div'); tr.className = 'track'; var fill = document.createElement('i'); fill.style.width = Math.max(3, Math.round(c.sec / Math.max(1, max) * 100)) + '%'; tr.appendChild(fill)
+      var val = document.createElement('div'); val.className = 'val'; val.textContent = fmtDur(c.sec) + (c.bytes ? ' · ' + fmtBytes(c.bytes) : '')
+      r.appendChild(nm); r.appendChild(tr); r.appendChild(val); body.appendChild(r)
+    })
+    var note = document.createElement('div'); note.className = 'lead'; note.style.marginTop = '10px'; note.textContent = (stats.estimated ? 'Data usage ≈ estimated (~0.5 Mbps) jahan browser real byte counter nahi deta. ' : '') + 'Storage keys me sirf aggregate counters hain.'; body.appendChild(note)
+    var acts = document.createElement('div'); acts.className = 'acts'; acts.appendChild(pillBtn('Reset stats', '', function () { resetStats(); toast('Watch stats reset') })); body.appendChild(acts)
+  }
+  function renderM3U(body) {
+    var src = m3uSource(), a = analyzeM3U(src, m3u.opts)
+    var lead = document.createElement('div'); lead.className = 'lead'; lead.textContent = (m3u.imported ? ('Imported: ' + m3u.importedName + ' (' + src.length + ' channels)') : ('Loaded channels: ' + src.length + ' channels')) + ' · duplicates / dead / expired links clean karke cleaned M3U export ya import karein.'
+    body.appendChild(lead)
+    body.appendChild(rowToggle('Remove duplicates', 'Same normalized stream URL (expiry tokens ignored) sirf ek baar rakho', !!m3u.opts.dedupe, function () { m3u.opts.dedupe = !m3u.opts.dedupe; renderPanel() }))
+    body.appendChild(rowToggle('Remove dead / expired links', 'Non-http links aur expired token wale channels hatao (Link Expiry parser)', !!m3u.opts.dead, function () { m3u.opts.dead = !m3u.opts.dead; renderPanel() }))
+    body.appendChild(rowToggle('Clean channel names', 'HD / FHD / 4K / 1080p tags aur extra spaces strip karo', !!m3u.opts.clean, function () { m3u.opts.clean = !m3u.opts.clean; renderPanel() }))
+    var sortRow = document.createElement('div'); sortRow.className = 'cellrow'; sortRow.appendChild(pillBtn('Keep order', m3u.opts.sort === 'keep' ? 'on' : '', function () { m3u.opts.sort = 'keep'; renderPanel() })); sortRow.appendChild(pillBtn('Sort A–Z', m3u.opts.sort === 'az' ? 'on' : '', function () { m3u.opts.sort = 'az'; renderPanel() })); sortRow.appendChild(pillBtn('Group by category', m3u.opts.sort === 'group' ? 'on' : '', function () { m3u.opts.sort = 'group'; renderPanel() })); body.appendChild(sortRow)
+    var grid = document.createElement('div'); grid.className = 'statgrid'
+    function cell(l, v) { var d = document.createElement('div'); d.className = 'statcell'; var b = document.createElement('b'); b.textContent = l; var s = document.createElement('span'); s.textContent = v; d.appendChild(b); d.appendChild(s); return d }
+    grid.appendChild(cell('Total', String(a.total))); grid.appendChild(cell('Duplicates', String(a.duplicates))); grid.appendChild(cell('Dead / expired', String(a.dead))); grid.appendChild(cell('Kept', String(a.kept))); grid.appendChild(cell('Imported', String(m3u.imported ? m3u.imported.length : 0))); grid.appendChild(cell('Source', m3u.imported ? 'File' : 'Catalog'))
+    body.appendChild(grid)
+    var txt = buildM3U(a.channels)
+    var pre = document.createElement('div'); pre.className = 'vs-qw-pre'; pre.textContent = txt.slice(0, 2200) + (txt.length > 2200 ? '\n… (' + txt.length + ' chars total)' : ''); body.appendChild(pre)
+    var acts = document.createElement('div'); acts.className = 'acts'
+    acts.appendChild(pillBtn('Copy M3U', '', function () { copyText(txt).then(function (ok) { toast(ok ? 'Cleaned M3U copied (' + a.kept + ' channels)' : 'Could not copy M3U') }) }))
+    acts.appendChild(pillBtn('Export .m3u', 'pri', function () { S.m3uExports++; if (downloadText('cleaned-playlist.m3u', txt, 'audio/x-mpegurl')) toast('Exported cleaned-playlist.m3u (' + a.kept + ' channels)'); else toast('Could not export M3U') }))
+    var fileInp = document.createElement('input'); fileInp.type = 'file'; fileInp.accept = '.m3u,.m3u8,text/plain'; fileInp.style.display = 'none'; fileInp.addEventListener('change', function () { try { var f = fileInp.files && fileInp.files[0]; if (!f) return; var rd = new FileReader(); rd.onload = function () { var r = importM3UText(String(rd.result || ''), f.name); if (!r.ok) toast(r.error); else toast('Imported ' + f.name + ' (' + r.count + ' channels)') }; rd.readAsText(f) } catch (e) { toast('Import failed') } })
+    body.appendChild(fileInp); acts.appendChild(pillBtn('Import M3U file', '', function () { try { fileInp.click() } catch (e) { } }))
+    if (m3u.imported) acts.appendChild(pillBtn('Use catalog channels', '', function () { m3u.imported = null; m3u.importedName = ''; renderPanel() }))
+    body.appendChild(acts)
+    var imp = document.createElement('textarea'); imp.placeholder = 'Ya M3U text yahan paste karke Enter / Import dabayein…'; imp.style.cssText = 'width:100%;box-sizing:border-box;margin-top:8px;min-height:54px;border-radius:11px;background:var(--surface2,rgba(255,255,255,.06));color:var(--text,#fff);border:1px solid var(--hair,rgba(255,255,255,.14));padding:8px 10px;font:12px/1.4 Consolas,monospace'; body.appendChild(imp)
+    var pasteRow = document.createElement('div'); pasteRow.className = 'acts'; pasteRow.appendChild(pillBtn('Import pasted M3U', '', function () { var r = importM3UText(imp.value, 'Pasted M3U'); toast(r.ok ? 'Imported ' + r.count + ' channels' : r.error) })); body.appendChild(pasteRow)
+  }
+  function renderMemory(body) {
+    var lead = document.createElement('div'); lead.className = 'lead'; lead.textContent = 'Per-channel memory: volume/mute aur aspect ratio har channel ke liye yaad rehta hai. Audio track memory Astra Player pehle se per-channel save karta hai.'; body.appendChild(lead)
+    var grid = document.createElement('div'); grid.className = 'statgrid'
+    function cell(l, v) { var d = document.createElement('div'); d.className = 'statcell'; var b = document.createElement('b'); b.textContent = l; var s = document.createElement('span'); s.textContent = v; d.appendChild(b); d.appendChild(s); return d }
+    var cur = pm.curId ? mem[pm.curId] : null
+    grid.appendChild(cell('Channels remembered', String(memCount()))); grid.appendChild(cell('Restores this session', String(S.memoryRestores))); grid.appendChild(cell('Current aspect', cur && cur.aspect ? cur.aspect : '—')); body.appendChild(grid)
+    var keys = Object.keys(mem).sort(function (a, b) { return (mem[b].updatedAt || 0) - (mem[a].updatedAt || 0) }).slice(0, 12)
+    if (!keys.length) { var n = document.createElement('div'); n.className = 'lead'; n.textContent = 'Abhi koi channel memory save nahi hui — player me volume ya aspect badal kar dekhein.'; body.appendChild(n) }
+    keys.forEach(function (id) { var e = mem[id] || {}; var r = document.createElement('div'); r.className = 'barrow'; var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = e.name || id; var val = document.createElement('div'); val.className = 'val'; val.style.width = 'auto'; val.style.flex = '1'; val.style.textAlign = 'left'; val.textContent = 'Aspect: ' + (e.aspect || '—') + ' · Volume: ' + (typeof e.volume === 'number' ? Math.round(e.volume * 100) + '%' + (e.muted ? ' (muted)' : '') : '—'); r.appendChild(nm); r.appendChild(val); body.appendChild(r) })
+    var acts = document.createElement('div'); acts.className = 'acts'; acts.appendChild(pillBtn('Clear channel memory', '', function () { clearMemory(); toast('Per-channel memory cleared') })); body.appendChild(acts)
+  }
+  function renderPanel() {
+    if (!panelBg) return
+    var old = panelBg.querySelector('.vs-qw-card'); if (old) old.remove()
+    css()
+    var card = document.createElement('div'); card.className = 'vs-qw-card'; card.id = 'vsQwCard'
+    var k = document.createElement('div'); k.className = 'k'; k.textContent = 'QUICK WINS · LUCIFER ASTRAX'; card.appendChild(k)
+    var h = document.createElement('h3'); h.textContent = 'Accessibility & Tools'; card.appendChild(h)
+    var tabs = document.createElement('div'); tabs.id = 'vsQwTabs'
+    ;[['a11y', '♿ Accessibility'], ['stats', '📊 Watch stats'], ['m3u', '🧹 M3U tools'], ['memory', '🎛️ Channel memory']].forEach(function (t) {
+      var b = document.createElement('div'); b.className = 'tb' + (tab === t[0] ? ' on' : ''); b.setAttribute('role', 'tab'); b.setAttribute('data-f', ''); b.setAttribute('data-qw-tab', t[0]); b.textContent = t[1]; b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); tab = t[0]; renderPanel() }); tabs.appendChild(b)
+    })
+    card.appendChild(tabs)
+    var body = document.createElement('div'); body.id = 'vsQwBody'; card.appendChild(body)
+    if (tab === 'a11y') renderA11y(body); else if (tab === 'stats') renderStats(body); else if (tab === 'm3u') renderM3U(body); else renderMemory(body)
+    var acts = document.createElement('div'); acts.className = 'acts'; acts.appendChild(pillBtn('Close', '', closePanel)); card.appendChild(acts)
+    panelBg.appendChild(card)
+  }
+  function openPanel(which) {
+    css(); tab = which || tab || 'a11y'; closePanel()
+    panelBg = document.createElement('div'); panelBg.id = 'vsQwBg'; panelBg.setAttribute('role', 'dialog'); panelBg.setAttribute('aria-modal', 'true')
+    panelBg.addEventListener('click', function (ev) { if (ev.target === panelBg) closePanel() })
+    document.body.appendChild(panelBg); renderPanel(); return true
+  }
+  function a11ySummary() { var b = []; if (a11y.highContrast) b.push('High contrast'); if (a11y.cbSafe) b.push('CB-safe'); if (a11y.focusSounds) b.push('Focus sounds'); return b.length ? b.join(' · ') : 'Standard' }
+
+  /* ------------------------------ Rows in Appearance + Settings ------------------------------ */
+  function cloneRow(anchor, attr, id, label, desc, value, view) {
+    var row = anchor.cloneNode(true)
+    ;['data-vs-row', 'data-luc-ch-row', 'data-vs-safediag-row', 'data-vs-appearance-row'].forEach(function (a) { row.removeAttribute(a) })
+    row.setAttribute(attr, id); row.setAttribute('data-f', ''); row.classList.remove('focus')
+    var lb = row.querySelector('.lb'), ds = row.querySelector('.ds'), vv = row.querySelector('.v')
+    if (lb) lb.textContent = label; if (ds) ds.textContent = desc; if (vv) { vv.textContent = value; vv.style.display = '' }
+    var fresh = row.cloneNode(true)
+    row.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); openPanel(view) })
+    // also mark the clone's nested clickable? row itself is clickable
+    return row
+  }
+  function ensureRows() {
+    try {
+      var host = document.querySelector('.vs-appearance-screen .vs-appearance-rows')
+      if (host) {
+        var anchor = host.querySelector('.srow'); if (anchor) {
+          var defs = [
+            ['a11y', 'Accessibility', 'Text 125/150, high contrast, colour-blind-safe palette, focus sounds', a11ySummary(), 'a11y'],
+            ['stats', 'Watch stats', 'Top channels, watch time and data usage — local device only', fmtDur(stats.totalSec), 'stats'],
+            ['m3u', 'M3U tools', 'Dead/duplicate cleanup, rename, reorder, export and import', 'Open', 'm3u'],
+            ['memory', 'Channel memory', 'Per-channel volume/aspect (audio track already remembered)', memCount() ? (memCount() + ' channels') : 'On', 'memory'],
+          ]
+          defs.forEach(function (d) {
+            var existing = host.querySelector('[data-qw-row="' + d[0] + '"]')
+            if (existing) { var vv = existing.querySelector('.v'); if (vv && vv.textContent !== d[3]) vv.textContent = d[3]; var ds = existing.querySelector('.ds'); if (ds) ds.textContent = d[2]; return }
+            var row = cloneRow(anchor, 'data-qw-row', d[0], d[1], d[2], d[3], d[4])
+            // keep ordering stable: insert after last qw row or append
+            host.appendChild(row)
+          })
+        }
+      }
+      var main = document.querySelector('.set-main'), h1 = main && main.querySelector('h1')
+      if (main && h1 && (h1.textContent || '').trim() === 'Library' && !main.querySelector('[data-qw-row="library"]')) {
+        var anchor2 = main.querySelector('[data-luc-ch-row]') || main.querySelector('[data-vs-safediag-row]') || main.querySelector('.srow')
+        if (anchor2) {
+          var row2 = cloneRow(anchor2, 'data-qw-row', 'library', 'Accessibility & tools', 'Text size 125/150, high contrast, focus sounds, watch stats, M3U tools', 'Open', 'a11y')
+          anchor2.parentNode.insertBefore(row2, anchor2.nextSibling)
+        }
+      }
+    } catch (e) { }
+  }
+
+  /* ------------------------------ boot ------------------------------ */
+  function boot() {
+    applyA11y(); labelAria(); ensureRows()
+    setInterval(function () { try { ensureRows() } catch (e) { } try { labelAria() } catch (e) { } }, 900)
+    setInterval(function () { try { tickStats() } catch (e) { } }, 1000)
+    setInterval(function () { try { tickMemory() } catch (e) { } }, 650)
+    setInterval(function () { try { tickSleepFade() } catch (e) { } }, 200)
+    setInterval(function () { try { tickGuideInfo() } catch (e) { } }, 350)
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+
+  window.__luciferQuickWins = {
+    version: VERSION,
+    state: function () { return { a11y: Object.assign({}, a11y), stats: { totalSec: stats.totalSec, totalBytes: stats.totalBytes, estimated: !!stats.estimated, channels: Object.keys(stats.channels).length }, memory: memCount(), panel: !!panelBg, tab: tab, sleepFade: sleepFadeState(), guideInfo: { present: !!(gi.el && gi.el.parentNode), updates: S.guideInfoUpdates, categoryChips: S.categoryChips }, actions: S } },
+    openPanel: openPanel, closePanel: closePanel,
+    setA11y: function (patch) { Object.assign(a11y, patch || {}); saveA11y(); ensureRows(); if (panelBg) renderPanel(); return Object.assign({}, a11y) },
+    addWatch: addWatch, getStats: function () { return JSON.parse(JSON.stringify(stats)) }, resetStats: resetStats, topChannels: topChannels,
+    exportM3U: m3uExportText, analyzeM3U: analyzeM3U, parseM3U: parseM3U, importM3UText: importM3UText,
+    memory: function () { return JSON.parse(JSON.stringify(mem)) }, clearMemory: clearMemory,
+    _test: { focusTick: focusTick, tickStats: tickStats, tickMemory: tickMemory, cleanName: cleanName, buildM3U: buildM3U, setFontSize: setFontSize, ensureRows: ensureRows, applyA11y: applyA11y, labelAria: labelAria, tickSleepFade: tickSleepFade, sleepFadeState: sleepFadeState, tickGuideInfo: tickGuideInfo },
+  }
+})();
+/* LUCIFER_QUICKWINS_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_NG_CORE_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  AstraX Next-Gen Suite — shared core (Desktop / TV overlay)
+ *  Provides: modal panel framework, settings rows, storage helpers,
+ *  lightweight UI builders, tick loop and hub. Feature modules register
+ *  themselves via window.__luciferNextGen.register(...).
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  if (window.__luciferNextGen) return
+  var VERSION = '1.0', PREFIX = 'lucifer.ng.', STYLE_ID = 'vs-ng-style'
+  var NG = window.__luciferNextGen = {
+    version: VERSION, modules: {}, moduleOrder: [], panels: {}, ticks: [], rows: {}, hubDirty: false, translator: null,
+  }
+  var panelBg = null, curPanel = '', currentTab = {}
+
+  function css() {
+    if (document.getElementById(STYLE_ID)) return
+    var st = document.createElement('style'); st.id = STYLE_ID
+    st.textContent = [
+      '#vsNgBg{position:fixed;inset:0;z-index:10060;background:rgba(3,5,10,.74);display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(5px)}',
+      '#vsNgCard{width:min(1040px,95vw);max-height:92vh;display:flex;flex-direction:column;border-radius:24px;padding:24px 28px 20px;box-sizing:border-box;background:linear-gradient(155deg,rgba(56,232,255,.07),rgba(168,85,247,.06)),#121722;color:#f5f7fc;border:1px solid rgba(255,255,255,.13);box-shadow:0 30px 90px rgba(0,0,0,.6);font:500 13.5px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}',
+      '#vsNgCard .vs-ng-kicker{font-size:11px;font-weight:850;letter-spacing:.15em;color:#56d8ff;text-transform:uppercase}',
+      '#vsNgCard h2.vs-ng-title{font-size:25px;font-weight:850;margin:5px 0 4px;color:#fff;line-height:1.15}',
+      '#vsNgCard .vs-ng-lead{color:#9ea9bc;font-size:13px;margin:0 0 12px;line-height:1.45}',
+      '#vsNgCard .vs-ng-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 12px}',
+      '#vsNgCard .vs-ng-tab{padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.08);color:#d7deeb;font-weight:750;font-size:12.5px;cursor:pointer;border:1px solid transparent;user-select:none}',
+      '#vsNgCard .vs-ng-tab.on{background:#38e8ff;color:#04141a}',
+      '#vsNgCard .vs-ng-body{overflow:auto;min-height:0;flex:1;padding-right:4px;display:flex;flex-direction:column;gap:10px}',
+      '#vsNgCard .vs-ng-row{display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:13px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);margin-bottom:6px}',
+      '#vsNgCard .vs-ng-row.click{cursor:pointer}',
+      '#vsNgCard .vs-ng-row .txt{flex:1;min-width:0}',
+      '#vsNgCard .vs-ng-row .t{font-weight:800;font-size:13.5px;color:#fff;display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+      '#vsNgCard .vs-ng-row .d{font-size:11.5px;color:#9ea9bc;margin-top:2px;line-height:1.4}',
+      '#vsNgCard .vs-ng-row .r{font-size:12px;font-weight:750;color:#cbd5e5;flex:none;max-width:42%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '#vsNgCard .vs-ng-switch{width:42px;height:24px;border-radius:999px;background:rgba(148,163,184,.35);position:relative;flex:none;transition:background .15s}',
+      '#vsNgCard .vs-ng-switch:after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}',
+      '#vsNgCard .vs-ng-switch.on{background:#38e8ff}',
+      '#vsNgCard .vs-ng-switch.on:after{left:21px;background:#04141a}',
+      '#vsNgCard .vs-ng-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:9px}',
+      '#vsNgCard .vs-ng-stat{padding:11px 13px;border-radius:13px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);min-width:0}',
+      '#vsNgCard .vs-ng-stat b{display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#9ea9bc;margin-bottom:3px}',
+      '#vsNgCard .vs-ng-stat span{font-size:19px;font-weight:850;color:#fff;word-break:break-word}',
+      '#vsNgCard .vs-ng-chiprow{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 6px}',
+      '#vsNgCard .vs-ng-chip{padding:8px 13px;border-radius:999px;background:rgba(255,255,255,.08);color:#dbe3f0;font-weight:750;font-size:12.5px;cursor:pointer;border:1px solid rgba(255,255,255,.1);user-select:none}',
+      '#vsNgCard .vs-ng-chip.on{background:#38e8ff;color:#04141a;border-color:transparent}',
+      '#vsNgCard .vs-ng-btn{padding:9px 15px;border-radius:11px;background:rgba(255,255,255,.09);color:#f5f7fc;font-weight:750;font-size:12.5px;cursor:pointer;border:1px solid rgba(255,255,255,.14);user-select:none;display:inline-flex;align-items:center;gap:6px}',
+      '#vsNgCard .vs-ng-btn.pri{background:#38e8ff;color:#04141a;border-color:transparent}',
+      '#vsNgCard .vs-ng-btn.danger{background:rgba(255,90,110,.18);color:#ffb3bd;border-color:rgba(255,90,110,.4)}',
+      '#vsNgCard .vs-ng-btn.sm{padding:6px 10px;font-size:11.5px;border-radius:9px}',
+      '#vsNgCard .vs-ng-btn[aria-disabled="true"]{opacity:.45;pointer-events:none}',
+      '#vsNgCard .vs-ng-actions{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)}',
+      '#vsNgCard .vs-ng-input{width:100%;box-sizing:border-box;padding:10px 13px;border-radius:11px;border:1px solid rgba(255,255,255,.16);background:rgba(0,0,0,.28);color:#fff;font:600 13px system-ui,sans-serif;outline:none}',
+      '#vsNgCard .vs-ng-input:focus{border-color:#38e8ff}',
+      '#vsNgCard .vs-ng-note{font-size:11.5px;color:#9ea9bc;line-height:1.45}',
+      '#vsNgCard .vs-ng-pre{margin:4px 0;padding:11px 13px;border-radius:12px;background:rgba(0,0,0,.3);color:#d7deeb;font:11.5px/1.45 Consolas,"Roboto Mono",monospace;max-height:160px;overflow:auto;white-space:pre-wrap;word-break:break-word}',
+      '#vsNgCard .vs-ng-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}',
+      '#vsNgCard .vs-ng-badge.good{background:rgba(60,242,138,.16);color:#7df5b1}',
+      '#vsNgCard .vs-ng-badge.warn{background:rgba(255,200,60,.16);color:#ffd775}',
+      '#vsNgCard .vs-ng-badge.bad{background:rgba(255,90,110,.18);color:#ffa1ad}',
+      '#vsNgCard .vs-ng-badge.info{background:rgba(86,200,255,.16);color:#8ad7ff}',
+      '#vsNgCard .vs-ng-bar{height:7px;border-radius:99px;background:rgba(148,163,184,.24);overflow:hidden;flex:1;min-width:40px}',
+      '#vsNgCard .vs-ng-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#38e8ff,#a855f7)}',
+      '#vsNgCard .vs-ng-qr{background:#fff;border-radius:16px;padding:10px;display:inline-flex;align-items:center;justify-content:center;flex:none}',
+      '#vsNgCard .vs-ng-split{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}',
+      '#vsNgCard .vs-ng-split>.grow{flex:1;min-width:260px}',
+      '#vsNgCard .vs-ng-kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07);font-size:12.5px}',
+      '#vsNgCard .vs-ng-kv b{color:#9ea9bc;font-weight:650}',
+      '#vsNgCard .vs-ng-hero{padding:14px 16px;border-radius:16px;background:linear-gradient(135deg,rgba(56,232,255,.12),rgba(168,85,247,.08));border:1px solid rgba(255,255,255,.1)}',
+      '#vsNgToast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:10095;padding:10px 16px;border-radius:999px;background:rgba(10,14,24,.96);color:#fff;font:700 13px system-ui,sans-serif;border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 30px rgba(0,0,0,.45)}',
+      /* Light theme */
+      'html[data-vs-theme="light"] #vsNgCard{background:#fff;color:#0f172a;border-color:rgba(15,23,42,.14);box-shadow:0 30px 90px rgba(15,23,42,.3)}',
+      'html[data-vs-theme="light"] #vsNgCard h2.vs-ng-title{color:#0f172a}',
+      'html[data-vs-theme="light"] #vsNgCard .vs-ng-lead,html[data-vs-theme="light"] #vsNgCard .vs-ng-row .d,html[data-vs-theme="light"] #vsNgCard .vs-ng-note{color:#4b5b70}',
+      'html[data-vs-theme="light"] #vsNgCard .vs-ng-row,html[data-vs-theme="light"] #vsNgCard .vs-ng-stat{background:#f2f5fb;border-color:rgba(15,23,42,.09)}',
+      'html[data-vs-theme="light"] #vsNgCard .vs-ng-row .t,html[data-vs-theme="light"] #vsNgCard .vs-ng-stat span{color:#0f172a}',
+      'html[data-vs-theme="light"] #vsNgCard .vs-ng-chip,html[data-vs-theme="light"] #vsNgCard .vs-ng-btn,html[data-vs-theme="light"] #vsNgCard .vs-ng-tab{background:#e8eef8;color:#0f172a;border-color:rgba(15,23,42,.1)}',
+      'html[data-vs-theme="light"] #vsNgCard .vs-ng-chip.on,html[data-vs-theme="light"] #vsNgCard .vs-ng-btn.pri,html[data-vs-theme="light"] #vsNgCard .vs-ng-tab.on,html[data-vs-theme="light"] #vsNgCard .vs-ng-btn.pri{background:#1f6fe5;color:#fff}',
+      'html[data-vs-theme="light"] #vsNgCard .vs-ng-kicker{color:#0c4da8}',
+      'html[data-vs-theme="light"] #vsNgCard .vs-ng-input{background:#fff;color:#0f172a;border-color:rgba(15,23,42,.18)}',
+      'html[data-vs-theme="light"] #vsNgCard .vs-ng-pre{background:#f1f5fb;color:#1e293b}',
+      'html[data-vs-theme="light"] #vsNgCard .vs-ng-kv b{color:#4b5b70}',
+      /* High contrast */
+      'html.vs-a11y-contrast #vsNgCard{border-color:rgba(255,255,255,.6)}',
+    ].join('\n')
+    document.head.appendChild(st)
+  }
+
+  var esc = NG.esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') }
+  NG.load = function (ns, fb) {
+    try { var v = JSON.parse(localStorage.getItem(PREFIX + ns) || 'null'); return v && typeof v === 'object' ? v : (fb === undefined ? {} : JSON.parse(JSON.stringify(fb))) } catch (e) { return fb === undefined ? {} : JSON.parse(JSON.stringify(fb)) }
+  }
+  NG.save = function (ns, v) { try { localStorage.setItem(PREFIX + ns, JSON.stringify(v)) } catch (e) { } return v }
+  NG.el = function (tag, cls, text) { var d = document.createElement(tag); if (cls) d.className = cls; if (text != null) d.textContent = String(text); return d }
+  NG.toast = function (msg) {
+    try { var old = document.getElementById('vsNgToast'); if (old) old.remove(); var t = NG.el('div', '', msg); t.id = 'vsNgToast'; document.body.appendChild(t); setTimeout(function () { try { t.remove() } catch (e) { } }, 2400) } catch (e) { }
+  }
+  NG.button = function (label, cls, fn) {
+    var b = NG.el('div', 'vs-ng-btn ' + (cls || ''), label); b.setAttribute('role', 'button'); b.setAttribute('tabindex', '0'); b.setAttribute('data-f', '')
+    b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); if (typeof fn === 'function') fn(ev) })
+    return b
+  }
+  NG.chips = function (items, active, onPick) {
+    var row = NG.el('div', 'vs-ng-chiprow')
+    items.forEach(function (it) {
+      var val = it && typeof it === 'object' ? it.id : it, label = it && typeof it === 'object' ? (it.label || it.id) : it
+      var c = NG.el('div', 'vs-ng-chip' + (String(val) === String(active) ? ' on' : ''), label); c.setAttribute('role', 'button'); c.setAttribute('tabindex', '0'); c.setAttribute('data-f', ''); c.setAttribute('data-ng-chip', String(val))
+      c.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); if (typeof onPick === 'function') onPick(val) })
+      row.appendChild(c)
+    })
+    return row
+  }
+  NG.statGrid = function (cells) {
+    var g = NG.el('div', 'vs-ng-grid')
+    cells.forEach(function (c) {
+      var d = NG.el('div', 'vs-ng-stat'); d.appendChild(NG.el('b', '', c[0])); d.appendChild(NG.el('span', '', c[1])); g.appendChild(d)
+    })
+    return g
+  }
+  NG.row = function (opts) {
+    var r = NG.el('div', 'vs-ng-row' + (opts.onClick ? ' click' : ''))
+    if (opts.id) r.setAttribute('data-ng-item', opts.id)
+    var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', opts.title || ''); txt.appendChild(t)
+    if (opts.desc) txt.appendChild(NG.el('div', 'd', opts.desc))
+    r.appendChild(txt)
+    if (opts.right) r.appendChild(NG.el('div', 'r', opts.right))
+    if (opts.badge) { var b = NG.el('span', 'vs-ng-badge ' + (opts.badgeKind || 'info'), opts.badge); t.appendChild(b) }
+    if (opts.toggle) r.appendChild(NG.toggleEl(!!opts.toggle, opts.toggleLabel || 'Toggle', opts.onToggle))
+    if (opts.onClick) r.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); opts.onClick(ev) })
+    return r
+  }
+  NG.toggleEl = function (on, label, fn) {
+    var sw = NG.el('div', 'vs-ng-switch' + (on ? ' on' : '')); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', on ? 'true' : 'false'); sw.setAttribute('aria-label', label || 'Toggle'); if (label) sw.setAttribute('data-ng-toggle', label)
+    sw.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); if (typeof fn === 'function') fn(!on) })
+    return sw
+  }
+  NG.toggleRow = function (id, title, desc, on, fn) {
+    return NG.row({ id: id, title: title, desc: desc, toggle: on, toggleLabel: title, onToggle: fn })
+  }
+  NG.t = function (key, fallback) { try { return NG.translator ? (NG.translator(key) || fallback || key) : (fallback || key) } catch (e) { return fallback || key } }
+  NG.register = function (id, meta) {
+    NG.modules[id] = meta || {}
+    if (NG.moduleOrder.indexOf(id) < 0) NG.moduleOrder.push(id)
+    NG.hubDirty = true
+  }
+  NG.onTick = function (fn) { if (typeof fn === 'function') NG.ticks.push(fn) }
+
+  NG.definePanel = function (id, desc) { NG.panels[id] = desc; return true }
+  NG.panelOpen = function () { return curPanel || null }
+  NG.closePanel = function (silent) {
+    if (panelBg && panelBg.parentNode) panelBg.parentNode.removeChild(panelBg)
+    panelBg = null; curPanel = ''
+    if (!silent) { try { document.dispatchEvent(new CustomEvent('lucifer-ng-panel', { detail: { id: '' } })) } catch (e) { } }
+  }
+  NG.openPanel = function (id) {
+    var desc = NG.panels[id]; if (!desc) return false
+    css(); NG.closePanel(true); curPanel = id
+    var bg = NG.el('div', ''); bg.id = 'vsNgBg'; bg.setAttribute('role', 'dialog'); bg.setAttribute('aria-modal', 'true'); bg.setAttribute('data-ng-panel', id)
+    bg.addEventListener('click', function (ev) { if (ev.target === bg) NG.closePanel() })
+    document.body.appendChild(bg); panelBg = bg
+    try { document.dispatchEvent(new CustomEvent('lucifer-ng-panel', { detail: { id: id } })) } catch (e) { }
+    NG.refreshPanel(); return true
+  }
+  NG.setTab = function (tab) { if (curPanel) { currentTab[curPanel] = tab; NG.refreshPanel() } }
+  NG.refreshPanel = function () {
+    if (!panelBg || !curPanel) return false
+    var desc = NG.panels[curPanel]; if (!desc) return false
+    while (panelBg.firstChild) panelBg.removeChild(panelBg.firstChild)
+    var card = NG.el('div', ''); card.id = 'vsNgCard'; if (desc.width) card.style.width = 'min(' + desc.width + ',95vw)'
+    card.appendChild(NG.el('div', 'vs-ng-kicker', desc.kicker || 'LUCIFER ASTRAX · NEXT-GEN'))
+    card.appendChild(NG.el('h2', 'vs-ng-title', typeof desc.title === 'function' ? desc.title() : (desc.title || '')))
+    var leadTxt = typeof desc.lead === 'function' ? desc.lead() : (desc.lead || ''); if (leadTxt) card.appendChild(NG.el('div', 'vs-ng-lead', leadTxt))
+    if (typeof desc.tabs === 'function') {
+      var tabs = desc.tabs() || []
+      if (tabs.length) {
+        var tabRow = NG.el('div', 'vs-ng-tabs'); var active = currentTab[curPanel] || (tabs[0] && tabs[0][0])
+        tabs.forEach(function (t) {
+          var tb = NG.el('div', 'vs-ng-tab' + (t[0] === active ? ' on' : ''), t[1]); tb.setAttribute('role', 'tab'); tb.setAttribute('data-f', ''); tb.setAttribute('data-ng-tab', t[0])
+          tb.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); NG.setTab(t[0]) }); tabRow.appendChild(tb)
+        })
+        card.appendChild(tabRow)
+      }
+    }
+    var body = NG.el('div', 'vs-ng-body'); body.id = 'vsNgBody'
+    if (desc.tabs && currentTab[curPanel] === undefined) { var tl = desc.tabs(); if (tl && tl.length) currentTab[curPanel] = tl[0][0] }
+    try { desc.body(body) } catch (e) { body.appendChild(NG.el('div', 'vs-ng-note', 'Panel error: ' + (e && e.message || e))) }
+    card.appendChild(body)
+    var actions = NG.el('div', 'vs-ng-actions')
+    var acts = (typeof desc.actions === 'function' ? desc.actions() : (desc.actions || [])) || []
+    if (!acts.some(function (a) { return /^close$/i.test(String(a && a.label || '').trim()) })) acts = acts.concat([{ label: 'Close', fn: NG.closePanel }])
+    acts.forEach(function (a) { actions.appendChild(NG.button(a.label, a.cls || '', a.fn)) })
+    card.appendChild(actions)
+    panelBg.appendChild(card); return true
+  }
+
+  /* ---------------- Settings rows ---------------- */
+  NG.addSettingsRow = function (row) { if (!row || !row.id) return; NG.rows[row.id] = row; NG.hubDirty = true }
+  function cloneRow(anchor, row) {
+    var r = anchor.cloneNode(true)
+    'data-luc-ch-row data-vs-safediag-row data-vs-appearance-row data-vs-tvpro-row data-vs-family-row data-vs-language-row data-vs-playback-row data-vs-health-row data-vs-epg-row data-vs-remote-row data-vs-row data-lucifer-sources data-vistas-sources data-vistaar-sources data-qw-row'.split(' ').forEach(function (a) { r.removeAttribute(a) })
+    r.setAttribute('data-ng-row', row.id); r.setAttribute('data-f', ''); r.classList.remove('focus')
+    var lb = r.querySelector('.lb'), ds = r.querySelector('.ds'), vv = r.querySelector('.v')
+    if (lb) lb.textContent = row.label; if (ds) ds.textContent = row.desc || ''; if (vv) { vv.textContent = row.value || 'Open'; vv.style.display = '' }
+    r.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); if (typeof row.open === 'function') row.open(); else NG.openPanel(row.panel || row.id) })
+    return r
+  }
+  function ensureRows() {
+    try {
+      var main = document.querySelector('.set-main'), h1 = main && main.querySelector('h1')
+      if (!main || !h1) return
+      var title = (h1.textContent || '').trim()
+      if (title !== 'Library' && title !== 'Settings') return
+      var anchor = main.querySelector('.srow'); if (!anchor) return
+      Object.keys(NG.rows).forEach(function (id) {
+        if (main.querySelector('[data-ng-row="' + id + '"]')) return
+        var row = cloneRow(anchor, NG.rows[id])
+        var rows = main.querySelectorAll('.srow')
+        var lastNg = null; rows.forEach(function (x) { if (x.getAttribute('data-ng-row')) lastNg = x })
+        if (lastNg && lastNg.parentNode === anchor.parentNode) lastNg.parentNode.insertBefore(row, lastNg.nextSibling)
+        else if (anchor.parentNode) anchor.parentNode.insertBefore(row, anchor.nextSibling)
+      })
+      // Hub row first if not present
+      if (!NG.rows.hub) {
+        // ensure hub row exists after other rows registration; created lazily below
+      }
+    } catch (e) { }
+  }
+  NG._ensureRows = ensureRows
+  NG.ensureHubRow = function () {
+    if (NG.rows.hub) return
+    NG.addSettingsRow({ id: 'hub', label: 'Next-Gen Suite', desc: 'Smart EPG, Watch Party 3.0, Search 4.0, Profiles, Backup & Sync, DVR, Security aur zyada', value: '', open: function () { NG.openPanel('hub') } })
+  }
+  NG.refreshHubRow = function () {
+    var r = NG.rows.hub; if (!r) return
+    var mods = NG.moduleOrder.map(function (id) { return NG.modules[id] }).filter(function (m) { return m && m.title && m.id !== 'core' })
+    r.value = mods.length + ' tools'
+  }
+  NG.definePanel('hub', {
+    kicker: 'LUCIFER ASTRAX · NEXT-GEN SUITE', title: 'Next-Gen Tools', width: '1060px',
+    lead: function () { return 'Saare naye modules ek jagah — ' + NG.moduleOrder.length + ' modules registered. Har card apna panel kholta hai; sab kuch local/device par.' },
+    tabs: function () { return [['all', 'All tools']] },
+    body: function (host) {
+      var mods = NG.moduleOrder.map(function (id) { return NG.modules[id] }).filter(function (m) { return m && m.title })
+      mods.sort(function (a, b) { return (a.order || 50) - (b.order || 50) })
+      mods.forEach(function (m) {
+        var r = NG.row({ id: 'hub-' + m.id, title: m.title, desc: m.desc || '', right: m.badge || '', badge: m.tag || '', badgeKind: m.badgeKind || 'info', onClick: function () { if (m.panel) NG.openPanel(m.panel); else if (typeof m.open === 'function') m.open() } })
+        host.appendChild(r)
+      })
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+
+  function boot() {
+    css(); NG.ensureHubRow()
+    setInterval(function () { try { ensureRows(); NG.refreshHubRow() } catch (e) { } try { NG.translator && document.documentElement.setAttribute('data-ng-lang', localStorage.getItem('lucifer.ng.langplus') || 'en') } catch (e) { } }, 850)
+    setInterval(function () { for (var i = 0; i < NG.ticks.length; i++) { try { NG.ticks[i]() } catch (e) { } } }, 700)
+    try { document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && panelBg) { NG.closePanel(); ev.preventDefault(); ev.stopPropagation() } }, true) } catch (e) { }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot()
+  NG._test = { ensureRows: ensureRows, css: css, cloneRow: cloneRow }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_NG_CORE_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_HEALTH2_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #7 — Source Health 2.0
+ *  Per-source health score (0–100), latency + expiry badges, best-source
+ *  recommendation, one-tap refresh all and auto-failover toggle.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferHealth2) return
+  var NS = 'health2', HEALTH_KEY = 'lucifer.source.health.v1', STATS_KEY = 'lucifer.source.failover.stats.v1', STATS2_KEY = 'lucifer.source.failover.stats.v2'
+  var prefs = Object.assign({ autoFailover: true, preferHealthy: true }, NG.load(NS, {}))
+  var stats = { refreshes: 0, failovers: 1, refreshesAt: 0 }
+  function save() { NG.save(NS, prefs) }
+  function health() { return window.__luciferSourceHealth || null }
+  function sourceList() {
+    try { var api = window.__luciferSourceApi; if (api && typeof api.list === 'function') { var l = api.list(); if (Array.isArray(l)) return l.filter(function (s) { return s && s.id }) } } catch (e) { }
+    try { var arr = JSON.parse(localStorage.getItem('lucifer.sources.v1') || '[]'); if (Array.isArray(arr)) return arr } catch (e) { }
+    return []
+  }
+  function records() { try { var o = JSON.parse(localStorage.getItem(HEALTH_KEY) || '{}'); return o && typeof o === 'object' ? o : {} } catch (e) { return {} } }
+  // Score a source from its persisted health record. Exposed for deterministic tests.
+  function scoreRecord(rec) {
+    rec = rec || {}
+    if (rec.expired) return 10
+    if (rec.error) return 25
+    if (rec.lastSuccess) {
+      var lat = Number(rec.latencyMs)
+      if (isFinite(lat) && lat > 0) { if (lat > 3500) return 60; if (lat > 1500) return 80 }
+      return 100
+    }
+    return 55
+  }
+  function relTime(ms) { if (!ms) return 'never'; var d = Math.max(0, Date.now() - Number(ms)); if (d < 60000) return 'just now'; if (d < 3600000) return Math.round(d / 60000) + 'm ago'; if (d < 86400000) return Math.round(d / 3600000) + 'h ago'; return Math.round(d / 86400000) + 'd ago' }
+  function scores() {
+    var srcs = sourceList(), all = records(), h = health(), out = []
+    srcs.forEach(function (s) {
+      var rec = all[String(s.id)] || {}, sc = scoreRecord(rec), exp = { text: '', cls: '' }, token = false
+      try { if (h && typeof h.expiryFor === 'function') exp = h.expiryFor(s, rec) || exp } catch (e) { }
+      try { if (h && h._test && typeof h._test.isTokenSource === 'function') token = !!h._test.isTokenSource(s) } catch (e) { }
+      var status = rec.expired ? 'expired' : (rec.error ? 'error' : (rec.lastSuccess ? 'healthy' : 'unchecked'))
+      out.push({ id: String(s.id), name: String(s.name || s.id), score: sc, status: status, latencyMs: isFinite(Number(rec.latencyMs)) ? Number(rec.latencyMs) : null, error: String(rec.error || ''), lastCheckedAt: Number(rec.lastCheckedAt) || 0, expiry: String(exp.text || ''), expiryCls: String(exp.cls || ''), tokenSource: token })
+    })
+    out.sort(function (a, b) { return b.score - a.score || a.name.localeCompare(b.name) })
+    return out
+  }
+  function summary() {
+    var list = scores(), healthy = 0, bad = 0, expired = 0, sum = 0
+    list.forEach(function (s) { sum += s.score; if (s.status === 'healthy') healthy++; else if (s.status === 'expired') expired++; else if (s.status === 'error') bad++ })
+    return { total: list.length, healthy: healthy, bad: bad, expired: expired, unchecked: Math.max(0, list.length - healthy - bad - expired), avgScore: list.length ? Math.round(sum / list.length) : 0, best: list[0] || null }
+  }
+  function refreshAll() { stats.refreshes++; stats.refreshesAt = Date.now(); try { var h = health(); if (h && typeof h.check === 'function') { h.check(); return true } } catch (e) { } return false }
+  function bestSource() { return scores().filter(function (s) { return s.status === 'healthy' || s.status === 'unchecked' })[0] || null }
+  // Wrap the base failover helper so auto-failover toggle has real effect (default on → identical behaviour).
+  try {
+    var orig = window.__luciferFailoverTake
+    if (typeof orig === 'function' && !orig.__ngHealthWrapped) {
+      var wrapped = function (view, err) { if (!prefs.autoFailover) return null; stats.failovers++; return orig(view, err) }
+      wrapped.__ngHealthWrapped = true; window.__luciferFailoverTake = wrapped
+    }
+  } catch (e) { }
+  function setAutoFailover(on) { prefs.autoFailover = !!on; save(); return prefs.autoFailover }
+  function setPreferHealthy(on) { prefs.preferHealthy = !!on; save(); return prefs.preferHealthy }
+
+  /* ---------------- Panel ---------------- */
+  NG.definePanel('health2', {
+    kicker: 'LUCIFER ASTRAX · SOURCE HEALTH 2.0', width: '1000px', title: 'Source Health 2.0',
+    lead: 'Har source ka health score (0–100), latency + expiry badges, best-source pick, one-tap refresh aur auto-failover switch.',
+    tabs: function () { return [['sources', '📡 Sources & Scores'], ['auto', '🛡️ Auto-Failover']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg .vs-ng-tab.on'); var tab = act ? act.getAttribute('data-ng-tab') : 'sources'
+      if (tab === 'auto') renderAuto(host); else renderSources(host)
+    },
+    actions: [{ label: 'Refresh all', cls: 'pri', fn: function () { var ok = refreshAll(); NG.toast(ok ? 'Source health check start hua…' : 'Health check available nahi'); NG.refreshPanel() } }, { label: 'Close', fn: NG.closePanel }],
+  })
+  function badgeKind(sc) { return sc >= 75 ? 'good' : (sc >= 45 ? 'warn' : 'bad') }
+  function renderSources(host) {
+    var list = scores(), sum = summary()
+    host.appendChild(NG.statGrid([['Sources', String(sum.total)], ['Healthy', String(sum.healthy)], ['Avg score', sum.total ? sum.avgScore + '/100' : '—'], ['Best source', sum.best ? sum.best.name.slice(0, 18) : '—']]))
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('One-tap Refresh All', 'pri', function () { refreshAll(); NG.toast('Refreshing source health…'); NG.refreshPanel() }))
+    bar.appendChild(NG.button('Open Classic Health Dashboard', '', function () { try { NG.closePanel(); health().open() } catch (e) { } }))
+    host.appendChild(bar)
+    if (!list.length) { host.appendChild(NG.el('div', 'vs-ng-note', 'Koi source nahi mila — Settings → Sources me source add karein.')); return }
+    list.forEach(function (s) {
+      var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-src', s.id)
+      var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', s.name)
+      t.appendChild(NG.el('span', 'vs-ng-badge ' + badgeKind(s.score), s.score + '/100'))
+      t.appendChild(NG.el('span', 'vs-ng-badge ' + (s.status === 'healthy' ? 'good' : s.status === 'error' || s.status === 'expired' ? 'bad' : 'info'), s.status.toUpperCase()))
+      if (s.tokenSource) t.appendChild(NG.el('span', 'vs-ng-badge info', 'TOKEN'))
+      txt.appendChild(t)
+      var parts = ['Latency: ' + (s.latencyMs != null ? s.latencyMs + ' ms' : '—'), 'Checked: ' + relTime(s.lastCheckedAt)]
+      if (s.expiry) parts.push('Expiry: ' + s.expiry)
+      if (s.error) parts.push('Error: ' + s.error.slice(0, 60))
+      txt.appendChild(NG.el('div', 'd', parts.join(' · ')))
+      row.appendChild(txt); host.appendChild(row)
+    })
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Score: healthy 100 (slow latency 1500ms+ → 80, 3500ms+ → 60) · error 25 · expired 10 · unchecked 55. Best source list ke top par.'))
+  }
+  function renderAuto(host) {
+    host.appendChild(NG.toggleRow('ngHealthAuto', 'Auto-failover', 'Playback error / expired token par next healthy mirror par khud switch karo (Smart Failover wrapper).', prefs.autoFailover, function (on) { setAutoFailover(on); NG.refreshPanel() }))
+    host.appendChild(NG.toggleRow('ngHealthPrefer', 'Prefer healthy sources', 'Recommendation me healthy source ko pehle rakho, slow/expired mirror skip karo.', prefs.preferHealthy, function (on) { setPreferHealthy(on); NG.refreshPanel() }))
+    var sum = summary(), best = bestSource()
+    host.appendChild(NG.statGrid([['Auto-failover', prefs.autoFailover ? 'ON' : 'OFF'], ['Failover hooks', String(stats.failovers)], ['Refresh taps', String(stats.refreshes)], ['Best source', best ? best.name : '—']]))
+    host.appendChild(NG.el('div', 'vs-ng-hero', best ? ('Recommended: ' + best.name + ' · score ' + best.score + '/100' + (best.latencyMs != null ? ' · ' + best.latencyMs + ' ms' : '') + (best.expiry ? ' · ' + best.expiry : '')) : 'Koi healthy source nahi — pehle sources add / refresh karein.'))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Auto-failover ON par hi base failover engine chalta hai; OFF karte hi playback error par source switch nahi hoga (manual control).'))
+  }
+
+  NG.addSettingsRow({ id: 'health2', label: 'Source Health 2.0', desc: 'Health score, latency + expiry badges, best source, one-tap refresh, auto-failover', value: 'Open', open: function () { NG.openPanel('health2') } })
+  NG.register('health2', { id: 'health2', title: 'Source Health 2.0', tag: 'HEALTH', desc: 'Source health score 0–100, latency/expiry badges, best-source pick, one-tap refresh all, auto-failover toggle.', panel: 'health2', order: 35 })
+  NG.refreshHubRow()
+  window.__luciferHealth2 = {
+    open: function () { return NG.openPanel('health2') }, sources: scores, summary: summary, bestSource: bestSource, refreshAll: refreshAll, setAutoFailover: setAutoFailover, setPreferHealthy: setPreferHealthy, prefs: function () { return Object.assign({}, prefs) },
+    state: function () { return { prefs: Object.assign({}, prefs), stats: Object.assign({}, stats), summary: summary() } },
+    _test: { scoreRecord: scoreRecord, relTime: relTime, sourceList: sourceList },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_HEALTH2_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_HOMEPERSONAL2_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #5 — Home Personalization 2.0
+ *  Per-profile Home layout: reorder or hide any row (Discovery, Moods,
+ *  On Now, category rows), pin a Pinned Channels shelf, compact density.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferHomePersonal2) return
+  var NS = 'homepersonal2'
+  var store = NG.load(NS, { profiles: {} })
+  if (!store.profiles || typeof store.profiles !== 'object') store.profiles = {}
+  var stats = { reorders: 0, hides: 0, pins: 0, applies: 0 }
+  function save() { NG.save(NS, store) }
+  function profileId() { try { var a = window.__luciferFamily && window.__luciferFamily.active ? window.__luciferFamily.active() : null; return a && a.id ? String(a.id) : 'default' } catch (e) { return 'default' } }
+  function cfg() {
+    var pid = profileId(); var c = store.profiles[pid]
+    if (!c || typeof c !== 'object') c = store.profiles[pid] = { order: [], hidden: [], pins: [], density: 'comfortable' }
+    if (!Array.isArray(c.order)) c.order = []; if (!Array.isArray(c.hidden)) c.hidden = []; if (!Array.isArray(c.pins)) c.pins = []
+    return c
+  }
+  function host() { try { if (!window.__v || !window.__v.App || window.__v.App.name !== 'home') return null; var hc = document.querySelector('.screen .hcol'); if (!hc) return null; for (var i = 0; i < hc.children.length; i++) { var c = hc.children[i]; if (c.classList && !c.classList.contains('hero') && c.querySelector && (c.querySelector('.vs-home-disc') || c.querySelector('.sec') || c.querySelector('.vs-ng-pins'))) return c } } catch (e) { } return null }
+  function slug(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34) }
+  function rowKey(el, index) {
+    if (!el || !el.classList) return 'node-' + index
+    if (el.classList.contains('vs-ng-pins')) return 'pins'
+    if (el.classList.contains('vs-home-disc')) return 'discovery'
+    if (el.classList.contains('vs-mood-wrap') || el.classList.contains('vs-moods')) return 'moods'
+    var head = ''
+    try { var h = el.querySelector('.sec-h,.sec-t,.sec-title,h2,h3,.st,.title'); if (h) head = h.textContent || '' } catch (e) { }
+    if (!head) { try { head = (el.innerText || '').split('\n')[0] || '' } catch (e) { } }
+    head = String(head).replace(/\s+/g, ' ').trim()
+    var key = slug(head.split('·')[0] || head) || ('node-' + index)
+    return key
+  }
+  function rowLabel(el, key) {
+    if (key === 'discovery') return 'Home Discovery'
+    if (key === 'moods') return 'Mood Rows'
+    if (key === 'pins') return 'Pinned channels'
+    var head = ''
+    try { var h = el.querySelector('.sec-h,.sec-t,.sec-title,h2,h3,.st,.title'); if (h) head = h.textContent || '' } catch (e) { }
+    if (!head) { try { head = (el.innerText || '').split('\n')[0] || '' } catch (e) { } }
+    head = String(head).replace(/\s+/g, ' ').trim()
+    if (!head) head = key
+    return head.length > 46 ? head.slice(0, 45) + '…' : head
+  }
+  function listRows() {
+    var h = host(); if (!h) return []
+    var out = [], seen = {}
+    for (var i = 0; i < h.children.length; i++) {
+      var el = h.children[i]; if (!el || !el.classList) continue
+      if (!el.classList.contains('sec') && !el.classList.contains('vs-home-disc') && !el.classList.contains('vs-mood-wrap') && !el.classList.contains('vs-ng-pins') && !el.classList.contains('vs-moods')) continue
+      var key = rowKey(el, i); if (seen[key]) { key = key + '-' + i } seen[key] = 1
+      out.push({ key: key, label: rowLabel(el, key), el: el, hidden: el.getAttribute('data-ng-hidden') === '1' || el.style.display === 'none', locked: key === 'pins' })
+    }
+    return out
+  }
+  function pinChannels() { try { var C = window.__v && window.__v.Catalog; if (!C) return []; var arr = []; ['freeChannels', 'playableChannels'].forEach(function (fn) { try { if (typeof C[fn] === 'function') arr = arr.concat(C[fn]() || []) } catch (e) { } }); var seen = {}; return arr.filter(function (c) { if (!c || !c.id || seen[String(c.id)]) return false; seen[String(c.id)] = 1; return true }) } catch (e) { return [] } }
+  function channelById(id) { var arr = pinChannels(); for (var i = 0; i < arr.length; i++) if (String(arr[i].id) === String(id)) return arr[i]; return null }
+  function ensurePins(h, c) {
+    var shelf = h.querySelector('.vs-ng-pins')
+    if (!shelf) { shelf = document.createElement('div'); shelf.className = 'vs-ng-pins sec'; shelf.setAttribute('data-ng-pins', '1'); }
+    var sig = (c.pins || []).join(',') + '|' + (h.className || '')
+    // rebuild content when outdated
+    if (shelf.getAttribute('data-ng-sig') !== sig) {
+      while (shelf.firstChild) shelf.removeChild(shelf.firstChild)
+      var head = document.createElement('div'); head.className = 'vs-ng-pins-head'; head.textContent = '📌 Pinned channels'; shelf.appendChild(head)
+      var row = document.createElement('div'); row.className = 'vs-ng-pins-row'
+      var count = 0
+      ;(c.pins || []).forEach(function (id) {
+        var ch = channelById(id); if (!ch) return
+        var b = document.createElement('div'); b.className = 'vs-ng-pin'; b.setAttribute('role', 'button'); b.setAttribute('tabindex', '0'); b.setAttribute('data-ng-pin', String(ch.id))
+        var av = document.createElement('span'); av.className = 'vs-ng-pin-av'; av.textContent = String(ch.name || 'TV').replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase() }).join('') || 'TV'
+        var nm = document.createElement('span'); nm.className = 'vs-ng-pin-nm'; nm.textContent = String(ch.name || 'Channel')
+        b.appendChild(av); b.appendChild(nm)
+        b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); playChannel(ch) })
+        row.appendChild(b); count++
+      })
+      if (!count) { var empty = document.createElement('div'); empty.className = 'vs-ng-pins-empty'; empty.textContent = 'Abhi koi pinned channel nahi — Home Personalization panel me pin karein.'; row.appendChild(empty) }
+      shelf.appendChild(row); shelf.setAttribute('data-ng-sig', sig)
+    }
+    return shelf
+  }
+  function playChannel(ch) { try { var all = pinChannels(); window.__v.App.go('player', { id: ch.id, chs: all, from: { name: 'home' } }); return true } catch (e) { return false } }
+  function apply() {
+    var h = host(); if (!h) return false
+    var c = cfg(); var kids = [], i, el
+    for (i = 0; i < h.children.length; i++) { el = h.children[i]; if (el && el.classList && (el.classList.contains('sec') || el.classList.contains('vs-home-disc') || el.classList.contains('vs-mood-wrap') || el.classList.contains('vs-moods') || el.classList.contains('vs-ng-pins'))) kids.push(el) }
+    var shelf = ensurePins(h, c)
+    if (shelf.parentNode !== h) { var sec0 = h.querySelector('.sec'); if (sec0) h.insertBefore(shelf, sec0); else h.appendChild(shelf) }
+    h.classList.toggle('vs-ng-compact', c.density === 'compact')
+    // assign keys and apply hidden/order
+    var entries = [], used = {}
+    kids.forEach(function (k, idx) {
+      var key = rowKey(k, idx); if (used[key]) key = key + '-' + idx; used[key] = 1
+      if (k.getAttribute('data-ng-rowkey') !== key) k.setAttribute('data-ng-rowkey', key)
+      var hide = c.hidden.indexOf(key) >= 0 && key !== 'pins'
+      var wantDisp = hide ? 'none' : ''
+      if (k.style.display !== wantDisp) k.style.display = wantDisp
+      var wantH = hide ? '1' : '0'
+      if (k.getAttribute('data-ng-hidden') !== wantH) k.setAttribute('data-ng-hidden', wantH)
+      var ord = c.order.indexOf(key); if (ord < 0) ord = 1000 + idx
+      entries.push({ key: key, el: k, ord: ord, idx: idx })
+    })
+    entries.sort(function (a, b) { return a.ord - b.ord || a.idx - b.idx })
+    var changed = false, cur = []
+    for (i = 0; i < h.children.length; i++) cur.push(h.children[i])
+    var desired = entries.map(function (e) { return e.el })
+    // preserve any non-managed children by putting them at the end in original order
+    for (i = 0; i < cur.length; i++) if (desired.indexOf(cur[i]) < 0) desired.push(cur[i])
+    for (i = 0; i < desired.length; i++) if (h.children[i] !== desired[i]) { changed = true; break }
+    if (changed) { desired.forEach(function (n) { h.appendChild(n) }); stats.reorders++ }
+    stats.applies++
+    return true
+  }
+  function saveAndApply() { save(); apply(); return cfg() }
+
+  /* ---------------- Panel ---------------- */
+  NG.definePanel('homepersonal2', {
+    kicker: 'LUCIFER ASTRAX · HOME PERSONALIZATION 2.0', width: '980px',
+    title: 'Home Personalization 2.0',
+    lead: function () { return 'Active profile: ' + profileId() + ' · Home rows ko hide / reorder karein, pinned channels shelf lagayein. Sab per-profile save hota hai.' },
+    tabs: function () { return [['rows', '🏠 Home rows'], ['pins', '📌 Pins & density']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg .vs-ng-tab.on'); var tab = act ? act.getAttribute('data-ng-tab') : 'rows'
+      if (tab === 'pins') renderPins(host); else renderRows(host)
+    },
+    actions: [{ label: 'Apply', cls: 'pri', fn: function () { apply(); NG.toast('Home layout applied') } }, { label: 'Close', fn: NG.closePanel }],
+  })
+  function renderRows(host) {
+    var rows = listRows()
+    if (!rows.length) { host.appendChild(NG.el('div', 'vs-ng-note', 'Home rows load nahi hue — Home screen kholein (ya catalog load hone dein), phir dobara open karein.')); return }
+    var c = cfg()
+    if (c.density === 'compact') host.appendChild(NG.el('div', 'vs-ng-note', 'Compact density on hai — panel me “Pins & density” se badlein.'))
+    rows.forEach(function (r) {
+      var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-hrow', r.key)
+      var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', r.label); txt.appendChild(t)
+      var d = NG.el('div', 'd', 'key: ' + r.key + (c.hidden.indexOf(r.key) >= 0 && r.key !== 'pins' ? ' · hidden' : ' · visible')); txt.appendChild(d)
+      row.appendChild(txt)
+      if (!r.locked) {
+        var up = NG.button('↑', 'sm', function () { move(r.key, -1); NG.refreshPanel() }); up.setAttribute('aria-label', 'Move ' + r.label + ' up')
+        var dn = NG.button('↓', 'sm', function () { move(r.key, 1); NG.refreshPanel() }); dn.setAttribute('aria-label', 'Move ' + r.label + ' down')
+        row.appendChild(up); row.appendChild(dn)
+        var sw = NG.toggleEl(!(c.hidden.indexOf(r.key) >= 0), 'Show ' + r.label, function (on) { setHidden(r.key, !on); NG.refreshPanel() })
+        row.appendChild(sw)
+      } else row.appendChild(NG.el('span', 'vs-ng-badge info', 'auto'))
+      host.appendChild(row)
+    })
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Order list me upar wala row Home par pehle aata hai. “Apply” dabane par Home turant update hota hai; wapas Home jaane par bhi apply hota rahega.'))
+  }
+  function renderPins(host) {
+    var c = cfg(), arr = []
+    try { var f = window.__v && window.__v.Catalog && window.__v.Catalog.favourites ? window.__v.Catalog.favourites() : []; if (Array.isArray(f)) arr = f.filter(function (x) { return x && x.id }) } catch (e) { }
+    if (!arr.length) arr = pinChannels().slice(0, 16)
+    host.appendChild(NG.row({ title: 'Compact density', desc: 'Home category rows me cards thode chhote aur gap kam — ek screen par zyada rows.', toggle: c.density === 'compact', toggleLabel: 'Compact density', onToggle: function (on) { c.density = on ? 'compact' : 'comfortable'; saveAndApply(); NG.refreshPanel() } }))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Pinned channels shelf (' + (c.pins || []).length + ' pinned). Favourites / top channels par tap karke pin ya unpin karein:'))
+    var list = NG.el('div', '')
+    arr.slice(0, 22).forEach(function (ch) {
+      var pinned = c.pins.indexOf(String(ch.id)) >= 0
+      list.appendChild(NG.row({ id: 'pin-' + ch.id, title: String(ch.name || 'Channel'), desc: 'Channel id: ' + String(ch.id), right: pinned ? 'Pinned' : '', toggle: pinned, toggleLabel: 'Pin ' + (ch.name || 'channel'), onToggle: function (on) { togglePin(ch.id, on); NG.refreshPanel() } }))
+    })
+    host.appendChild(list)
+    var bar = NG.el('div', 'vs-ng-chiprow'); bar.appendChild(NG.button('Clear all pins', 'sm danger', function () { c.pins = []; saveAndApply(); NG.refreshPanel() })); host.appendChild(bar)
+  }
+  function move(key, dir) {
+    var c = cfg(), rows = listRows(), keys = rows.map(function (r) { return r.key })
+    // normalize order to current DOM order first
+    var order = keys.slice(); rows.forEach(function (r) { r.el.style.display = '' })
+    var idx = order.indexOf(key); if (idx < 0) return false
+    var swap = idx + dir; if (swap < 0 || swap >= order.length) return false
+    var tmp = order[idx]; order[idx] = order[swap]; order[swap] = tmp
+    c.order = order; save(); apply(); return true
+  }
+  function setHidden(key, hidden) {
+    var c = cfg(); var i = c.hidden.indexOf(key)
+    if (hidden && i < 0) { c.hidden.push(key); stats.hides++ } else if (!hidden && i >= 0) c.hidden.splice(i, 1)
+    save(); apply(); return true
+  }
+  function togglePin(id, on) {
+    var c = cfg(); id = String(id); var i = c.pins.indexOf(id)
+    if (on === undefined) on = i < 0
+    if (on && i < 0) { c.pins.push(id); stats.pins++ } else if (!on && i >= 0) c.pins.splice(i, 1)
+    save(); apply(); return c.pins.slice()
+  }
+  function reset() { var c = cfg(); c.order = []; c.hidden = []; c.pins = []; c.density = 'comfortable'; save(); apply(); return true }
+
+  (function style() {
+    if (document.getElementById('vs-ng-home-style')) return
+    var st = document.createElement('style'); st.id = 'vs-ng-home-style'
+    st.textContent = [
+      '.vs-ng-pins{display:flex;flex-direction:column;gap:10px;margin:0 0 18px;width:100%;box-sizing:border-box}',
+      '.vs-ng-pins-head{font:800 13px/1.2 system-ui,"Segoe UI",Roboto,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#9aa3b2);padding:0 2px}',
+      '.vs-ng-pins-row{display:flex;gap:10px;flex-wrap:wrap}',
+      '.vs-ng-pin{display:flex;align-items:center;gap:9px;padding:8px 14px 8px 8px;border-radius:14px;background:var(--surface2,rgba(255,255,255,.06));border:1px solid var(--hair,rgba(255,255,255,.1));cursor:pointer;max-width:260px}',
+      '.vs-ng-pin:hover,.vs-ng-pin:focus{border-color:var(--accent,#38e8ff);outline:none}',
+      '.vs-ng-pin-av{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#38e8ff,#a855f7);color:#04141a;display:flex;align-items:center;justify-content:center;font:800 12px system-ui,sans-serif;flex:none}',
+      '.vs-ng-pin-nm{font:750 13px/1.25 system-ui,sans-serif;color:var(--text,#fff);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.vs-ng-pins-empty{font:500 12.5px system-ui,sans-serif;color:var(--muted,#9aa3b2)}',
+      '.vs-ng-compact .sec .rowcard,.vs-ng-compact .sec .card{transform:scale(.96);transform-origin:left top}',
+      'html[data-vs-theme="light"] .vs-ng-pin{background:#fff;border-color:rgba(15,23,42,.12)}',
+      'html[data-vs-theme="light"] .vs-ng-pin-nm{color:#0f172a}',
+    ].join('\n'); document.head.appendChild(st)
+  })()
+
+  NG.onTick(function () {
+    try {
+      if (!window.__v || !__v.App || __v.App.name !== 'home') return
+      // Do not mutate / reorder Home behind open modals (Source Health, Guide, Next-Gen panels, Source Manager)
+      if (document.querySelector('.dlg-bg, .vs-health-bg, #vsNgBg, .vs-qg, .vs-mv-backdrop')) return
+      apply()
+    } catch (e) { }
+  })
+  NG.addSettingsRow({ id: 'homepersonal2', label: 'Home Personalization 2.0', desc: 'Hide / reorder Home rows, pinned channels shelf, compact density (per profile)', value: 'Open', open: function () { NG.openPanel('homepersonal2') } })
+  NG.register('homepersonal2', { id: 'homepersonal2', title: 'Home Personalization 2.0', tag: 'HOME', desc: 'Per-profile Home rows reorder / hide, pinned channels shelf aur compact density.', panel: 'homepersonal2', order: 30 })
+  NG.refreshHubRow()
+  window.__luciferHomePersonal2 = {
+    open: function () { return NG.openPanel('homepersonal2') }, rows: listRows, apply: apply, move: move, setHidden: setHidden, togglePin: togglePin, reset: reset, profileId: profileId, config: function () { return JSON.parse(JSON.stringify(cfg())) },
+    state: function () { return { profile: profileId(), rows: listRows().map(function (r) { return { key: r.key, label: r.label, hidden: r.hidden } }), pins: (cfg().pins || []).length, shelf: !!document.querySelector('.vs-ng-pins'), stats: Object.assign({}, stats) } },
+    _test: { rowKey: rowKey, host: host },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_HOMEPERSONAL2_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_PARTY3_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #4 — Watch Party 3.0
+ *  Party control room on top of the LAN Watch Party service:
+ *  invite QR + copy, guest sync badges, transport controls, emoji
+ *  bursts/combos, room health and host/stop shortcuts.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferParty3) return
+  var NS = 'party3', EMOJIS = ['❤️', '😂', '🔥', '👏', '😮', '😍', '🎉', '👍']
+  var state = Object.assign({ combo: 0, lastEmoji: '', lastAt: 0, stats: { bursts: 0, reactions: 0, controls: 0, qr: 0, copies: 0 } }, NG.load(NS, {}))
+  if (!state.stats) state.stats = { bursts: 0, reactions: 0, controls: 0, qr: 0, copies: 0 }
+  function save() { NG.save(NS, state) }
+  function api() { return window.__luciferParty || null }
+  function pstate() { try { return (api() && api().state()) || {} } catch (e) { return {} } }
+  function active() { var s = pstate(); return !!s.active }
+  function invitePayload(code, addr) { return 'lucifer-party://join?addr=' + encodeURIComponent(String(addr || '')) + '&code=' + encodeURIComponent(String(code || '')) }
+  function currentInvite() {
+    var s = pstate()
+    if (s.host && s.host.invite) return String(s.host.invite)
+    if (s.host && s.host.code) return invitePayload(s.host.code, s.host.addr || '')
+    if (s.guest && s.guest.code) return invitePayload(s.guest.code, s.guest.addr || '')
+    return ''
+  }
+  function qrSvg(px) {
+    var inv = currentInvite(); if (!inv) return ''
+    try { var rem = window.__luciferRemote; if (rem && rem._test && typeof rem._test.qrSvg === 'function') { state.stats.qr++; var svg = rem._test.qrSvg(inv, px || 220); return svg } } catch (e) { }
+    return ''
+  }
+  function copyInvite() {
+    var inv = currentInvite(); if (!inv) return false
+    state.stats.copies++; save()
+    try { if (window.luciferDesktop && typeof window.luciferDesktop.copyText === 'function') { window.luciferDesktop.copyText(inv); return true } } catch (e) { }
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(inv); return true } } catch (e) { }
+    return false
+  }
+  function burst(emoji, count) {
+    emoji = String(emoji || '🔥'); if (EMOJIS.indexOf(emoji) < 0) emoji = '🔥'
+    count = Math.max(1, Math.min(5, Number(count) || 1))
+    var party = api(); if (!party || typeof party.sendReaction !== 'function') return Promise.resolve({ ok: false, error: 'no_api', sent: 0 })
+    var now = Date.now(); if (emoji === state.lastEmoji && now - state.lastAt < 4000) state.combo = (state.combo || 0) + count; else state.combo = count
+    state.lastEmoji = emoji; state.lastAt = now; state.stats.bursts++
+    var sent = 0, chain = Promise.resolve()
+    for (var i = 0; i < count; i++) {
+      (function () { chain = chain.then(function () { return Promise.resolve(party.sendReaction(emoji)).then(function (r) { if (!r || r.ok !== false) { sent++; state.stats.reactions++ } return r }).catch(function () { return { ok: false } }) }).then(function () { return new Promise(function (res) { setTimeout(res, 160) }) }) })()
+    }
+    return chain.then(function () { save(); return { ok: sent > 0, sent: sent, emoji: emoji, combo: state.combo } })
+  }
+  function sendControl(action, value) {
+    var party = api(); if (!party || typeof party.sendControl !== 'function') return Promise.resolve({ ok: false, error: 'no_api' })
+    state.stats.controls++
+    return Promise.resolve(party.sendControl(action, value)).then(function (r) { save(); return r }).catch(function (e) { save(); return { ok: false, error: String(e && e.message || e) } })
+  }
+  function syncScore() {
+    var s = pstate(); if (!s.active) return { score: 0, label: 'Not in a party' }
+    if (s.role === 'guest' && s.guest) return s.guest.synced ? { score: 100, label: 'Synced with host' } : { score: 55, label: 'Connecting…' }
+    var g = Array.isArray(s.guests) ? s.guests : []
+    if (!g.length) return { score: 92, label: 'Waiting for guests' }
+    var synced = g.filter(function (x) { return x && (x.synced !== false) }).length
+    return { score: Math.round(60 + 40 * synced / g.length), label: synced + '/' + g.length + ' guests synced' }
+  }
+  function guestRows() { var s = pstate(); var g = Array.isArray(s.guests) ? s.guests : []; return g.map(function (x) { return { name: String(x && (x.name || x.id) || 'Guest'), synced: !(x && x.synced === false), at: x && (x.joinedAt || x.at) || null } }) }
+
+  NG.definePanel('party3', {
+    kicker: NG.t('ng.party.kicker', 'LUCIFER ASTRAX · WATCH PARTY 3.0'), width: '1000px',
+    title: 'Watch Party 3.0', lead: 'LAN watch party control room — invite QR, guest sync, transport controls aur emoji bursts/combos.',
+    tabs: function () { return [['room', '🏠 Room & Invite'], ['deck', '🎮 Controls & Party'], ['react', '🎉 Reactions & Stats']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg .vs-ng-tab.on'); var tab = act ? act.getAttribute('data-ng-tab') : 'room'
+      if (tab === 'deck') renderDeck(host); else if (tab === 'react') renderStats(host); else renderRoom(host)
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  function renderRoom(host) {
+    var s = pstate(), act = !!s.active, sc = syncScore()
+    host.appendChild(NG.statGrid([['Role', act ? (s.role === 'host' ? 'Host' : 'Guest') : 'None'], ['Participants', act ? String(s.participants || 1) : '0'], ['Sync', act ? sc.score + '%' : '—'], ['Combo streak', state.combo ? ('x' + state.combo + ' ' + state.lastEmoji) : '—']]))
+    if (!act) {
+      host.appendChild(NG.el('div', 'vs-ng-hero', 'Koi party active nahi. Pehle koi channel play karein, phir “Start Watch Party” dabayein — room code + QR ban jayega. Guests same Wi-Fi par phone/PC se join kar sakte hain.'))
+      var bar = NG.el('div', 'vs-ng-chiprow')
+      bar.appendChild(NG.button('Start Watch Party (Host)', 'pri', function () { try { Promise.resolve(api().startHost()).then(function (r) { NG.toast(r && r.ok ? 'Party started' : 'Start nahi hua: ' + ((r && r.error) || 'channel?')); NG.refreshPanel() }) } catch (e) { NG.toast('Start failed') } }))
+      bar.appendChild(NG.button('Open Classic Party Window', '', function () { try { NG.closePanel(); api().open() } catch (e) { } }))
+      host.appendChild(bar); return
+    }
+    var split = NG.el('div', 'vs-ng-split')
+    var left = NG.el('div', 'grow')
+    if (s.role === 'host' && s.host) {
+      left.appendChild(NG.row({ title: 'Room code', desc: 'Guests ko ye 6-digit code + QR scan karna hai', right: String(s.host.code || '------') }))
+      left.appendChild(NG.row({ title: 'LAN address', desc: 'Phone / PC same Wi-Fi par', right: String(s.host.addr || 'Auto-detect') }))
+      left.appendChild(NG.row({ title: 'Hosting', desc: 'Playback sync host ke remote se chalta hai', right: s.host.active ? 'Live' : 'Starting', badge: s.host.active ? 'ONLINE' : 'WAIT', badgeKind: s.host.active ? 'good' : 'warn' }))
+    } else if (s.guest) {
+      left.appendChild(NG.row({ title: 'Joined room', desc: String(s.guest.addr || ''), right: String(s.guest.code || '------') }))
+      left.appendChild(NG.row({ title: 'Sync status', desc: sc.label, right: sc.score + '%', badge: s.guest.synced ? 'SYNCED' : 'CONNECTING', badgeKind: s.guest.synced ? 'good' : 'warn' }))
+      left.appendChild(NG.row({ title: 'Missing channel', desc: s.guest.missing ? 'Aapke sources me host ka channel nahi mila' : 'Channel matched', right: s.guest.missing ? 'Missing' : 'OK' }))
+    }
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Copy invite', '', function () { NG.toast(copyInvite() ? 'Invite copied' : 'Copy nahi hua') }))
+    bar.appendChild(NG.button('Open Classic Window', '', function () { try { NG.closePanel(); api().open() } catch (e) { } }))
+    if (s.role === 'host') bar.appendChild(NG.button('Stop Party', 'danger', function () { try { Promise.resolve(api().stopHost()).then(function () { NG.toast('Party stopped'); NG.refreshPanel() }) } catch (e) { } }))
+    else bar.appendChild(NG.button('Leave Party', 'danger', function () { try { api().leave(); NG.toast('Left party'); NG.refreshPanel() } catch (e) { } }))
+    left.appendChild(bar)
+    var gs = guestRows()
+    if (gs.length) { left.appendChild(NG.el('div', 'vs-ng-note', 'Guests (' + gs.length + ')')); gs.forEach(function (g) { left.appendChild(NG.row({ title: g.name, desc: g.synced ? 'Synced' : 'Joining / reconnect', right: g.synced ? 'Synced' : 'Pending', badge: g.synced ? 'SYNCED' : 'WAIT', badgeKind: g.synced ? 'good' : 'warn' })) }) }
+    split.appendChild(left)
+    var qr = qrSvg(240)
+    if (qr) { var wrap = NG.el('div', ''); var qb = NG.el('div', 'vs-ng-qr'); qb.innerHTML = qr; wrap.appendChild(qb); wrap.appendChild(NG.el('div', 'vs-ng-note', 'Scan to join · ' + (state.stats.qr || 0) + ' QR renders')); split.appendChild(wrap) }
+    host.appendChild(split)
+  }
+  function renderDeck(host) {
+    var s = pstate(); host.appendChild(NG.el('div', 'vs-ng-note', s.active ? ('Party ' + (s.role || '') + ' active — controls ' + (s.role === 'guest' ? 'host playback ko control karte hain.' : 'aapke playback par apply hote hain.')) : 'Party active hone par controls yahan se chalenge; abhi bhi buttons test ke liye press kar sakte hain (guest/host hona zaroori).'))
+    var row = NG.el('div', 'vs-ng-chiprow')
+    ;[['Play', 'play'], ['Pause', 'pause'], ['Toggle', 'toggle']].forEach(function (x) { row.appendChild(NG.button(x[0], 'pri', function () { Promise.resolve(sendControl(x[1])).then(function (r) { NG.toast(x[0] + ': ' + (r && r.ok ? 'sent' : ((r && r.error) || 'failed'))); NG.refreshPanel() }) })) })
+    row.appendChild(NG.button('−10s', '', function () { Promise.resolve(sendControl('seekRel', -10)).then(function (r) { NG.toast('Seek −10s: ' + (r && r.ok ? 'sent' : 'failed')); NG.refreshPanel() }) }))
+    row.appendChild(NG.button('+10s', '', function () { Promise.resolve(sendControl('seekRel', 10)).then(function (r) { NG.toast('Seek +10s: ' + (r && r.ok ? 'sent' : 'failed')); NG.refreshPanel() }) }))
+    host.appendChild(row)
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Controls sent this session: ' + state.stats.controls + ' · Guests can play / pause / seek ±10s; invalid actions LAN server reject karta hai.'))
+    var emo = NG.el('div', 'vs-ng-chiprow')
+    EMOJIS.forEach(function (e) { emo.appendChild(NG.button(e, '', function () { burst(e, 1).then(function (r) { NG.toast(r.ok ? (e + ' sent · combo x' + r.combo) : 'Reaction nahi gaya (party join karein)'); NG.refreshPanel() }) })) })
+    host.appendChild(emo)
+  }
+  function renderStats(host) {
+    host.appendChild(NG.statGrid([['Reactions sent', String(state.stats.reactions)], ['Bursts', String(state.stats.bursts)], ['Current combo', state.combo ? ('x' + state.combo) : '—'], ['Last emoji', state.lastEmoji || '—']]))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Emoji pick karein — x1 / x3 / x5 burst ek saath bhejta hai (LAN speed ke liye 160ms gap). Same emoji 4 sec me repeat ho to combo streak badhta hai.'))
+    EMOJIS.forEach(function (e) {
+      var row = NG.el('div', 'vs-ng-row')
+      var t = NG.el('div', 'txt'); t.appendChild(NG.el('div', 't', e + '  Reaction')); t.appendChild(NG.el('div', 'd', 'Tap to send, burst for combo hype')); row.appendChild(t)
+      ;[1, 3, 5].forEach(function (n) { row.appendChild(NG.button('x' + n, n === 1 ? 'pri' : '', function () { burst(e, n).then(function (r) { NG.toast(r.ok ? (e + ' x' + r.sent + ' sent · combo x' + r.combo) : 'Party join karein'); NG.refreshPanel() }) })) })
+      host.appendChild(row)
+    })
+  }
+
+  NG.addSettingsRow({ id: 'party3', label: 'Watch Party 3.0', desc: 'Invite QR, guest sync, transport controls, emoji bursts + combo streak', value: 'Open', open: function () { NG.openPanel('party3') } })
+  NG.register('party3', { id: 'party3', title: 'Watch Party 3.0', tag: 'PARTY', desc: 'Control room with invite QR + copy, guest sync badges, play/pause/seek controls, emoji bursts/combos.', panel: 'party3', order: 40 })
+  NG.refreshHubRow()
+  window.__luciferParty3 = {
+    open: function () { return NG.openPanel('party3') }, state: function () { var s = pstate(); return { active: !!s.active, role: s.role || 'none', participants: s.participants || 0, combo: state.combo, lastEmoji: state.lastEmoji, stats: Object.assign({}, state.stats), sync: syncScore(), invite: currentInvite(), guests: guestRows() } },
+    burst: burst, sendControl: sendControl, invitePayload: invitePayload, currentInvite: currentInvite, qrSvg: function () { return !!qrSvg(200) }, copyInvite: copyInvite, syncScore: syncScore, guests: guestRows, emojis: EMOJIS.slice(),
+    _test: { setCombo: function (n) { state.combo = Number(n) || 0; save() } },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_PARTY3_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_SEARCH4_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #6 — Universal Search 4.0
+ *  One search box for live channels, Next-Gen tools/settings commands,
+ *  what's-new features and EPG programmes (via Smart EPG 2.0), with
+ *  filter chips, recent searches and optional voice input.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferSearch4) return
+  var NS = 'search4'
+  var store = NG.load(NS, { recent: [] }); if (!Array.isArray(store.recent)) store.recent = []
+  var S = { q: '', filter: 'all', items: [], epg: [], epgLoading: false, tookMs: 0, searches: 0, opened: 0, epgSearches: 0, voiceCalls: 0, lastTitle: '' }
+  var BASE_COMMANDS = [
+    { id: 'cmd-guide', title: 'Open TV Guide', desc: '7-day guide with live preview', keywords: 'epg guide guide tv schedule channels now next', run: function () { try { NG.closePanel(); window.__luciferQuickGuide.open() } catch (e) { } } },
+    { id: 'cmd-home', title: 'Go to Home', desc: 'Home screen', keywords: 'home dashboard start', run: function () { try { NG.closePanel(); window.__v.App.go('home') } catch (e) { } } },
+    { id: 'cmd-settings', title: 'Open Settings', desc: 'Settings → Library', keywords: 'settings preferences options config', run: function () { try { NG.closePanel(); window.__v.App.go('settings') } catch (e) { } } },
+    { id: 'cmd-favs', title: 'Open Favourites', desc: 'Saved favourite channels', keywords: 'favourites favourites favs saved', run: function () { try { NG.closePanel(); window.__v.App.go('favs') } catch (e) { } } },
+    { id: 'cmd-watchstats', title: 'Open Watch Stats', desc: 'Local watch time, data usage, top channels', keywords: 'watch stats data usage screen time quick wins', run: function () { try { NG.closePanel(); if (window.__luciferQuickWins) window.__luciferQuickWins.openPanel('stats') } catch (e) { } } },
+    { id: 'cmd-a11y', title: 'Accessibility & Tools', desc: 'Text 125/150%, high contrast, colour-blind palette, M3U tools', keywords: 'accessibility high contrast colour blind font size m3u tools quick wins', run: function () { try { NG.closePanel(); if (window.__luciferQuickWins) window.__luciferQuickWins.openPanel('a11y') } catch (e) { } } },
+  ]
+  function commands() {
+    var out = BASE_COMMANDS.slice()
+    NG.moduleOrder.forEach(function (id) {
+      var m = NG.modules[id]; if (!m || !m.id || !m.title) return
+      if (m.id === 'search4') return
+      out.push({ id: 'tool-' + m.id, title: m.title, desc: m.desc || 'Next-Gen tool', keywords: ((m.title || '') + ' ' + (m.desc || '') + ' ' + (m.tag || '') + ' tool next-gen').toLowerCase(), run: function () { if (m.panel) NG.openPanel(m.panel); else if (typeof m.open === 'function') m.open() } })
+    })
+    return out
+  }
+  function channels() {
+    var out = [], seen = {}, C = window.__v && window.__v.Catalog; if (!C) return out
+    ;['freeChannels', 'playableChannels'].forEach(function (fn) { try { var arr = typeof C[fn] === 'function' ? C[fn]() : null; if (Array.isArray(arr)) arr.forEach(function (c) { if (c && c.id && !seen[String(c.id)]) { seen[String(c.id)] = 1; out.push(c) } }) } catch (e) { } })
+    return out
+  }
+  function playChannel(ch) { try { var all = channels(); window.__v.App.go('player', { id: ch.id, chs: all, from: { name: 'search4' } }); return true } catch (e) { return false } }
+  function clean(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim() }
+  function tokensOf(q) { return clean(q).split(' ').filter(Boolean) }
+  function scoreText(q, title, extra) {
+    var t = clean(title), x = clean(extra || ''), qq = clean(q), toks = tokensOf(qq), score = 0
+    if (!qq) return 1
+    if (t === qq) score += 120; else if (t.indexOf(qq) === 0) score += 90; else if (t.indexOf(qq) >= 0) score += 60
+    if (x.indexOf(qq) >= 0) score += 25
+    var hits = 0
+    toks.forEach(function (tok) { if (t.indexOf(tok) >= 0) { score += 18; hits++ } else if (x.indexOf(tok) >= 0) { score += 8; hits++ } })
+    if (hits === toks.length && toks.length) score += 12
+    return score
+  }
+  function search(q, opts) {
+    opts = opts || {}; var t0 = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    var filter = opts.filter || S.filter || 'all', query = String(q == null ? '' : q).trim(), out = []
+    if (filter === 'all' || filter === 'commands') {
+      commands().forEach(function (c) {
+        if (query && scoreText(query, c.title, c.desc + ' ' + c.keywords) <= 0) return
+        out.push({ kind: 'command', id: c.id, title: c.title, desc: c.desc, badge: 'Tool', score: scoreText(query, c.title, c.desc + ' ' + c.keywords) + 4, run: c.run })
+      })
+    }
+    if (filter === 'all' || filter === 'channels') {
+      var chs = channels(), ranked = []
+      chs.forEach(function (ch) {
+        var sc = query ? scoreText(query, ch.name || '', (ch.category || '') + ' ' + (ch.lang || '') + ' ' + (ch.id || '')) : 1
+        if (sc <= 0) return
+        ranked.push({ kind: 'channel', id: 'ch-' + ch.id, title: String(ch.name || 'Channel'), desc: 'Live TV' + (ch.category ? ' · ' + ch.category : ''), badge: 'Channel', score: sc, ch: ch })
+      })
+      ranked.sort(function (a, b) { return b.score - a.score || a.title.localeCompare(b.title) })
+      out = out.concat(ranked.slice(0, opts.channelLimit || 14))
+    }
+    out.sort(function (a, b) { return (b.score || 0) - (a.score || 0) })
+    out = out.slice(0, opts.limit || 30)
+    S.q = query; S.filter = filter; S.items = out; S.tookMs = Math.max(0, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0)); S.searches++
+    if (query && opts.remember !== false) remember(query)
+    if (query && opts.epg !== false && filter !== 'commands' && filter !== 'channels') { searchEpg(query) }
+    return { query: query, items: out, tookMs: S.tookMs }
+  }
+  function searchEpg(q) {
+    var se = window.__luciferSmartEpg2; if (!se || typeof se.search !== 'function' || clean(q).length < 2) { S.epg = []; return Promise.resolve([]) }
+    S.epgLoading = true; S.epgSearches++
+    return Promise.resolve(se.search(q, { limit: 18, maxResults: 6 })).then(function (list) {
+      S.epg = (list || []).map(function (r) { return { kind: 'programme', id: 'epg-' + r.channelId + '-' + r.start, title: r.title, desc: r.channelName + ' · ' + new Date(r.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (r.live ? ' · LIVE' : ''), badge: 'EPG', score: 10, result: r } })
+      S.epgLoading = false; return S.epg
+    }).catch(function () { S.epgLoading = false; return [] })
+  }
+  function remember(q) { q = String(q || '').trim(); if (q.length < 2) return; var i = store.recent.indexOf(q); if (i >= 0) store.recent.splice(i, 1); store.recent.unshift(q); store.recent = store.recent.slice(0, 8); NG.save(NS, store) }
+  function clearRecent() { store.recent = []; NG.save(NS, store); return [] }
+  function openResult(item) { if (!item) return false; S.opened++; S.lastTitle = item.title || ''; try { if (typeof item.run === 'function') { item.run(); return true } if (item.kind === 'channel' && item.ch) { NG.closePanel(); return playChannel(item.ch) } if (item.kind === 'programme' && item.result) { NG.closePanel(); return window.__luciferSmartEpg2 ? window.__luciferSmartEpg2.playResult(item.result) : false } } catch (e) { return false } return false }
+  function voice() {
+    S.voiceCalls++
+    try {
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return false
+      var rec = new SR(); rec.lang = 'en-IN'; rec.interimResults = false; rec.maxAlternatives = 1
+      rec.onresult = function (ev) { try { var txt = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : ''; if (txt) { S.q = txt; search(txt); NG.refreshPanel() } } catch (e) { } }
+      rec.start(); NG.toast('Voice search listening…'); return true
+    } catch (e) { return false }
+  }
+
+  NG.definePanel('search4', {
+    kicker: 'LUCIFER ASTRAX · UNIVERSAL SEARCH 4.0', width: '1000px', title: 'Universal Search 4.0',
+    lead: 'Channels, Next-Gen tools, settings commands aur EPG programmes — ek hi search box me. Recent searches + voice support.',
+    tabs: function () { return [['all', 'All'], ['channels', 'Channels'], ['commands', 'Tools & Settings'], ['recent', 'Recent']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg .vs-ng-tab.on'); var tab = act ? act.getAttribute('data-ng-tab') : 'all'
+      if (tab === 'recent') { renderRecent(host); return }
+      S.filter = tab
+      var bar = NG.el('div', ''); bar.style.display = 'flex'; bar.style.gap = '8px'; bar.style.marginBottom = '4px'
+      var inp = NG.el('input', 'vs-ng-input'); inp.id = 'ngUs4Input'; inp.type = 'text'; inp.placeholder = 'Channel, tool, setting ya programme dhoondein…'; inp.value = S.q || ''; inp.setAttribute('aria-label', 'Universal search')
+      bar.appendChild(inp)
+      bar.appendChild(NG.button('Search', 'pri', function () { S.q = inp.value; search(inp.value, { filter: tab }); NG.refreshPanel() }))
+      bar.appendChild(NG.button('🎙️', '', function () { if (!voice()) NG.toast('Voice is available nahi hai is device par') }))
+      host.appendChild(bar)
+      inp.addEventListener('input', function () { S.q = inp.value })
+      inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); S.q = inp.value; search(inp.value, { filter: tab, epg: false }); NG.refreshPanel(); setTimeout(function () { if (window.__luciferSearch4) search(S.q, { filter: tab }); }, 30) } })
+      if (store.recent.length) { host.appendChild(NG.el('div', 'vs-ng-note', 'Recent:')); host.appendChild(NG.chips(store.recent.slice(0, 6), '', function (r) { S.q = r; search(r, { filter: tab }); NG.refreshPanel() })) }
+      else host.appendChild(NG.chips(['Smart EPG', 'Watch Party', 'DVR', 'Backup', 'News', 'Sports'], '', function (r) { S.q = r; search(r, { filter: tab }); NG.refreshPanel() }))
+      if (S.q && S.q !== (S.items[0] ? '' : '')) {
+        if (S.items.length || (S.epg && S.epg.length)) host.appendChild(NG.el('div', 'vs-ng-note', S.items.length + ' results · ' + S.tookMs + ' ms · filter: ' + tab))
+        else host.appendChild(NG.el('div', 'vs-ng-note', 'Kuch nahi mila — channel name, “EPG”, “backup”, “DVR” ya “Guide” try karein.'))
+      }
+      ;(S.items || []).forEach(function (it) { host.appendChild(itemRow(it)) })
+      if (S.q && tab !== 'commands' && tab !== 'channels') {
+        if (S.epgLoading) host.appendChild(NG.el('div', 'vs-ng-note', 'EPG programmes search ho rahe hain…'))
+        ;(S.epg || []).forEach(function (it) { host.appendChild(itemRow(it)) })
+      }
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  function itemRow(it) {
+    var row = NG.row({ title: it.title, desc: it.desc || '', right: '', badge: it.badge || '', badgeKind: it.kind === 'channel' ? 'info' : (it.kind === 'programme' ? 'good' : 'warn'), onClick: function () { openResult(it); if (it.kind !== 'channel' && it.kind !== 'programme') NG.refreshPanel() } })
+    row.setAttribute('data-ng-us4-item', it.id)
+    return row
+  }
+  function renderRecent(host) {
+    if (!store.recent.length) { host.appendChild(NG.el('div', 'vs-ng-note', 'Koi recent search nahi.')); return }
+    store.recent.forEach(function (q) { host.appendChild(NG.row({ title: q, desc: 'Tap to search again', right: 'Recent', onClick: function () { S.q = q; search(q); NG.refreshPanel() } })) })
+    host.appendChild(NG.button('Clear recent', 'sm danger', function () { clearRecent(); NG.refreshPanel() }))
+  }
+
+  NG.addSettingsRow({ id: 'search4', label: 'Universal Search 4.0', desc: 'Channels + tools + settings + EPG programmes, recent searches, voice', value: 'Open', open: function () { NG.openPanel('search4') } })
+  NG.register('search4', { id: 'search4', title: 'Universal Search 4.0', tag: 'SEARCH', desc: 'One box for channels, tools/settings commands, EPG programmes — filter chips, recents, voice.', panel: 'search4', order: 20 })
+  NG.refreshHubRow()
+  window.__luciferSearch4 = {
+    open: function (q) { if (q) { S.q = String(q); search(q) } return NG.openPanel('search4') }, search: search, searchEpg: searchEpg, openResult: openResult, recent: function () { return store.recent.slice() }, clearRecent: clearRecent, voice: voice,
+    state: function () { return { q: S.q, filter: S.filter, items: S.items.length, epg: (S.epg || []).length, epgLoading: !!S.epgLoading, tookMs: S.tookMs, searches: S.searches, opened: S.opened, recent: store.recent.length, lastTitle: S.lastTitle, index: { commands: commands().length, channels: channels().length } } },
+    _test: { commands: commands, channels: channels, scoreText: scoreText },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_SEARCH4_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_SMARTEPG2_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #3 — Smart EPG 2.0
+ *  7-day programme search with category chips, Prime Time planner,
+ *  reminder conflict detection, auto-switch toggle and catch-up hints.
+ *  Uses the existing EPG engine (window.__luciferEpg) for data.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferSmartEpg2) return
+  var NS = 'smartepg2', DAY_COUNT = 7, MAX_CHANNELS = 64
+  var CATS = ['All', 'Sports', 'News', 'Movies', 'Kids', 'Music', 'Entertainment', 'Religious', 'Knowledge']
+  var state = Object.assign({ q: '', cat: 'All', day: 0, results: [], prime: [], loading: false, lastTab: 'search', lastQuery: '', lastMs: 0 }, NG.load(NS, {}))
+  if (CATS.indexOf(state.cat) < 0) state.cat = 'All'
+  if (typeof state.day !== 'number' || state.day < 0 || state.day >= DAY_COUNT) state.day = 0
+  var cache = {}, remindersCache = null, stats = { searches: 0, primes: 0, remindersAdded: 0, conflicts: 0 }
+
+  function api() { return window.__luciferEpg || null }
+  function channels() { try { var a = api(); return a && typeof a.channels === 'function' ? (a.channels() || []) : [] } catch (e) { return [] } }
+  function epgId(ch) { try { return String(window.__luciferEpgId ? window.__luciferEpgId(ch) : (ch && (ch.tvgId || ch.id)) || '') } catch (e) { return '' } }
+  function dayStart(day) { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + (Number(day) || 0)); return d.getTime() }
+  var WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  function dayLabel(day) {
+    day = Number(day) || 0
+    if (day === 0) return 'Today'
+    if (day === 1) return 'Tomorrow'
+    var d = new Date(dayStart(day)); return WEEK[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1)
+  }
+  function days() { var out = []; for (var i = 0; i < DAY_COUNT; i++) out.push({ id: i, label: dayLabel(i) }); return out }
+  function fmtTime(ms) { try { var d = new Date(ms), h = d.getHours(), m = d.getMinutes(), ap = h >= 12 ? 'pm' : 'am'; h = h % 12; if (!h) h = 12; return h + ':' + (m < 10 ? '0' : '') + m + ' ' + ap } catch (e) { return '' } }
+  function clean(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim() }
+  function metaCat(ch) {
+    var c = ''
+    try { var m = window.__v && typeof window.__v.channelMeta === 'function' ? window.__v.channelMeta(ch) : null; if (m && m.cat) c = String(m.cat) } catch (e) { }
+    if (!c) c = String(ch && (ch.category || ch.cat || ch.group) || '')
+    if (!c) { try { var n = String(ch && ch.name || ''); if (/sport|star sports|espn|sony ten|willow|cricket|football/i.test(n)) c = 'Sports'; else if (/news|aaj tak|ndtv|republic|india today|bbc|cnn/i.test(n)) c = 'News'; else if (/movie|cinema|hbo|star movies|sony pix|max/i.test(n)) c = 'Movies'; } catch (e) { } }
+    return c || 'General'
+  }
+  function matchesCat(ch, cat) {
+    if (!cat || cat === 'All') return true
+    var c = metaCat(ch).toLowerCase(), re = new RegExp(cat.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+    if (re.test(c)) return true
+    if (cat === 'Entertainment' && /entertain|general|music|comedy|drama/i.test(c)) return true
+    if (cat === 'Knowledge' && /knowledg|docu|education|history|science/i.test(c)) return true
+    if (cat === 'Religious' && /religio|devotion|bhakti|spiritual/i.test(c)) return true
+    return false
+  }
+  function loadFor(ch, day) {
+    var eid = epgId(ch), key = eid + '|' + day; if (!eid) return Promise.resolve([])
+    if (cache[key]) return cache[key]
+    var epg = api(); var p
+    try { p = epg && typeof epg.load === 'function' ? Promise.resolve(epg.load(ch, day)) : Promise.resolve([]) } catch (e) { p = Promise.resolve([]) }
+    p = p.catch(function () { return [] })
+    cache[key] = p; return p
+  }
+  function runPool(items, worker, concurrency, limit) {
+    return new Promise(function (resolve) {
+      var list = items.slice(0, limit || MAX_CHANNELS), results = [], idx = 0, active = 0, done = 0
+      if (!list.length) return resolve(results)
+      function next() {
+        while (active < (concurrency || 6) && idx < list.length) {
+          (function (item) {
+            active++; var finished = false
+            Promise.resolve(worker(item)).then(function (r) { if (r) results.push(r) }).catch(function () { }).then(function () { active--; done++; if (done === list.length) resolve(results); else next() })
+          })(list[idx++])
+        }
+      }
+      next()
+    })
+  }
+  function toResult(ch, prog, day) {
+    var now = Date.now(), ms = dayStart(day) + 9 * 3600000
+    var ref = day === 0 ? now : ms
+    var live = prog.start <= ref && prog.end > ref
+    return { channelId: String(ch.id || ''), channelName: String(ch.name || 'Channel'), channel: ch, eid: epgId(ch), cat: metaCat(ch), program: prog, title: String(prog.title || 'Programme'), desc: String(prog.desc || ''), start: Number(prog.start) || 0, end: Number(prog.end) || 0, day: day, live: live, upcoming: prog.start > now, catchup: catchupFor(ch, prog) ? true : false }
+  }
+  function catchupFor(ch, prog) { try { var epg = api(); return epg && typeof epg.catchupUrl === 'function' ? String(epg.catchupUrl(ch, prog) || '') : '' } catch (e) { return '' } }
+
+  function search(query, opts) {
+    opts = opts || {}
+    var q = clean(query != null ? query : state.q), cat = opts.cat || state.cat || 'All', day = typeof opts.day === 'number' ? opts.day : state.day
+    var limit = Math.max(4, Math.min(200, Number(opts.limit) || MAX_CHANNELS)), maxRes = Math.max(1, Math.min(200, Number(opts.maxResults) || 40))
+    var t0 = Date.now(); state.loading = true
+    var list = channels().filter(function (ch) { return ch && epgId(ch) && matchesCat(ch, cat) }).slice(0, limit)
+    return runPool(list, function (ch) {
+      return loadFor(ch, day).then(function (progs) {
+        var found = []
+        if (Array.isArray(progs)) for (var i = 0; i < progs.length; i++) {
+          var p = progs[i]; if (!p || !p.title) continue
+          if (q && clean(p.title + ' ' + (p.desc || '')).indexOf(q) < 0) continue
+          found.push(toResult(ch, p, day)); if (found.length >= 8) break
+        }
+        return found
+      })
+    }, 6, limit).then(function (chunks) {
+      var out = []; for (var i = 0; i < chunks.length; i++) out = out.concat(chunks[i])
+      out.sort(function (a, b) { return a.start - b.start || a.channelName.localeCompare(b.channelName) })
+      out = out.slice(0, maxRes)
+      state.results = out; state.loading = false; state.lastQuery = q; state.lastQueryCat = cat; state.lastQueryDay = day; state.lastMs = Date.now() - t0; stats.searches++
+      return out
+    })
+  }
+  function primeTime(day, cat, opts) {
+    opts = opts || {}
+    day = typeof day === 'number' ? day : state.day
+    cat = cat || state.cat || 'All'
+    var ws = dayStart(day) + 19 * 3600000, we = dayStart(day) + 23 * 3600000, now = Date.now()
+    var limit = Math.max(4, Math.min(160, Number(opts.limit) || 48))
+    var list = channels().filter(function (ch) { return ch && epgId(ch) && matchesCat(ch, cat) }).slice(0, limit)
+    state.loading = true
+    return runPool(list, function (ch) {
+      return loadFor(ch, day).then(function (progs) {
+        var found = []
+        if (Array.isArray(progs)) for (var i = 0; i < progs.length; i++) {
+          var p = progs[i]; if (!p || !p.title || !p.start || !p.end) continue
+          if (p.end <= ws || p.start >= we) continue
+          if (day === 0 && p.end <= now) continue
+          found.push(toResult(ch, p, day)); if (found.length >= 4) break
+        }
+        return found
+      })
+    }, 6, limit).then(function (chunks) {
+      var out = []; for (var i = 0; i < chunks.length; i++) out = out.concat(chunks[i])
+      out.sort(function (a, b) { return a.start - b.start || b.live - a.live || a.channelName.localeCompare(b.channelName) })
+      out = out.slice(0, 60)
+      state.prime = out; state.loading = false; stats.primes++
+      return out
+    })
+  }
+  function reminders() { try { var epg = api(); return epg && typeof epg.reminders === 'function' ? (epg.reminders() || []).slice() : [] } catch (e) { return [] } }
+  function reminderConflicts(list) {
+    list = list || reminders()
+    var map = {}, out = []
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i]; if (!a || typeof a.startMs !== 'number') continue
+      for (var j = i + 1; j < list.length; j++) {
+        var b = list[j]; if (!b || typeof b.startMs !== 'number') continue
+        if (String(a.channelId) === String(b.channelId) && a.programTitle === b.programTitle) continue
+        if (Math.abs(a.startMs - b.startMs) <= 15 * 60000) {
+          map[a.id] = map[a.id] || []; map[b.id] = map[b.id] || []
+          if (map[a.id].indexOf(b.programTitle) < 0) map[a.id].push(b.programTitle)
+          if (map[b.id].indexOf(a.programTitle) < 0) map[b.id].push(a.programTitle)
+        }
+      }
+    }
+    Object.keys(map).forEach(function (id) { out.push({ id: id, clashesWith: map[id] }) })
+    stats.conflicts = out.length
+    return out
+  }
+  function addReminder(result) {
+    try {
+      var epg = api(); if (!epg || !result || !result.channel || !result.program) return false
+      var ok = epg.addReminder(result.channel, result.program); if (ok) stats.remindersAdded++
+      return !!ok
+    } catch (e) { return false }
+  }
+  function playResult(result) { try { return window.__luciferEpg.openChannel(result.channel, { force: true }) } catch (e) { return false } }
+  function autoSwitch() { try { return window.__luciferEpg.autoSwitch() } catch (e) { return true } }
+  function setAutoSwitch(v) { try { window.__luciferEpg.setAutoSwitch(!!v) } catch (e) { } NG.save(NS, state) }
+
+  /* ---------------- Panel ---------------- */
+  NG.definePanel('smartepg2', {
+    kicker: NG.t('ng.epg.kicker', 'LUCIFER ASTRAX · SMART EPG 2.0'), width: '1020px',
+    title: function () { return 'Smart EPG 2.0' },
+    lead: function () { return '7-day programme search, 7–11 pm Prime Time picks aur reminder clash detection — EPG engine + free EPG data par.' },
+    tabs: function () { return [['search', '🔎 Search'], ['prime', '🌙 Prime Time'], ['reminders', '🔔 Reminders (' + reminders().length + ')']] },
+    body: function (host) {
+      var tab = NG.openPanel && (function () { try { return (document.querySelector('#vsNgBg [data-ng-tab].on') || {}).getAttribute('data-ng-tab') } catch (e) { return '' } })() || 'search'
+      var act = document.querySelector('#vsNgBg .vs-ng-tab.on'); tab = act ? act.getAttribute('data-ng-tab') : 'search'
+      if (tab === 'prime') renderPrime(host)
+      else if (tab === 'reminders') renderReminders(host)
+      else renderSearch(host)
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  function renderSearch(host) {
+    var qInput = NG.el('input', 'vs-ng-input'); qInput.type = 'text'; qInput.placeholder = 'Programme title search karein — e.g. cricket, movie, news…'; qInput.value = state.q || ''; qInput.setAttribute('aria-label', 'Search EPG programmes')
+    qInput.addEventListener('input', function () { state.q = qInput.value; NG.save(NS, state) })
+    qInput.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); runSearch(true) } })
+    host.appendChild(qInput)
+    host.appendChild(NG.chips(CATS, state.cat, function (c) { state.cat = c; NG.save(NS, state); NG.refreshPanel() }))
+    host.appendChild(NG.chips(days(), state.day, function (d) { state.day = Number(d); NG.save(NS, state); NG.refreshPanel() }))
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    var go = NG.button('Search 7-day EPG', 'pri', function () { state.q = qInput.value; runSearch(true) }); go.id = 'ngEpgGo'; bar.appendChild(go)
+    if (state.results && state.results.length) bar.appendChild(NG.button('Clear results', '', function () { state.results = []; NG.refreshPanel() }))
+    host.appendChild(bar)
+    function runSearch(force) {
+      state.loading = true; NG.refreshPanel()
+      setTimeout(function () {
+        search(state.q).then(function () { state.loading = false; NG.refreshPanel() }).catch(function () { state.loading = false; NG.refreshPanel() })
+      }, 30)
+    }
+    var norm = qInput.value.trim()
+    if (state.loading) { host.appendChild(NG.el('div', 'vs-ng-note', 'EPG load ho raha hai… ' + (norm ? 'query: “' + norm + '”' : 'all programmes') + ' · ' + dayLabel(state.day) + ' · ' + state.cat)) }
+    else if (state.lastQuery !== undefined && state.results && state.results.length) host.appendChild(NG.el('div', 'vs-ng-note', state.results.length + ' results · “' + (state.lastQuery || '*') + '” · ' + dayLabel(state.lastQueryDay != null ? state.lastQueryDay : state.day) + ' · ' + state.lastMs + ' ms'))
+    else if (state.results && !state.results.length && stats.searches) host.appendChild(NG.el('div', 'vs-ng-note', 'Koi programme nahi mila — dusra keyword ya category try karein.'))
+    ;(state.results || []).slice(0, 40).forEach(function (r) { host.appendChild(resultRow(r, true)) })
+  }
+  function renderPrime(host) {
+    host.appendChild(NG.el('div', 'vs-ng-hero', 'Prime Time = 7:00 pm – 11:00 pm. Day aur category chunein, phir picks load karein.'))
+    host.appendChild(NG.chips(CATS, state.cat, function (c) { state.cat = c; NG.save(NS, state); state.prime = []; NG.refreshPanel() }))
+    host.appendChild(NG.chips(days(), state.day, function (d) { state.day = Number(d); NG.save(NS, state); state.prime = []; NG.refreshPanel() }))
+    var bar = NG.el('div', 'vs-ng-chiprow'); var go = NG.button('Load Prime Time', 'pri', function () {
+      state.loading = true; NG.refreshPanel()
+      setTimeout(function () { primeTime(state.day, state.cat).then(function () { state.loading = false; NG.refreshPanel() }).catch(function () { state.loading = false; NG.refreshPanel() }) }, 30)
+    }); go.id = 'ngEpgPrimeGo'; bar.appendChild(go); host.appendChild(bar)
+    if (state.loading) host.appendChild(NG.el('div', 'vs-ng-note', 'Prime Time schedule load ho raha hai…'))
+    else if (!state.prime || !state.prime.length) host.appendChild(NG.el('div', 'vs-ng-note', 'Abhi Prime Time picks load nahi hain — button dabayein.'))
+    else host.appendChild(NG.el('div', 'vs-ng-note', dayLabel(state.day) + ' · ' + state.cat + ' · ' + state.prime.length + ' programmes (7–11 pm)'))
+    ;(state.prime || []).slice(0, 50).forEach(function (r) { host.appendChild(resultRow(r, false)) })
+  }
+  function renderReminders(host) {
+    var list = reminders(), conflicts = reminderConflicts(list), cmap = {}
+    conflicts.forEach(function (c) { cmap[c.id] = c.clashesWith })
+    host.appendChild(NG.toggleRow('ngEpgAuto', 'Auto-switch on reminder', 'Reminder time par channel khud switch ho jaye (jab app player me ho)', autoSwitch(), function () { setAutoSwitch(!autoSwitch()); NG.refreshPanel() }))
+    if (conflicts.length) host.appendChild(NG.el('div', 'vs-ng-hero', '⚠️ ' + conflicts.length + ' reminder clash detect hue (15 min window, alag channels). Ek hi time par do reminders confuse karte hain — ek reschedule ya remove karein.'))
+    else host.appendChild(NG.el('div', 'vs-ng-note', 'Koi reminder clash nahi. Reminders '+ (list.length ? 'list me hain.' : 'set karne ke liye Search/Prime Time me “Remind” dabayein.')))
+    if (!list.length) return
+    list.forEach(function (r) {
+      var badges = []; if (cmap[r.id]) badges.push({ k: 'bad', t: 'Clash: ' + cmap[r.id][0] })
+      var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-rem', r.id || '')
+      var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', String(r.programTitle || 'Programme')); txt.appendChild(t)
+      var d = NG.el('div', 'd', String(r.channelName || '') + ' · ' + fmtTime(r.startMs) + ' – ' + fmtTime(r.endMs) + (cmap[r.id] ? ' · clash with ' + cmap[r.id].join(', ') : '')); txt.appendChild(d)
+      row.appendChild(txt)
+      badges.forEach(function (b) { var bb = NG.el('span', 'vs-ng-badge ' + b.k, b.t); row.appendChild(bb) })
+      var rm = NG.button('Remove', 'sm danger', function () { try { window.__luciferEpg.removeReminder(r.id) } catch (e) { } NG.refreshPanel() }); row.appendChild(rm)
+      host.appendChild(row)
+    })
+  }
+  function resultRow(r, showDay) {
+    var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-epg-res', r.channelId + '|' + r.start)
+    var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', r.title)
+    if (r.live) t.appendChild(NG.el('span', 'vs-ng-badge bad', 'LIVE'))
+    if (r.catchup) t.appendChild(NG.el('span', 'vs-ng-badge info', 'CATCH-UP'))
+    txt.appendChild(t)
+    var d = NG.el('div', 'd', r.channelName + ' · ' + r.cat + ' · ' + fmtTime(r.start) + ' – ' + fmtTime(r.end) + (showDay ? ' · ' + dayLabel(r.day) : ''))
+    txt.appendChild(d); row.appendChild(txt)
+    if (r.upcoming) row.appendChild(NG.button('Remind', 'sm', function () { var ok = addReminder(r); NG.toast(ok ? 'Reminder set: ' + r.title : 'Reminder set nahi hua'); NG.refreshPanel() }))
+    row.appendChild(NG.button('Play', 'sm pri', function () { playResult(r) }))
+    return row
+  }
+
+  NG.addSettingsRow({ id: 'smartepg2', label: 'Smart EPG 2.0', desc: '7-day programme search, Prime Time planner, reminder clash detection', value: 'Open', open: function () { NG.openPanel('smartepg2') } })
+  NG.register('smartepg2', { id: 'smartepg2', title: 'Smart EPG 2.0', tag: 'GUIDE', desc: '7-day programme search, 7–11 pm Prime Time picks, reminder conflict detection, auto-switch + catch-up hints.', panel: 'smartepg2', order: 10 })
+  NG.refreshHubRow()
+  window.__luciferSmartEpg2 = {
+    open: function () { return NG.openPanel('smartepg2') }, state: function () { return { q: state.q, cat: state.cat, day: state.day, results: (state.results || []).length, prime: (state.prime || []).length, loading: !!state.loading, lastMs: state.lastMs, stats: Object.assign({}, stats) } },
+    search: search, primeTime: primeTime, days: days, reminders: reminders, reminderConflicts: reminderConflicts, addReminder: addReminder, playResult: playResult, autoSwitch: autoSwitch, setAutoSwitch: setAutoSwitch, clearCache: function () { cache = {} }, catchupFor: catchupFor,
+    _test: { dayStart: dayStart, dayLabel: dayLabel, matchesCat: matchesCat, loadFor: loadFor, resultRow: resultRow },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_SMARTEPG2_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_BACKUP2_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #9 — Backup & Sync 2.0
+ *  Encrypted backup export/import (AES-GCM 256 + PBKDF2-SHA256) of
+ *  settings, sources, favourites, profiles and NG preferences, plus
+ *  QR sync codes for phone ↔ TV transfer (via existing sync engine).
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferBackup2) return
+  var NS = 'backup2', SCHEMA = 'lucifer.backup.enc.v2', PAYLOAD_SCHEMA = 'lucifer.backup.v2', ITER = 120000
+  var stats = { exports: 0, imports: 0, qrCopies: 0, rejected: 0, encryptedBytes: 0, appliedKeys: 0 }
+  var lastEnvelope = '', lastPassHint = '', lastExportAt = 0, lastPreviewKeys = []
+  function save() { NG.save(NS, { lastExportAt: lastExportAt, exports: stats.exports, imports: stats.imports }) }
+  function subtle() { try { return window.crypto && window.crypto.subtle ? window.crypto.subtle : null } catch (e) { return null } }
+  function utf8(s) { try { return new TextEncoder().encode(s) } catch (e) { var b = []; for (var i = 0; i < s.length; i++) b.push(s.charCodeAt(i) & 255); return new Uint8Array(b) } }
+  function fromUtf8(u8) { try { return new TextDecoder().decode(u8) } catch (e) { var s = ''; for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return s } }
+  function b64(u8) { var s = ''; for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s) }
+  function unb64(s) { var bin = atob(s), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out }
+  function skipKey(k) { return !k || k === 'lucifer.ng.backup2' || k.indexOf('lucifer.dev') === 0 || k.indexOf('fm:') === 0 || k.indexOf('lucifer.epg.cache') === 0 }
+  function collectData() {
+    var entries = {}, keys = []
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i); if (skipKey(k)) continue
+        var v = localStorage.getItem(k); if (v == null || v.length > 80000) continue
+        entries[k] = v; keys.push(k)
+      }
+    } catch (e) { }
+    return { schema: PAYLOAD_SCHEMA, app: 'Lucifer AstraX', createdAt: Date.now(), entries: entries, keyCount: keys.length, keys: keys }
+  }
+  function deriveKey(pass, salt, iter) {
+    var st = subtle(); if (!st) return Promise.reject(new Error('WebCrypto unavailable'))
+    return st.importKey('raw', utf8(String(pass)), 'PBKDF2', false, ['deriveKey']).then(function (base) {
+      return st.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iter || ITER, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+    })
+  }
+  function encryptEnvelope(payload, pass) {
+    pass = String(pass || ''); if (pass.length < 4) return Promise.reject(new Error('Passphrase kam se kam 4 characters ka ho'))
+    var st = subtle(); if (!st) return Promise.reject(new Error('WebCrypto unavailable'))
+    var salt = window.crypto.getRandomValues(new Uint8Array(16)), iv = window.crypto.getRandomValues(new Uint8Array(12))
+    var json = JSON.stringify(payload)
+    return deriveKey(pass, salt, ITER).then(function (key) {
+      return st.encrypt({ name: 'AES-GCM', iv: iv }, key, utf8(json))
+    }).then(function (ct) {
+      var env = { schema: SCHEMA, alg: 'AES-GCM-256', kdf: 'PBKDF2-SHA256', iter: ITER, salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(ct)), createdAt: Date.now(), keyCount: payload && payload.keyCount || 0 }
+      return JSON.stringify(env)
+    })
+  }
+  function decryptEnvelope(envelope, pass) {
+    var env
+    try { env = typeof envelope === 'string' ? JSON.parse(envelope) : envelope } catch (e) { return Promise.reject(new Error('Backup file valid JSON nahi hai')) }
+    if (!env || env.schema !== SCHEMA) return Promise.reject(new Error('Unsupported backup schema'))
+    var st = subtle(); if (!st) return Promise.reject(new Error('WebCrypto unavailable'))
+    return deriveKey(String(pass || ''), unb64(env.salt), Number(env.iter) || ITER).then(function (key) {
+      return st.decrypt({ name: 'AES-GCM', iv: unb64(env.iv) }, key, unb64(env.data))
+    }).then(function (plain) {
+      var payload = JSON.parse(fromUtf8(new Uint8Array(plain)))
+      if (!payload || payload.schema !== PAYLOAD_SCHEMA) throw new Error('Backup payload schema mismatch')
+      return payload
+    }).catch(function (e) { throw new Error(e && /schema|Backup file|WebCrypto/.test(e.message || '') ? e.message : 'Galat passphrase ya corrupt backup') })
+  }
+  function exportEncrypted(pass) {
+    return encryptEnvelope(collectData(), pass).then(function (env) {
+      lastEnvelope = env; lastExportAt = Date.now(); lastPassHint = ''; stats.exports++; stats.encryptedBytes = env.length; save()
+      return env
+    })
+  }
+  function importEncrypted(envelope, pass, opts) {
+    opts = opts || {}
+    return decryptEnvelope(envelope, pass).then(function (payload) {
+      var entries = payload.entries || {}, applied = 0, keys = Object.keys(entries)
+      if (opts.mode === 'replace') { try { for (var r = 0; r < keys.length; r++) localStorage.removeItem(keys[r]) } catch (e) { } }
+      for (var i = 0; i < keys.length; i++) { try { localStorage.setItem(keys[i], String(entries[keys[i]])); applied++ } catch (e) { } }
+      stats.imports++; stats.appliedKeys += applied; lastPreviewKeys = keys.slice(0, 12); save()
+      return { ok: true, applied: applied, keys: keys.length, sample: keys.slice(0, 8), createdAt: payload.createdAt || 0 }
+    }).catch(function (e) { stats.rejected++; return { ok: false, error: e && e.message || String(e) } })
+  }
+  function downloadText(name, text) {
+    try { var blob = new Blob([text], { type: 'application/json' }); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove() } catch (e) { } }, 800); return true } catch (e) { return false }
+  }
+  function copyText(text) { try { if (window.luciferDesktop && typeof window.luciferDesktop.copyText === 'function') { window.luciferDesktop.copyText(text); return true } } catch (e) { } try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); return true } } catch (e) { } return false }
+  function syncCode() { try { return window.__luciferRemote && window.__luciferRemote._test && window.__luciferRemote._test.backupCode ? window.__luciferRemote._test.backupCode() : '' } catch (e) { return '' } }
+  function syncQr(px) { var code = syncCode(); if (!code) return ''; try { return window.__luciferRemote._test.qrSvg(code, px || 190) } catch (e) { return '' } }
+  function importSync(input) { try { return window.__luciferRemote && typeof window.__luciferRemote.importSync === 'function' ? window.__luciferRemote.importSync(input) : { ok: false, error: 'sync_unavailable' } } catch (e) { return { ok: false, error: String(e && e.message || e) } } }
+  function decodeSyncCode(str) { str = String(str || '').trim(); if (str.indexOf('ASTRAX-BACKUP1:') !== 0) return ''; try { var b = str.slice('ASTRAX-BACKUP1:'.length).replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) b += '='; return decodeURIComponent(escape(atob(b))) } catch (e) { return '' } }
+
+  /* ---------------- Panel ---------------- */
+  var uiPass = ''
+  NG.definePanel('backup2', {
+    kicker: 'LUCIFER ASTRAX · BACKUP & SYNC 2.0', width: '1000px', title: 'Backup & Sync 2.0',
+    lead: 'AES-GCM 256 encrypted backup (passphrase se) + QR sync code se phone ↔ TV settings/sources/favourites transfer.',
+    tabs: function () { return [['export', '🔐 Export'], ['import', '📥 Import'], ['qr', '📱 QR Sync (Phone ↔ TV)']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg [data-ng-tab].on'); var tab = act ? act.getAttribute('data-ng-tab') : 'export'
+      if (tab === 'import') renderImport(host); else if (tab === 'qr') renderQr(host); else renderExport(host)
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  function passInput(id, ph) { var inp = NG.el('input', 'vs-ng-input'); inp.id = id; inp.type = 'password'; inp.placeholder = ph || 'Passphrase (min 4 chars)'; inp.value = uiPass; inp.addEventListener('input', function () { uiPass = inp.value }); return inp }
+  function renderExport(host) {
+    var data = collectData()
+    host.appendChild(NG.statGrid([['Keys in backup', String(data.keyCount)], ['Last export', lastExportAt ? new Date(lastExportAt).toLocaleTimeString() : '—'], ['Exports', String(stats.exports)], ['Cipher', 'AES-GCM 256']]))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Backup me settings, appearance, playback prefs, sources, favourites, profiles, parental config aur Next-Gen prefs — sab encrypted envelope me. Passphrase bhool gaye to backup decrypt nahi hoga.'))
+    var p = passInput('ngBackupPass', 'Passphrase (min 4 chars)'); host.appendChild(p)
+    var status = NG.el('div', 'vs-ng-note', 'Ready · ' + data.keyCount + ' keys collect hue.'); host.appendChild(status)
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Create encrypted backup', 'pri', function () {
+      status.textContent = 'Encrypting (PBKDF2 120k iterations)…'
+      exportEncrypted(p.value).then(function (env) {
+        status.textContent = 'Encrypted: ' + env.length + ' chars · ' + new Date(lastExportAt).toLocaleTimeString()
+        NG.toast('Encrypted backup ready (' + env.length + ' chars)'); NG.refreshPanel()
+      }).catch(function (e) { status.textContent = 'Error: ' + (e.message || e); NG.toast('Encryption failed: ' + (e.message || e)) })
+    }))
+    if (lastEnvelope) {
+      bar.appendChild(NG.button('Download .json', '', function () { downloadText('lucifer-astraX-backup-' + new Date().toISOString().slice(0, 10) + '.json', lastEnvelope); NG.toast('Encrypted backup downloaded') }))
+      bar.appendChild(NG.button('Copy envelope', '', function () { NG.toast(copyText(lastEnvelope) ? 'Encrypted backup copied' : 'Copy failed') }))
+    }
+    host.appendChild(bar)
+    if (lastEnvelope) { var pre = NG.el('div', 'vs-ng-pre', lastEnvelope.slice(0, 420) + (lastEnvelope.length > 420 ? '…' : '')); host.appendChild(pre) }
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Tip: same passphrase se Import tab me decrypt karke dusre device par restore karein.'))
+  }
+  function renderImport(host) {
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Encrypted backup ka JSON yahan paste karein + passphrase daalein. Import overwrite mode me matching keys replace karta hai; reload ke baad sab screens par pura asar dikhta hai.'))
+    var ta = NG.el('textarea', 'vs-ng-input'); ta.id = 'ngBackupImportText'; ta.rows = 5; ta.placeholder = '{"schema":"lucifer.backup.enc.v2",...}'; ta.style.fontFamily = 'Consolas, monospace'; ta.style.fontSize = '11px'; host.appendChild(ta)
+    var p = passInput('ngBackupImportPass', 'Passphrase to decrypt'); host.appendChild(p)
+    var status = NG.el('div', 'vs-ng-note', ''); host.appendChild(status)
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Decrypt & Import', 'pri', function () {
+      status.textContent = 'Decrypting…'
+      importEncrypted(ta.value.trim(), p.value).then(function (r) {
+        if (!r.ok) { status.textContent = 'Import failed: ' + r.error; NG.toast('Import failed: ' + r.error); return }
+        status.textContent = 'Imported ' + r.applied + ' keys (total ' + r.keys + '): ' + (r.sample || []).join(', ')
+        NG.toast('Backup imported: ' + r.applied + ' keys'); NG.refreshPanel()
+      })
+    }))
+    bar.appendChild(NG.button('Import Sync Code', '', function () { var txt = ta.value.trim(); var json = decodeSyncCode(txt) || txt; if (json.indexOf('ASTRAX-BACKUP1:') === 0) json = decodeSyncCode(json); var r = importSync(json); status.textContent = r && r.ok ? 'Sync code imported' : 'Sync import: ' + ((r && r.error) || 'failed'); NG.toast(status.textContent) }))
+    host.appendChild(bar)
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Wrong passphrase ya corrupt file par import reject hota hai aur existing data safe rehta hai.'))
+  }
+  function renderQr(host) {
+    var code = syncCode(), qr = syncQr(200)
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Phone ↔ TV sync: QR code phone app ke “Pair / Sync” se scan karein ya code copy karke phone me paste karein. Ye code sources, favourites, appearance aur settings carry karta hai.'))
+    var split = NG.el('div', 'vs-ng-split')
+    var left = NG.el('div', 'grow')
+    left.appendChild(NG.row({ title: 'Sync code', desc: 'Phone Remote → Sync backup', right: code ? (code.length + ' chars') : 'Unavailable' }))
+    var pre = NG.el('div', 'vs-ng-pre', code ? (code.slice(0, 160) + '…') : 'Sync code unavailable'); left.appendChild(pre)
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Copy sync code', 'pri', function () { stats.qrCopies++; save(); NG.toast(copyText(code) ? 'Sync code copied' : 'Copy failed') }))
+    bar.appendChild(NG.button('Open Phone Remote / QR', '', function () { NG.closePanel(); try { window.__luciferRemote.open() } catch (e) { } }))
+    left.appendChild(bar)
+    left.appendChild(NG.el('div', 'vs-ng-note', 'Encrypted full backup QR me nahi aata (size limit) — wo Export/Import tabs se file transfer karein.'))
+    split.appendChild(left)
+    if (qr) { var w = NG.el('div', ''); var qb = NG.el('div', 'vs-ng-qr'); qb.innerHTML = qr; w.appendChild(qb); w.appendChild(NG.el('div', 'vs-ng-note', 'Scan with phone')); split.appendChild(w) }
+    host.appendChild(split)
+  }
+
+  NG.addSettingsRow({ id: 'backup2', label: 'Backup & Sync 2.0', desc: 'Encrypted backup export/import (AES-GCM) + QR sync code phone ↔ TV', value: 'Open', open: function () { NG.openPanel('backup2') } })
+  NG.register('backup2', { id: 'backup2', title: 'Backup & Sync 2.0', tag: 'BACKUP', desc: 'AES-GCM 256 encrypted backup export/import with passphrase + QR sync codes for phone ↔ TV.', panel: 'backup2', order: 50 })
+  NG.refreshHubRow()
+  window.__luciferBackup2 = {
+    open: function () { return NG.openPanel('backup2') }, collect: collectData, exportEncrypted: exportEncrypted, importEncrypted: importEncrypted, encryptEnvelope: encryptEnvelope, decryptEnvelope: decryptEnvelope, syncCode: syncCode, syncQr: function () { return !!syncQr(180) }, importSyncCode: function (str) { var json = decodeSyncCode(str); return json ? importSync(json) : { ok: false, error: 'bad_code' } },
+    download: function () { if (!lastEnvelope) return false; return downloadText('lucifer-astraX-backup.json', lastEnvelope) },
+    state: function () { return { stats: Object.assign({}, stats), lastExportAt: lastExportAt, lastEnvelopeLen: lastEnvelope.length, keys: collectData().keyCount, syncCodeLen: syncCode().length } },
+    _test: { decryptSyncCode: decodeSyncCode, skipKey: skipKey },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_BACKUP2_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_CONTINUITY2_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #11 — TV / Phone Continuity 2.0
+ *  Resume handoff (play here or send via QR deep link), phone remote
+ *  status + sync QR and improved cast controls on top of the existing
+ *  remote / handoff / cast engine (__luciferRemote).
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferContinuity2) return
+  var NS = 'continuity2', ui = { qrItem: '', tab: 'handoff' }
+  var stats = { qrRendered: 0, linksCopied: 0, continueHere: 0, casts: 0, stops: 0, remoteOpens: 0 }
+  function rem() { return window.__luciferRemote || null }
+  function copyText(text) { try { if (window.luciferDesktop && typeof window.luciferDesktop.copyText === 'function') { window.luciferDesktop.copyText(text); return true } } catch (e) { } try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); return true } } catch (e) { } return false }
+  function fmt(sec) { sec = Math.max(0, Math.floor(Number(sec) || 0)); var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return h > 0 ? h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s : m + ':' + (s < 10 ? '0' : '') + s }
+  function resumeList() {
+    var out = []
+    try {
+      var list = window.__luciferPlayback && typeof window.__luciferPlayback.resume === 'function' ? (window.__luciferPlayback.resume() || []) : []
+      list.forEach(function (e) {
+        if (!e || !e.id) return
+        var pos = Number(e.pos) || 0, dur = Number(e.dur) || 0
+        out.push({ id: String(e.id), title: String(e.title || e.name || e.id), pos: pos, dur: dur, posText: fmt(pos), durText: fmt(dur), pct: dur > 0 ? Math.min(100, Math.round(pos / dur * 100)) : 0, url: String(e.url || ''), at: Number(e.at) || 0, raw: e })
+      })
+    } catch (e) { }
+    out.sort(function (a, b) { return b.at - a.at })
+    return out
+  }
+  function resumeLink(item) { item = item || {}; return 'lucifer-astrax://resume?id=' + encodeURIComponent(String(item.id || '')) + '&t=' + Math.max(0, Math.round(Number(item.pos) || 0)) }
+  function qrForText(text, px) { try { var r = rem(); if (r && r._test && typeof r._test.qrSvg === 'function') { stats.qrRendered++; return r._test.qrSvg(String(text || ''), px || 190) } } catch (e) { } return '' }
+  function resumeQr(item, px) { return qrForText(resumeLink(item), px || 190) }
+  function syncCode() { try { return rem() && rem()._test && rem()._test.backupCode ? rem()._test.backupCode() : '' } catch (e) { return '' } }
+  function continueHere(item) {
+    if (!item) return { ok: false, error: 'missing' }
+    var r = rem()
+    try {
+      if (r && r._test && typeof r._test.handoff === 'function' && item.url) {
+        stats.continueHere++
+        return r._test.handoff({ name: item.title, url: item.url, positionSec: item.pos, live: false })
+      }
+    } catch (e) { }
+    if (item.raw && item.raw.id) {
+      try { var all = []; var C = window.__v.Catalog; ['freeChannels', 'playableChannels'].forEach(function (fn) { try { all = all.concat(C[fn]() || []) } catch (e) { } }); var hit = all.filter(function (c) { return String(c.id) === String(item.raw.id) })[0]; if (hit) { stats.continueHere++; window.__v.App.go('player', { id: hit.id, chs: all, from: { name: 'home' } }); return { ok: true, channel: true } } } catch (e) { }
+    }
+    return { ok: false, error: 'no_playable_url' }
+  }
+  function castUrl(url, title) {
+    url = String(url || '').trim(); if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'Use a direct http(s) video/HLS link' }
+    try { var r = rem(); if (!r || !r._test || typeof r._test.cast !== 'function') return { ok: false, error: 'cast_unavailable' }; var res = r._test.cast(url, String(title || 'Cast')); if (res && res.ok !== false) stats.casts++; return res || { ok: true } } catch (e) { return { ok: false, error: String(e && e.message || e) } }
+  }
+  function stopCast() { try { rem()._test.stopCast(); stats.stops++; return true } catch (e) { return false } }
+  function remoteState() {
+    var r = rem(); if (!r) return { available: false }
+    var st = {}; try { st = r.getState() || {} } catch (e) { }
+    var status = '', kind = ''; try { status = r.status() || '' } catch (e) { } try { kind = r._test && r._test.hostKind ? r._test.hostKind() : '' } catch (e) { }
+    return { available: true, status: String(status), hostKind: String(kind), state: st, synthetic: (function () { try { return r._test.synthetic() } catch (e) { return null } })() }
+  }
+
+  NG.definePanel('continuity2', {
+    kicker: 'LUCIFER ASTRAX · TV / PHONE CONTINUITY 2.0', width: '1000px', title: 'TV / Phone Continuity 2.0',
+    lead: 'Resume handoff via QR deep-link, phone remote status + sync QR aur http(s) cast controls — existing LAN remote engine par built.',
+    tabs: function () { return [['handoff', '▶️ Resume Handoff'], ['remote', '📱 Phone Remote'], ['cast', '📡 Cast Link']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg [data-ng-tab].on'); var tab = act ? act.getAttribute('data-ng-tab') : 'handoff'; ui.tab = tab
+      if (tab === 'remote') renderRemote(host); else if (tab === 'cast') renderCast(host); else renderHandoff(host)
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  function renderHandoff(host) {
+    var list = resumeList()
+    host.appendChild(NG.statGrid([['Resume items', String(list.length)], ['Links copied', String(stats.linksCopied)], ['Continued here', String(stats.continueHere)], ['QR rendered', String(stats.qrRendered)]]))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Har resume item ka QR deep-link phone me khulta hai (continue on phone), “Continue here” item ko is device par handoff karta hai. VOD / movie chalane par resume entries banti hain.'))
+    if (!list.length) { host.appendChild(NG.el('div', 'vs-ng-hero', 'Abhi koi resume item nahi. Koi movie / VOD channel chalayein, thoda aage badhein — yahan handoff QR aa jayega.')); return }
+    list.slice(0, 12).forEach(function (it) {
+      var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-resume', it.id)
+      var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', it.title); txt.appendChild(t)
+      var d = NG.el('div', 'd', it.posText + ' / ' + it.durText + ' · ' + it.pct + '% watched'); txt.appendChild(d); row.appendChild(txt)
+      row.appendChild(NG.button('Continue here', 'sm pri', function () { var r = continueHere(it); NG.toast(r && r.ok !== false ? 'Continuing here…' : 'Continue failed: ' + ((r && r.error) || 'no url')) }))
+      row.appendChild(NG.button('Phone QR', 'sm', function () { ui.qrItem = it.id; NG.refreshPanel() }))
+      row.appendChild(NG.button('Copy link', 'sm', function () { stats.linksCopied++; if (copyText(resumeLink(it))) NG.toast('Resume link copied'); else NG.toast('Copy failed') }))
+      host.appendChild(row)
+      if (ui.qrItem === it.id) { var qb = NG.el('div', 'vs-ng-qr'); qb.innerHTML = resumeQr(it, 190); var wrap = NG.el('div', ''); wrap.style.cssText = 'display:flex;gap:14px;align-items:center;margin:2px 0 12px'; wrap.appendChild(qb); var info = NG.el('div', 'vs-ng-note', resumeLink(it) + ' · scan to continue on phone'); info.style.wordBreak = 'break-all'; wrap.appendChild(info); host.appendChild(wrap) }
+    })
+  }
+  function renderRemote(host) {
+    var rs = remoteState()
+    host.appendChild(NG.statGrid([['Remote server', rs.available ? (rs.status || 'Ready') : 'Unavailable'], ['Host kind', rs.hostKind || '—'], ['Screen', (rs.state && rs.state.screen) || '—'], ['Playing', rs.state && rs.state.playing ? 'Yes' : 'No']]))
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Open Phone Remote / Pairing', 'pri', function () { stats.remoteOpens++; NG.closePanel(); try { rem().open() } catch (e) { } }))
+    bar.appendChild(NG.button('Copy Sync Code', '', function () { var c = syncCode(); if (c && copyText(c)) { stats.linksCopied++; NG.toast('Sync code copied') } else NG.toast('Sync code unavailable') }))
+    host.appendChild(bar)
+    var code = syncCode(), qr = qrForText(code, 190)
+    var split = NG.el('div', 'vs-ng-split'); var left = NG.el('div', 'grow')
+    left.appendChild(NG.el('div', 'vs-ng-note', 'Phone Remote: Lucifer AstraX phone app same Wi-Fi par is device ko D-pad / channel / voice commands bhej sakta hai. Pairing QR classic Phone Remote window me hai; neeche sync code ka QR sources + favourites + settings phone par le jata hai.'))
+    left.appendChild(NG.row({ title: 'Sync code', desc: code ? ('ASTRAX-BACKUP1 · ' + code.length + ' chars') : 'Unavailable', right: code ? 'Ready' : '—' }))
+    split.appendChild(left); if (qr) { var qb = NG.el('div', 'vs-ng-qr'); qb.innerHTML = qr; split.appendChild(qb) }
+    host.appendChild(split)
+    host.appendChild(NG.row({ title: 'Last state', desc: rs.state && rs.state.channelName ? ('Channel: ' + rs.state.channelName + (rs.state.title ? ' · ' + rs.state.title : '')) : 'Koi active playback state nahi', right: (rs.state && rs.state.playing) ? 'Playing' : 'Idle' }))
+  }
+  function renderCast(host) {
+    var rs = remoteState(), syn = rs.synthetic
+    host.appendChild(NG.statGrid([['Casts sent', String(stats.casts)], ['Stops', String(stats.stops)], ['Active cast', syn ? (syn.kind || 'cast') : 'None'], ['Title', syn ? String(syn.title || '').slice(0, 18) : '—']]))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Direct http(s) video / HLS link ko in-app player me cast karein (phone cast / StreamBox engine ke upar). DRM / ClearKey links block rehte hain.'))
+    var urlInp = NG.el('input', 'vs-ng-input'); urlInp.id = 'ngContCastUrl'; urlInp.type = 'text'; urlInp.placeholder = 'https://example.com/stream.m3u8'; host.appendChild(urlInp)
+    var tInp = NG.el('input', 'vs-ng-input'); tInp.id = 'ngContCastTitle'; tInp.type = 'text'; tInp.placeholder = 'Cast title (optional)'; host.appendChild(tInp)
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Cast to player', 'pri', function () { var r = castUrl(urlInp.value, tInp.value); NG.toast(r && r.ok !== false ? 'Cast started' : ('Cast failed: ' + ((r && r.error) || 'invalid'))); NG.refreshPanel() }))
+    bar.appendChild(NG.button('Stop cast', 'danger', function () { stopCast(); NG.toast('Cast stopped'); NG.refreshPanel() }))
+    host.appendChild(bar)
+    if (syn) host.appendChild(NG.row({ title: 'Current cast', desc: String(syn.title || syn.name || '') + ' · ' + String(syn.url || '').slice(0, 60), right: String(syn.kind || 'cast') }))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Phone se bheje gaye cast / handoff commands already isi engine par aate hain; ye panel manual testing aur quick cast ke liye hai.'))
+  }
+
+  NG.addSettingsRow({ id: 'continuity2', label: 'TV / Phone Continuity 2.0', desc: 'Resume handoff QR, phone remote status + sync QR, manual cast link controls', value: 'Open', open: function () { NG.openPanel('continuity2') } })
+  NG.register('continuity2', { id: 'continuity2', title: 'TV / Phone Continuity 2.0', tag: 'HANDOFF', desc: 'Resume handoff QR deep-links, phone remote status + sync QR and cast-link controls.', panel: 'continuity2', order: 60 })
+  NG.refreshHubRow()
+  window.__luciferContinuity2 = {
+    open: function () { return NG.openPanel('continuity2') }, resumeList: resumeList, resumeLink: resumeLink, resumeQr: function (item, px) { return resumeQr(item || { id: 'demo', pos: 120 }, px || 160) }, qrForText: qrForText, syncCode: syncCode, continueHere: continueHere, castUrl: castUrl, stopCast: stopCast, remoteState: remoteState,
+    state: function () { return { resume: resumeList().length, stats: Object.assign({}, stats), remote: remoteState() } },
+    _test: { fmt: fmt },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_CONTINUITY2_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_DVR2_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #12 — DVR 2.0 (allowed streams only)
+ *  Non-DRM, unencrypted HLS / direct media recording via fetch, scheduled
+ *  recordings manager and playback list. DRM/ClearKey/DASH/encrypted HLS
+ *  are strictly blocked — policy check runs before every byte is fetched.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferDvr2) return
+  var NS = 'dvr2', store = NG.load(NS, { schedules: [], recordings: [] })
+  if (!Array.isArray(store.schedules)) store.schedules = []; if (!Array.isArray(store.recordings)) store.recordings = []
+  var blobs = {}, busyIds = {}, stats = { records: 0, scheduled: 0, completed: 0, blocked: 0, failed: 0, lastSize: 0, lastSegments: 0 }
+  function save() { NG.save(NS, store) }
+  function uid(p) { return p + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6) }
+  var DRM_RX = /(clearkey|widevine|playready|fairplay|license|\.mpd(\?|$)|dash\+xml|encrypted|drm)/i
+  function blockReason(url) {
+    url = String(url || '').trim()
+    if (!/^https?:\/\//i.test(url)) return 'Only direct http(s) streams allowed'
+    if (/\.mpd(\?|$)/i.test(url)) return 'dash_drm_blocked'
+    if (DRM_RX.test(url)) return 'drm_keywords_blocked'
+    return ''
+  }
+  function absUrl(u, base) { try { return new URL(u, base).href } catch (e) { return u } }
+  function parsePlaylist(text, baseUrl) {
+    var lines = String(text || '').split(/\r?\n/), out = { master: false, variants: [], segments: [], duration: 0, encrypted: false, reason: '' }
+    if (lines.length && /#EXTM3U/i.test(lines[0] + lines[1] || '')) { } else if (String(text).indexOf('#EXTM3U') < 0) return out
+    var pendingDuration = 0, isMaster = false
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim(); if (!line) continue
+      if (line.indexOf('#EXT-X-KEY') === 0 || line.indexOf('#EXT-X-SESSION-KEY') === 0) {
+        var m = /METHOD=([^,\s]+)/i.exec(line)
+        if (!m || m[1].toUpperCase() !== 'NONE') { out.encrypted = true; out.reason = (line.indexOf('SESSION-KEY') > 0 ? 'session_' : '') + 'hls_encrypted_' + (m ? m[1].toLowerCase() : 'unknown'); }
+        continue
+      }
+      if (line.indexOf('#EXT-X-STREAM-INF') === 0) { isMaster = true; var bw = /BANDWIDTH=(\d+)/i.exec(line); pendingDuration = bw ? Number(bw[1]) : 1; continue }
+      if (line.indexOf('#EXTINF:') === 0) { var d = /#EXTINF:\s*([\d.]+)/.exec(line); pendingDuration = d ? Number(d[1]) : 0; if (d) out.duration += Number(d[1]) || 0; continue }
+      if (line.charAt(0) === '#') continue
+      if (isMaster) { out.variants.push({ url: absUrl(line, baseUrl), bandwidth: pendingDuration || 1 }); pendingDuration = 1 }
+      else out.segments.push(absUrl(line, baseUrl))
+    }
+    out.master = isMaster
+    return out
+  }
+  function timeoutFetch(url, ms) {
+    var ctl = null; try { ctl = new AbortController(); var t = setTimeout(function () { try { ctl.abort() } catch (e) { } }, ms || 15000); return fetch(url, { cache: 'no-store', signal: ctl.signal }).then(function (r) { clearTimeout(t); return r }, function (e) { clearTimeout(t); throw e }) } catch (e) { return fetch(url, { cache: 'no-store' }) }
+  }
+  function checkUrl(url) {
+    var br = blockReason(url); if (br) return Promise.resolve({ allowed: false, error: br, kind: 'blocked' })
+    return timeoutFetch(url, 12000).then(function (res) {
+      if (!res.ok) return { allowed: false, error: 'http_' + res.status, kind: 'error' }
+      var ct = String(res.headers.get('content-type') || '').toLowerCase()
+      if (ct.indexOf('dash+xml') >= 0) return { allowed: false, error: 'dash_drm_blocked', kind: 'dash' }
+      if (ct.indexOf('mpegurl') >= 0 || /\.m3u8(\?|$)/i.test(url)) return res.text().then(function (txt) {
+        var pl = parsePlaylist(txt, res.url || url)
+        if (pl.encrypted) return { allowed: false, error: pl.reason || 'hls_encrypted', kind: 'hls' }
+        if (pl.master) return { allowed: true, kind: 'master', variants: pl.variants.length, encrypted: false }
+        if (!pl.segments.length) return { allowed: false, error: 'empty_playlist', kind: 'hls' }
+        return { allowed: true, kind: 'hls', segments: pl.segments.length, duration: Math.round(pl.duration || 0), encrypted: false }
+      })
+      var t = String(ct); if (/^(video|audio|application\/octet-stream)/i.test(t) || /\.(mp4|mkv|webm|ts|mp3|aac)(\?|$)/i.test(url)) return { allowed: true, kind: 'direct', mime: t || 'video/mp4', encrypted: false }
+      return { allowed: true, kind: 'direct', mime: t || 'application/octet-stream', encrypted: false }
+    }).catch(function (e) { return { allowed: false, error: 'network_' + String(e && e.message || e).slice(0, 60), kind: 'error' } })
+  }
+  function recordStream(url, opts) {
+    opts = opts || {}
+    var br = blockReason(url); if (br) { stats.blocked++; return Promise.resolve({ ok: false, error: br }) }
+    return timeoutFetch(url, 12000).then(function (res) {
+      if (!res.ok) throw new Error('http_' + res.status)
+      var ct = String(res.headers.get('content-type') || '').toLowerCase(), u = res.url || url
+      if (ct.indexOf('dash+xml') >= 0) { var e1 = new Error('dash_drm_blocked'); e1.blocked = true; throw e1 }
+      if (ct.indexOf('mpegurl') >= 0 || /\.m3u8(\?|$)/i.test(u)) {
+        return res.text().then(function (text) {
+          var pl = parsePlaylist(text, u)
+          if (pl.encrypted) { var e2 = new Error(pl.reason || 'hls_encrypted'); e2.blocked = true; throw e2 }
+          if (pl.master) {
+            if (!pl.variants.length) throw new Error('master_no_variants')
+            var best = pl.variants.slice().sort(function (a, b) { return b.bandwidth - a.bandwidth })[0]
+            return timeoutFetch(best.url, 12000).then(function (r2) {
+              if (!r2.ok) throw new Error('variant_http_' + r2.status)
+              return r2.text().then(function (t2) { var p2 = parsePlaylist(t2, r2.url || best.url); if (p2.encrypted) { var e3 = new Error(p2.reason || 'hls_encrypted'); e3.blocked = true; throw e3 } return { pl: p2, base: r2.url || best.url } })
+            })
+          }
+          return { pl: pl, base: u }
+        }).then(function (x) {
+          var pl = x.pl; if (!pl.segments.length) throw new Error('no_segments')
+          var chunks = [], done = 0, totalDur = Math.round(pl.duration || 0)
+          var chain = Promise.resolve()
+          pl.segments.forEach(function (seg, idx) {
+            chain = chain.then(function () {
+              if (opts.maxSegments && idx >= opts.maxSegments) return null
+              return timeoutFetch(absUrl(seg, x.base), 15000).then(function (r) { if (!r.ok) throw new Error('segment_http_' + r.status); return r.arrayBuffer() }).then(function (buf) { chunks.push(buf); done++ })
+            })
+          })
+          return chain.then(function () {
+            var blob = new Blob(chunks, { type: 'video/mp2t' })
+            return { ok: true, blob: blob, size: blob.size, segments: done, duration: totalDur, mime: 'video/mp2t', kind: 'hls' }
+          })
+        })
+      }
+      if (!/^(video|audio|application\/octet-stream)/i.test(ct) && !/\.(mp4|mkv|webm|ts|mp3|aac)(\?|$)/i.test(u)) throw new Error('unsupported_content_' + (ct || 'unknown'))
+      return res.arrayBuffer().then(function (buf) { var blob = new Blob([buf], { type: ct || 'video/mp4' }); return { ok: true, blob: blob, size: blob.size, segments: 1, duration: 0, mime: blob.type, kind: 'direct' } })
+    }).then(function (r) {
+      stats.records++; stats.completed++; stats.lastSize = r.size; stats.lastSegments = r.segments
+      return r
+    }).catch(function (e) {
+      if (e && e.blocked) stats.blocked++; else stats.failed++
+      return { ok: false, error: String(e && e.message || e) }
+    })
+  }
+  function currentChannel() {
+    try { var b = window.__luciferPlayerBridge; var c = b && typeof b.current === 'function' ? b.current() : null; if (c && c.id) return { id: String(c.id), name: String(c.name || c.id), url: String(c.url || '') } } catch (e) { }
+    try { var ch = window.__luciferEpg && window.__luciferEpg.currentChannel ? window.__luciferEpg.currentChannel() : null; if (ch && ch.id) return { id: String(ch.id), name: String(ch.name || ch.id), url: String(ch.url || '') } } catch (e) { }
+    return null
+  }
+  function downloadBlob(blob, name) { try { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name || 'recording.ts'; document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove() } catch (e) { } }, 900); return true } catch (e) { return false } }
+  function schedule(entry) {
+    entry = entry || {}; if (!entry.url || blockReason(entry.url)) { stats.blocked++; return { ok: false, error: blockReason(entry.url) || 'missing_url' } }
+    var at = Number(entry.at) || (Date.now() + 60000)
+    var s = { id: uid('sch'), title: String(entry.title || 'Recording'), url: String(entry.url), at: at, durationMin: Math.max(1, Math.min(600, Number(entry.durationMin) || 30)), status: 'scheduled', createdAt: Date.now() }
+    store.schedules.push(s); store.schedules.sort(function (a, b) { return a.at - b.at }); stats.scheduled++; save(); return { ok: true, schedule: s }
+  }
+  function cancelSchedule(id) { var before = store.schedules.length; store.schedules = store.schedules.filter(function (s) { return s.id !== id }); save(); return store.schedules.length < before }
+  function runDue(now) {
+    now = typeof now === 'number' ? now : Date.now()
+    var due = store.schedules.filter(function (s) { return s.status === 'scheduled' && s.at <= now && now - s.at < 10 * 60000 })
+    due.forEach(function (s) {
+      if (busyIds[s.id]) return; busyIds[s.id] = true; s.status = 'recording'; s.startedAt = now; save()
+      recordStream(s.url, {}).then(function (r) {
+        busyIds[s.id] = false
+        if (r.ok) {
+          var rec = { id: uid('rec'), scheduleId: s.id, title: s.title, url: s.url, at: s.startedAt || now, size: r.size, segments: r.segments, duration: r.duration, mime: r.mime, kind: r.kind, status: 'done' }
+          blobs[rec.id] = r.blob; store.recordings.unshift(rec); if (store.recordings.length > 20) store.recordings.length = 20
+          s.status = 'done'; s.recordingId = rec.id
+        } else { s.status = r.error && /encrypted|drm|dash/.test(r.error) ? 'blocked' : 'failed'; s.error = r.error || 'failed' }
+        save()
+      })
+    })
+    return due.length
+  }
+  function removeRecording(id) { delete blobs[id]; store.recordings = store.recordings.filter(function (r) { return r.id !== id }); save(); return true }
+  function saveRecording(id) { var rec = store.recordings.filter(function (r) { return r.id === id })[0]; var blob = blobs[id]; if (!rec || !blob) return false; return downloadBlob(blob, (rec.title || 'recording').replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 40) + '.ts') }
+  function fmtBytes(n) { n = Number(n) || 0; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n >= 1024) return Math.round(n / 1024) + ' KB'; return n + ' B' }
+  function fmtClock(ms) { try { var d = new Date(Number(ms) || Date.now()); return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes() } catch (e) { return '' } }
+  NG.onTick(function () { try { runDue(Date.now()) } catch (e) { } })
+
+  /* ---------------- Panel ---------------- */
+  var uiUrl = '', uiTitle = '', uiAt = '', uiStatus = ''
+  NG.definePanel('dvr2', {
+    kicker: 'LUCIFER ASTRAX · DVR 2.0 (ALLOWED STREAMS ONLY)', width: '1020px', title: 'DVR 2.0 — Recorder',
+    lead: 'Sirf non-DRM unencrypted HLS / direct streams record hote hain. DASH, ClearKey, Widevine, PlayReady, FairPlay aur encrypted HLS strictly blocked.',
+    tabs: function () { return [['record', '⏺ Record Now'], ['scheduled', '⏰ Scheduled (' + store.schedules.length + ')'], ['library', '🎞️ Recordings (' + store.recordings.length + ')'], ['policy', '🛡️ Stream Policy']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg [data-ng-tab].on'); var tab = act ? act.getAttribute('data-ng-tab') : 'record'
+      if (tab === 'scheduled') renderScheduled(host); else if (tab === 'library') renderLibrary(host); else if (tab === 'policy') renderPolicy(host); else renderRecord(host)
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  function renderRecord(host) {
+    var ch = currentChannel()
+    host.appendChild(NG.statGrid([['Completed', String(stats.completed)], ['Scheduled', String(store.schedules.length)], ['Recordings', String(store.recordings.length)], ['Blocked DRM', String(stats.blocked)]]))
+    host.appendChild(NG.el('div', 'vs-ng-hero', 'Policy: http(s) only · HLS playlist me #EXT-X-KEY METHOD=NONE ke alawa koi key ho to block · DASH (.mpd) / ClearKey / DRM keywords block. Recording network fetch se hoti hai, sirf allowed unencrypted streams.'))
+    var urlInp = NG.el('input', 'vs-ng-input'); urlInp.id = 'ngDvrUrl'; urlInp.type = 'text'; urlInp.placeholder = 'https://example.com/live.m3u8 (non-DRM)'; urlInp.value = uiUrl; urlInp.addEventListener('input', function () { uiUrl = urlInp.value })
+    host.appendChild(urlInp)
+    var titleInp = NG.el('input', 'vs-ng-input'); titleInp.id = 'ngDvrTitle'; titleInp.type = 'text'; titleInp.placeholder = 'Recording title (optional)'; titleInp.value = uiTitle; titleInp.addEventListener('input', function () { uiTitle = titleInp.value }); host.appendChild(titleInp)
+    var st = NG.el('div', 'vs-ng-note', uiStatus || (ch ? ('Current channel: ' + ch.name + (ch.url ? ' — record current channel possible' : ' — URL nahi mila')) : 'Koi channel play nahi ho raha.')); host.appendChild(st)
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Record This URL', 'pri', function () {
+      var url = urlInp.value.trim(); uiUrl = url; if (!url) { st.textContent = 'URL daalein'; return }
+      var br = blockReason(url); if (br) { st.textContent = 'Blocked: ' + br; NG.toast('Blocked: ' + br); return }
+      st.textContent = 'Checking manifest / policy…'
+      checkUrl(url).then(function (ck) {
+        if (!ck.allowed) { st.textContent = 'Blocked: ' + ck.error; uiStatus = st.textContent; NG.toast('Blocked: ' + ck.error); NG.refreshPanel(); return }
+        st.textContent = 'Recording ' + ck.kind + '…'; uiStatus = st.textContent; NG.refreshPanel()
+        recordStream(url, {}).then(function (r) {
+          if (!r.ok) { st.textContent = 'Recording failed: ' + r.error; uiStatus = st.textContent; NG.refreshPanel(); return }
+          var rec = { id: uid('rec'), title: titleInp.value.trim() || ('Manual recording ' + new Date().toLocaleTimeString()), url: url, at: Date.now(), size: r.size, segments: r.segments, duration: r.duration, mime: r.mime, kind: r.kind, status: 'done' }
+          blobs[rec.id] = r.blob; store.recordings.unshift(rec); if (store.recordings.length > 20) store.recordings.length = 20; save()
+          st.textContent = 'Recorded ' + r.segments + ' segments · ' + fmtBytes(r.size) + ' (' + r.kind + ')'; uiStatus = st.textContent; NG.toast('Recording ready'); NG.refreshPanel()
+        })
+      })
+    }))
+    if (ch && ch.url) bar.appendChild(NG.button('Record Current Channel', '', function () { urlInp.value = ch.url; titleInp.value = ch.name; uiUrl = ch.url; uiTitle = ch.name; NG.toast('URL filled — Record This URL dabayein') }))
+    bar.appendChild(NG.button('Check URL Policy', '', function () { var url = urlInp.value.trim(); st.textContent = 'Checking…'; checkUrl(url).then(function (ck) { st.textContent = ck.allowed ? ('Allowed: ' + ck.kind + (ck.segments ? ' · ' + ck.segments + ' segments · ' + ck.duration + 's' : (ck.variants ? ' · ' + ck.variants + ' variants' : ''))) : ('Blocked: ' + ck.error); uiStatus = st.textContent; NG.refreshPanel() }) }))
+    host.appendChild(bar)
+  }
+  function renderScheduled(host) {
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Schedule a non-DRM stream — app timers due hone par recording start karta hai; list me status (scheduled / recording / done / blocked / failed) update hota hai.'))
+    var urlInp = NG.el('input', 'vs-ng-input'); urlInp.type = 'text'; urlInp.placeholder = 'Stream URL (non-DRM http(s))'; urlInp.id = 'ngDvrSchUrl'; host.appendChild(urlInp)
+    var tInp = NG.el('input', 'vs-ng-input'); tInp.type = 'text'; tInp.placeholder = 'Title'; tInp.id = 'ngDvrSchTitle'; host.appendChild(tInp)
+    var atInp = NG.el('input', 'vs-ng-input'); atInp.type = 'time'; atInp.id = 'ngDvrSchAt'; atInp.style.maxWidth = '180px'; host.appendChild(atInp)
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Schedule Recording', 'pri', function () {
+      var url = urlInp.value.trim(); if (blockReason(url)) { NG.toast('Blocked: ' + blockReason(url)); return }
+      var at = Date.now() + 60000; if (atInp.value && /^\d{2}:\d{2}$/.test(atInp.value)) { var p = atInp.value.split(':'), d = new Date(); d.setHours(Number(p[0]), Number(p[1]), 0, 0); if (d.getTime() < Date.now() - 60000) d.setDate(d.getDate() + 1); at = d.getTime() }
+      var r = schedule({ title: tInp.value.trim() || 'Scheduled recording', url: url, at: at, durationMin: 30 }); NG.toast(r.ok ? 'Scheduled for ' + fmtClock(r.schedule.at) : ('Failed: ' + r.error)); NG.refreshPanel()
+    }))
+    bar.appendChild(NG.button('Test timer: start in 1 min (demo)', '', function () { var url = urlInp.value.trim(); var r = schedule({ title: tInp.value.trim() || 'Demo recording', url: url, at: Date.now() + 60000, durationMin: 1 }); NG.toast(r.ok ? 'Scheduled (+1 min)' : ('Failed: ' + r.error)); NG.refreshPanel() }))
+    host.appendChild(bar)
+    if (!store.schedules.length) { host.appendChild(NG.el('div', 'vs-ng-note', 'Koi scheduled recording nahi.')); return }
+    store.schedules.slice().sort(function (a, b) { return a.at - b.at }).forEach(function (s) {
+      var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-sch', s.id)
+      var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', s.title + ' '); t.appendChild(NG.el('span', 'vs-ng-badge ' + (s.status === 'done' ? 'good' : s.status === 'blocked' || s.status === 'failed' ? 'bad' : 'info'), s.status.toUpperCase())); txt.appendChild(t)
+      txt.appendChild(NG.el('div', 'd', fmtClock(s.at) + ' · ' + s.durationMin + ' min · ' + s.url.slice(0, 54) + (s.error ? ' · ' + s.error : ''))); row.appendChild(txt)
+      if (s.status === 'scheduled') row.appendChild(NG.button('Cancel', 'sm danger', function () { cancelSchedule(s.id); NG.refreshPanel() }))
+      host.appendChild(row)
+    })
+  }
+  function renderLibrary(host) {
+    if (!store.recordings.length) { host.appendChild(NG.el('div', 'vs-ng-note', 'Abhi koi recording nahi. “Record Now” se non-DRM stream record karein.')); return }
+    store.recordings.forEach(function (r) {
+      var hasBlob = !!blobs[r.id]
+      var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-rec', r.id)
+      var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', r.title + ' '); t.appendChild(NG.el('span', 'vs-ng-badge good', (r.kind || 'hls').toUpperCase())); txt.appendChild(t)
+      txt.appendChild(NG.el('div', 'd', fmtClock(r.at) + ' · ' + fmtBytes(r.size) + ' · ' + (r.segments || 0) + ' segments' + (r.duration ? ' · ' + r.duration + 's' : '') + (hasBlob ? ' · ready' : ' · session ended'))); row.appendChild(txt)
+      row.appendChild(NG.button('Save file', 'sm pri' + (hasBlob ? '' : ''), function () { if (!hasBlob) { NG.toast('Ye recording sirf is session me download ho sakti hai'); return } saveRecording(r.id); NG.toast('Recording download start') }))
+      row.appendChild(NG.button('Delete', 'sm danger', function () { removeRecording(r.id); NG.refreshPanel() }))
+      host.appendChild(row)
+    })
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Recorded blobs memory me rehte hain — session ke baad metadata list me reh jata hai, file save session ke andar karein.'))
+  }
+  function renderPolicy(host) {
+    host.appendChild(NG.el('div', 'vs-ng-hero', 'Allowed: http(s) direct files aur unencrypted HLS (METHOD=NONE ya koi EXT-X-KEY nahi). Blocked: DASH/.mpd, ClearKey, Widevine, PlayReady, FairPlay, AES-128/encrypted HLS, license/DRM URLs.'))
+    var inp = NG.el('input', 'vs-ng-input'); inp.type = 'text'; inp.placeholder = 'https://…/stream.m3u8 ya .mpd'; host.appendChild(inp)
+    var out = NG.el('div', 'vs-ng-note', ''); host.appendChild(out)
+    var bar = NG.el('div', 'vs-ng-chiprow'); bar.appendChild(NG.button('Run Policy Check', 'pri', function () { out.textContent = 'Checking…'; checkUrl(inp.value.trim()).then(function (ck) { out.textContent = JSON.stringify(ck); NG.refreshPanel() }) })); host.appendChild(bar)
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Har recording se pehle policy check hota hai; encrypted playlist detect hote hi 0 bytes save hote hain.'))
+  }
+
+  NG.addSettingsRow({ id: 'dvr2', label: 'DVR 2.0 (Allowed Streams)', desc: 'Non-DRM HLS / direct recording, scheduled recordings, recordings library + DRM blocking', value: 'Open', open: function () { NG.openPanel('dvr2') } })
+  NG.register('dvr2', { id: 'dvr2', title: 'DVR 2.0', tag: 'DVR', desc: 'Non-DRM HLS/direct recorder, scheduled recordings + library. DASH/ClearKey/encrypted HLS strictly blocked.', panel: 'dvr2', order: 65 })
+  NG.refreshHubRow()
+  window.__luciferDvr2 = {
+    open: function () { return NG.openPanel('dvr2') }, blockReason: blockReason, checkUrl: checkUrl, recordStream: recordStream, schedule: schedule, cancelSchedule: cancelSchedule, runDue: runDue, recordings: function () { return store.recordings.slice() }, schedules: function () { return store.schedules.slice() }, saveRecording: saveRecording, removeRecording: removeRecording, currentChannel: currentChannel, parsePlaylist: parsePlaylist,
+    state: function () { return { schedules: store.schedules.length, recordings: store.recordings.length, blobs: Object.keys(blobs).length, stats: Object.assign({}, stats) } },
+    _test: { uid: uid, fmtBytes: fmtBytes, fmtClock: fmtClock, absUrl: absUrl },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_DVR2_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_MULTIVIEW2_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #8 — Multiview 2.0
+ *  2×2 / 3×3 / Focus 1+3 layouts, Sports + News presets, up to 9 tiles,
+ *  audio focus + per-tile controls on top of the base Multiview engine.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferMultiview2) return
+  var NS = 'multiview2', MAX = 9
+  var LAYOUTS = [
+    { id: 'auto', label: 'Auto', desc: 'Tile count ke hisaab se best grid (1 → 2×2 → 3×2 → 3×3)' },
+    { id: '2x2', label: '2×2', desc: 'Classic 4-tile sports grid' },
+    { id: '3x3', label: '3×3', desc: '9-tile wall for news / multi-match days' },
+    { id: 'focus', label: 'Focus 1+3', desc: 'Audio-active tile bada, baaki side me' },
+    { id: 'sports', label: 'Sports preset', desc: '2×2 + sports channels pehle' },
+    { id: 'news', label: 'News preset', desc: '3×3 + news channels pehle' },
+  ]
+  var self = { layout: 'auto' }; var store = NG.load(NS, { layout: 'auto' }); if (store && store.layout) self.layout = store.layout
+  if (!LAYOUTS.some(function (l) { return l.id === self.layout })) self.layout = 'auto'
+  var stats = { layoutChanges: 0, ticks: 0, tilesAdded: 0, focusCalls: 0, fullscreenCalls: 0, removed: 0 }
+  function save() { NG.save(NS, self) }
+  function mv() { return window.__luciferMultiview || null }
+  function stateOf() { try { return mv() && mv()._test && mv()._test.state ? mv()._test.state() : null } catch (e) { return null } }
+  function tiles() { try { var s = stateOf(); return s && Array.isArray(s.tiles) ? s.tiles : [] } catch (e) { return [] } }
+  function autoGrid(n) { if (n <= 1) return 'auto-1'; if (n === 2) return 'auto-2'; if (n <= 4) return 'auto-4'; if (n <= 6) return 'auto-6'; return 'auto-9' }
+  function gridLayoutFor(layout, n) {
+    if (layout === '2x2' || layout === 'sports') return '2x2'
+    if (layout === '3x3' || layout === 'news') return '3x3'
+    if (layout === 'focus') return 'focus'
+    return autoGrid(n)
+  }
+  function style() {
+    if (document.getElementById('vs-ng-mv2-style')) return
+    var st = document.createElement('style'); st.id = 'vs-ng-mv2-style'
+    st.textContent = [
+      '#vsMvGrid[data-layout="auto-1"]{grid-template-columns:1fr;grid-template-rows:1fr}',
+      '#vsMvGrid[data-layout="auto-2"]{grid-template-columns:1fr 1fr;grid-template-rows:1fr}',
+      '#vsMvGrid[data-layout="auto-4"],#vsMvGrid[data-layout="2x2"],#vsMvGrid[data-layout="sports"]{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(2,1fr)}',
+      '#vsMvGrid[data-layout="auto-6"]{grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr)}',
+      '#vsMvGrid[data-layout="auto-9"],#vsMvGrid[data-layout="3x3"],#vsMvGrid[data-layout="news"]{grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr)}',
+      '#vsMvGrid[data-layout="focus"]{grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr}',
+      '#vsMvGrid[data-layout="focus"] .vs-mv-tile.is-audio{grid-row:1 / span 2}',
+      '#vsMvGrid[data-layout="auto-9"] .vs-mv-name,#vsMvGrid[data-layout="auto-6"] .vs-mv-name,#vsMvGrid[data-layout="3x3"] .vs-mv-name,#vsMvGrid[data-layout="news"] .vs-mv-name{font-size:17px;line-height:1.15}',
+      '#vsMvGrid[data-layout="auto-9"] .vs-mv-now,#vsMvGrid[data-layout="auto-6"] .vs-mv-now,#vsMvGrid[data-layout="3x3"] .vs-mv-now,#vsMvGrid[data-layout="news"] .vs-mv-now{font-size:12px}',
+      '#vsMvGrid[data-layout="auto-9"] .vs-mv-audio,#vsMvGrid[data-layout="auto-6"] .vs-mv-audio,#vsMvGrid[data-layout="3x3"] .vs-mv-audio,#vsMvGrid[data-layout="news"] .vs-mv-audio{font-size:10px;padding:2px 6px}',
+      '#vsMvLayoutBtn{min-width:0}',
+    ].join('\n'); document.head.appendChild(st)
+  }
+  function decorate() {
+    style()
+    var g = document.getElementById('vsMvGrid'), head = document.querySelector('#vsMultiview .vs-mv-head')
+    if (!g || !head) return false
+    var n = tiles().length, gl = gridLayoutFor(self.layout, n)
+    if (g.getAttribute('data-layout') !== gl) g.setAttribute('data-layout', gl)
+    var b = document.getElementById('vsMvLayoutBtn')
+    if (!b) {
+      b = document.createElement('button'); b.type = 'button'; b.id = 'vsMvLayoutBtn'; b.className = 'vs-mv-btn'; b.setAttribute('data-f', '')
+      var sp = document.createElement('span'); sp.id = 'vsMvLayoutLabel'; b.appendChild(sp)
+      b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); cycleLayout() })
+      var close = head.querySelector('#vsMvClose'); if (close && close.parentNode) close.parentNode.insertBefore(b, close); else head.appendChild(b)
+    }
+    var lab = b.querySelector('span'); if (lab) { var item = LAYOUTS.filter(function (l) { return l.id === self.layout })[0] || LAYOUTS[0]; var txt = 'Layout: ' + item.label; if (lab.textContent !== txt) lab.textContent = txt }
+    // Sports/News presets reorder tiles by category priority in the DOM (audio/none untouched)
+    if (self.layout === 'sports' || self.layout === 'news') reorderPreset(g)
+    stats.ticks++
+    return true
+  }
+  function reorderPreset(g) {
+    var ts = tiles(); if (ts.length < 2) return
+    var want = self.layout === 'sports' ? 'sports' : 'news'
+    var re = want === 'sports' ? /sport|cricket|football|tennis|kabaddi|khel|espn|willow|eurosport|ten |star select/i : /news|samachar|khabar|aaj tak|ndtv|republic|india today|bbc|cnn|24|9x|abp|news18/i
+    var ranked = ts.slice().sort(function (a, b) { var an = re.test(String(a.name || '') + ' ' + String((a.rec && a.rec.cat) || '')) ? 0 : 1, bn = re.test(String(b.name || '') + ' ' + String((b.rec && b.rec.cat) || '')) ? 0 : 1; return an - bn })
+    for (var i = 0; i < ranked.length; i++) if (ranked[i].wrap && g.children[i] !== ranked[i].wrap) g.appendChild(ranked[i].wrap)
+  }
+  function setLayout(id) {
+    if (!LAYOUTS.some(function (l) { return l.id === id })) return false
+    self.layout = id; save(); stats.layoutChanges++; decorate(); return true
+  }
+  function cycleLayout() { var i = LAYOUTS.map(function (l) { return l.id }).indexOf(self.layout); var next = LAYOUTS[(i + 1) % LAYOUTS.length].id; setLayout(next); try { NG.toast('Multiview layout: ' + next) } catch (e) { } return next }
+  function addChannel(id) { try { var r = mv().addChannel(id); if (r) stats.tilesAdded++; decorate(); return r } catch (e) { return null } }
+  function focusTile(id) { try { stats.focusCalls++; mv().setActive(id); decorate(); return true } catch (e) { return false } }
+  function fullscreenTile(id) { try { if (id) mv().setActive(id); stats.fullscreenCalls++; mv().toggleFullscreen(); return true } catch (e) { return false } }
+  function removeTile(id) { try { mv().remove(id); stats.removed++; decorate(); return true } catch (e) { return false } }
+  function openGrid() { try { var m = mv(); if (m.view && m.view() !== 'grid') m.showGrid(); decorate(); return true } catch (e) { return false } }
+  function openHub() { try { mv().showHub(); return true } catch (e) { return false } }
+  function presetChannels(kind) {
+    try {
+      var m = mv(), list = m && m._test && typeof m._test.channels === 'function' ? m._test.channels() : []
+      var re = kind === 'sports' ? /sport|cricket|football|tennis|kabaddi|khel|espn|willow|eurosport|star select/i : /news|samachar|khabar|aaj tak|ndtv|republic|india today|bbc|cnn|news18|24|9x|abp/i
+      return list.filter(function (r) { return r && r.id && re.test(String(r.name || '') + ' ' + String(r.cat || '')) }).slice(0, 40).map(function (r) { return { id: String(r.id), name: String(r.name) } })
+    } catch (e) { return [] }
+  }
+
+  NG.definePanel('multiview2', {
+    kicker: 'LUCIFER ASTRAX · MULTIVIEW 2.0', width: '1020px', title: 'Multiview 2.0',
+    lead: '2×2 aur 3×3 grids (max 9 tiles), Focus 1+3 layout, Sports/News presets, audio focus aur per-tile controls.',
+    tabs: function () { return [['layout', '🧩 Layouts & Presets'], ['tiles', '📺 Tiles & Audio']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg [data-ng-tab].on'); var tab = act ? act.getAttribute('data-ng-tab') : 'layout'
+      if (tab === 'tiles') renderTiles(host); else renderLayout(host)
+    },
+    actions: [{ label: 'Open Multiview', cls: 'pri', fn: function () { NG.closePanel(); try { mv().open({}); decorate() } catch (e) { } } }, { label: 'Close', fn: NG.closePanel }],
+  })
+  function renderLayout(host) {
+    var st = stateOf(), n = tiles().length, gl = gridLayoutFor(self.layout, n)
+    host.appendChild(NG.statGrid([['Active layout', (LAYOUTS.filter(function (l) { return l.id === self.layout })[0] || {}).label || self.layout], ['Grid CSS', gl], ['Tiles', n + ' / ' + MAX], ['Audio focus', (st && st.activeId) ? String(st.activeId).slice(0, 12) : '—']]))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Layout preset chunein — Multiview khula ho to grid turant badal jata hai; nahi to next open par apply hoga.'))
+    host.appendChild(NG.chips(LAYOUTS.map(function (l) { return { id: l.id, label: l.label } }), self.layout, function (id) { setLayout(id); NG.refreshPanel() }))
+    var cur = LAYOUTS.filter(function (l) { return l.id === self.layout })[0]; if (cur) host.appendChild(NG.el('div', 'vs-ng-hero', cur.label + ' — ' + cur.desc))
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Cycle Layout', '', function () { cycleLayout(); NG.refreshPanel() }))
+    bar.appendChild(NG.button('Open Grid', '', function () { openGrid(); NG.toast('Multiview grid ready') }))
+    bar.appendChild(NG.button('Sports Hub', '', function () { openHub(); NG.toast('Sports Hub') }))
+    host.appendChild(bar)
+    var sp = presetChannels('sports'), nw = presetChannels('news')
+    host.appendChild(NG.row({ title: 'Sports preset', desc: '2×2 grid, sports channels pehle · ' + sp.length + ' sports channels mile', right: sp.length + ' channels' }))
+    host.appendChild(NG.row({ title: 'News preset', desc: '3×3 wall, news channels pehle · ' + nw.length + ' news channels mile', right: nw.length + ' channels' }))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Audio focus: active tile border blue + “AUDIO” pill; tile par tap / remote OK se audio switch hota hai.'))
+  }
+  function renderTiles(host) {
+    var ts = tiles(), st = stateOf() || {}
+    host.appendChild(NG.el('div', 'vs-ng-note', ts.length ? (ts.length + ' tiles open · active audio: ' + String(st.activeId || '—')) : 'Abhi koi tile open nahi. Neeche se channel add karein ya Multiview kholein.'))
+    ts.forEach(function (t) {
+      var isAud = String(st.activeId) === String(t.id)
+      var row = NG.el('div', 'vs-ng-row'); var txt = NG.el('div', 'txt'); txt.appendChild(NG.el('div', 't', String(t.name || t.id) + (isAud ? ' 🔊' : ''))); txt.appendChild(NG.el('div', 'd', 'id: ' + String(t.id) + (isAud ? ' · audio focus' : ''))); row.appendChild(txt)
+      if (!isAud) row.appendChild(NG.button('Audio', 'sm pri', function () { focusTile(t.id); NG.refreshPanel() }))
+      row.appendChild(NG.button('Full', 'sm', function () { focusTile(t.id); fullscreenTile(t.id); NG.refreshPanel() }))
+      row.appendChild(NG.button('Remove', 'sm danger', function () { removeTile(t.id); NG.refreshPanel() }))
+      host.appendChild(row)
+    })
+    var chosen = (renderTiles.kind || 'sports')
+    var bar = NG.el('div', 'vs-ng-chiprow'); NG.chips([{ id: 'sports', label: 'Sports' }, { id: 'news', label: 'News' }], chosen, function (k) { renderTiles.kind = k; NG.refreshPanel() }).childNodes.forEach(function (n) { bar.appendChild(n) }); host.appendChild(bar)
+    var pick = presetChannels(chosen).slice(0, 14)
+    if (!pick.length) { try { var all = mv()._test.channels(); pick = all.slice(0, 12).map(function (r) { return { id: String(r.id), name: String(r.name) } }) } catch (e) { } }
+    pick.forEach(function (c) {
+      host.appendChild(NG.row({ title: c.name, desc: c.id, right: (ts.length >= MAX ? 'Full' : '+ Add'), onClick: function () { if (tiles().length >= MAX) { NG.toast('Multiview full (9 tiles)'); return } addChannel(c.id); NG.refreshPanel() } }))
+    })
+  }
+
+  NG.addSettingsRow({ id: 'multiview2', label: 'Multiview 2.0', desc: '2×2 / 3×3 / Focus layouts, Sports + News presets, 9 tiles, audio focus controls', value: 'Open', open: function () { NG.openPanel('multiview2') } })
+  NG.register('multiview2', { id: 'multiview2', title: 'Multiview 2.0', tag: 'MULTIVIEW', desc: '2×2 + 3×3 grids (9 tiles), Focus 1+3, Sports/News presets, audio focus + per-tile Full/Remove controls.', panel: 'multiview2', order: 45 })
+  NG.refreshHubRow()
+  NG.onTick(function () { try { if (document.getElementById('vsMvGrid')) decorate() } catch (e) { } })
+  window.__luciferMultiview2 = {
+    open: function () { return NG.openPanel('multiview2') }, layouts: function () { return LAYOUTS.slice() }, layout: function () { return self.layout }, setLayout: setLayout, cycleLayout: cycleLayout, gridLayout: function () { return gridLayoutFor(self.layout, tiles().length) }, apply: decorate,
+    addChannel: addChannel, focusTile: focusTile, fullscreenTile: fullscreenTile, removeTile: removeTile, openGrid: openGrid, openHub: openHub, presetChannels: presetChannels,
+    state: function () { var st = stateOf() || {}; return { layout: self.layout, gridLayout: gridLayoutFor(self.layout, tiles().length), tiles: tiles().length, activeId: st.activeId || '', fullscreenId: st.fullscreenId || '', max: MAX, open: !!document.getElementById('vsMvGrid'), stats: Object.assign({}, stats) } },
+    _test: { autoGrid: autoGrid, decorate: decorate, reorderPreset: reorderPreset },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_MULTIVIEW2_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_PROFILES2_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen #10 — Parental & Profiles 2.0
+ *  Per-profile PIN gate on switching, per-profile category locks,
+ *  kids mode shortcuts and bedtime / daily-limit schedule controls on
+ *  top of the existing Family + Parental modules.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferProfiles2) return
+  var NS = 'profiles2'
+  var store = NG.load(NS, { pins: {}, locks: {} })
+  if (!store.pins || typeof store.pins !== 'object') store.pins = {}
+  if (!store.locks || typeof store.locks !== 'object') store.locks = {}
+  var stats = { switches: 0, pinChecks: 0, pinRejected: 0, lockChanges: 0, scheduleChanges: 0 }
+  var lastApplied = { pid: '', sig: '' }
+  var CATS = ['Adult', 'Movies', 'Music', 'News', 'Sports', 'Kids', 'Entertainment', 'Devotional', 'Other']
+  function save() { NG.save(NS, store) }
+  function fam() { return window.__luciferFamily || null }
+  function par() { return window.__luciferParental || null }
+  function active() { try { return fam() && fam().active ? fam().active() : null } catch (e) { return null } }
+  function activeId() { var a = active(); return a && a.id ? String(a.id) : 'default' }
+  function profiles() {
+    var out = []
+    try {
+      var st = fam().store() || {}
+      var list = Array.isArray(st.profiles) ? st.profiles : (Array.isArray(st.items) ? st.items : (Array.isArray(st.list) ? st.list : []))
+      list.forEach(function (p) { if (p && p.id) out.push({ id: String(p.id), name: String(p.name || p.id), kind: String(p.kind || 'adult'), avatar: p.avatar || '', active: !!p.active || String(p.id) === activeId(), hasPin: !!store.pins[String(p.id)] }) })
+    } catch (e) { }
+    if (!out.length) { var a = active(); if (a) out.push({ id: String(a.id), name: String(a.name || a.id), kind: String(a.kind || 'adult'), avatar: a.avatar || '', active: true, hasPin: !!store.pins[String(a.id)] }) }
+    if (out.length && !out.some(function (p) { return p.active })) out.forEach(function (p) { if (p.id === activeId()) p.active = true })
+    return out
+  }
+  function hashPin(pid, pin) {
+    var text = 'lucifer-profile:' + pid + ':' + pin
+    try {
+      var st = window.crypto && window.crypto.subtle
+      if (st && window.TextEncoder) return st.digest('SHA-256', new TextEncoder().encode(text)).then(function (buf) { var u = new Uint8Array(buf), s = ''; for (var i = 0; i < u.length; i++) s += (u[i] < 16 ? '0' : '') + u[i].toString(16); return s })
+    } catch (e) { }
+    var h = 2166136261; for (var i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) } return Promise.resolve('fnv-' + (h >>> 0).toString(16))
+  }
+  function setProfilePin(pid, pin) {
+    pid = String(pid || activeId()); pin = String(pin == null ? '' : pin).trim()
+    if (pin === '') { delete store.pins[pid]; save(); return Promise.resolve({ ok: true, cleared: true }) }
+    if (!/^\d{4}$/.test(pin)) return Promise.resolve({ ok: false, error: 'PIN 4 digits ka ho' })
+    return hashPin(pid, pin).then(function (h) { store.pins[pid] = h; save(); return { ok: true, pid: pid } })
+  }
+  function verifyProfilePin(pid, pin) {
+    pid = String(pid || activeId()); stats.pinChecks++
+    var stored = store.pins[pid]; if (!stored) return Promise.resolve({ ok: true, noPin: true })
+    return hashPin(pid, String(pin == null ? '' : pin).trim()).then(function (h) { var ok = h === stored; if (!ok) stats.pinRejected++; return { ok: ok } })
+  }
+  function switchTo(pid, pin) {
+    pid = String(pid || ''); if (!pid) return Promise.resolve({ ok: false, error: 'unknown_profile' })
+    if (!store.pins[pid]) return doSwitch(pid)
+    return verifyProfilePin(pid, pin).then(function (r) { if (!r.ok) return { ok: false, error: 'pin_required', needPin: true }; return doSwitch(pid) })
+  }
+  function doSwitch(pid) {
+    var f = fam(); if (!f) return Promise.resolve({ ok: false, error: 'no_family' })
+    try {
+      var r = f.switchProfile(pid)
+      stats.switches++; lastApplied = { pid: '', sig: '' }; applyLocks(true)
+      return Promise.resolve({ ok: r !== false, pid: pid })
+    } catch (e) { return Promise.resolve({ ok: false, error: String(e && e.message || e) }) }
+  }
+  function locksOf(pid) { var l = store.locks[String(pid || activeId())]; return Array.isArray(l) ? l.slice() : [] }
+  function setLocks(pid, arr) {
+    pid = String(pid || activeId()); store.locks[pid] = (arr || []).map(String); stats.lockChanges++; save()
+    if (pid === activeId()) applyLocks(true)
+    return store.locks[pid].slice()
+  }
+  function toggleLock(pid, cat) { var l = locksOf(pid), i = l.indexOf(cat); if (i >= 0) l.splice(i, 1); else l.push(cat); return setLocks(pid, l) }
+  function applyLocks(force) {
+    var pid = activeId(), sig = locksOf(pid).slice().sort().join(',')
+    if (!force && lastApplied.pid === pid && lastApplied.sig === sig) return false
+    lastApplied = { pid: pid, sig: sig }
+    try { var f = fam(); if (f && typeof f.setLockedCategories === 'function') f.setLockedCategories(locksOf(pid)) } catch (e) { }
+    return true
+  }
+  function schedule() { try { return par() && par().config ? par().config() : {} } catch (e) { return {} } }
+  function saveSchedule(patch) { try { var r = par().setConfig(patch); if (r && r.ok) stats.scheduleChanges++; return r || { ok: false } } catch (e) { return { ok: false, error: String(e && e.message || e) } } }
+  function today() { try { return par() && par().today ? par().today() : null } catch (e) { return null } }
+  function createProfile(name, kind, copy) { try { var f = fam(); var id = f && f.createProfile ? f.createProfile(String(name || 'Profile'), kind === 'kids' ? 'kids' : 'adult', !!copy) : ''; return id } catch (e) { return '' } }
+  function deleteProfile(id) { try { return fam().deleteProfile(String(id)) } catch (e) { return false } }
+  function enterKids() { try { return par().enterKids() } catch (e) { return false } }
+  function exitKids() { try { return par().exitKids() } catch (e) { return false } }
+
+  NG.onTick(function () { try { if (fam()) applyLocks(false) } catch (e) { } })
+
+  /* ---------------- Panel ---------------- */
+  NG.definePanel('profiles2', {
+    kicker: 'LUCIFER ASTRAX · PARENTAL & PROFILES 2.0', width: '1020px', title: 'Parental & Profiles 2.0',
+    lead: 'Per-profile PIN switch gate, profile-wise category locks, kids mode shortcuts aur bedtime / daily screen-time schedule.',
+    tabs: function () { return [['profiles', '👤 Profiles & PIN'], ['locks', '🔒 Category Locks'], ['schedule', '⏰ Kids Schedule']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg [data-ng-tab].on'); var tab = act ? act.getAttribute('data-ng-tab') : 'profiles'
+      if (tab === 'locks') renderLocks(host); else if (tab === 'schedule') renderSchedule(host); else renderProfiles(host)
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  function renderProfiles(host) {
+    var list = profiles(), a = active()
+    host.appendChild(NG.statGrid([['Active profile', a ? a.name : '—'], ['Profiles', String(list.length)], ['PIN protected', String(list.filter(function (p) { return p.hasPin }).length)], ['Switches', String(stats.switches)]]))
+    list.forEach(function (p) {
+      var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-prof', p.id)
+      var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', p.name + ' '); t.appendChild(NG.el('span', 'vs-ng-badge ' + (p.kind === 'kids' ? 'info' : 'warn'), p.kind === 'kids' ? 'KIDS' : 'ADULT')); if (p.active) t.appendChild(NG.el('span', 'vs-ng-badge good', 'ACTIVE')); if (p.hasPin) t.appendChild(NG.el('span', 'vs-ng-badge info', 'PIN'))
+      txt.appendChild(t); txt.appendChild(NG.el('div', 'd', 'id: ' + p.id)); row.appendChild(txt)
+      if (!p.active) row.appendChild(NG.button('Switch', 'sm pri', function () { switchTo(p.id, '').then(function (r) { if (!r.ok && r.needPin) NG.toast('PIN required — pehle PIN set/enter karein'); else if (r.ok) NG.toast('Switched to ' + p.name); NG.refreshPanel() }) }))
+      host.appendChild(row)
+      var pinRow = NG.el('div', ''); pinRow.style.cssText = 'display:flex;gap:8px;align-items:center;margin:-2px 0 8px 6px;flex-wrap:wrap'
+      var pinInp = NG.el('input', 'vs-ng-input'); pinInp.type = 'password'; pinInp.maxLength = 4; pinInp.placeholder = p.hasPin ? 'Profile PIN (4 digits)' : 'Set 4-digit PIN'; pinInp.style.cssText = 'width:190px;padding:6px 10px;font-size:12px'; pinInp.setAttribute('data-ng-pin-input', p.id)
+      pinRow.appendChild(pinInp)
+      pinRow.appendChild(NG.button(p.hasPin ? 'Verify PIN' : 'Set PIN', 'sm', function () {
+        var v = pinInp.value.trim()
+        if (p.hasPin) { verifyProfilePin(p.id, v).then(function (r) { NG.toast(r.ok ? 'PIN verified ✓' : 'Galat PIN'); if (r.ok && p.id !== activeId()) switchTo(p.id, v).then(function () { NG.refreshPanel() }) }) }
+        else setProfilePin(p.id, v).then(function (r) { NG.toast(r.ok ? 'Profile PIN set' : r.error); NG.refreshPanel() })
+      }))
+      if (p.hasPin) pinRow.appendChild(NG.button('Clear PIN', 'sm danger', function () { setProfilePin(p.id, '').then(function () { NG.toast('Profile PIN cleared'); NG.refreshPanel() }) }))
+      if (p.hasPin && p.id !== activeId()) pinRow.appendChild(NG.button('Switch with PIN', 'sm pri', function () { switchTo(p.id, pinInp.value.trim()).then(function (r) { NG.toast(r.ok ? 'Switched' : 'PIN required / galat'); if (r.ok) NG.refreshPanel() }) }))
+      host.appendChild(pinRow)
+    })
+    host.appendChild(NG.el('div', 'vs-ng-note', 'PIN per-profile hash (SHA-256) ke roop me local save hota hai. Switch karte waqt PIN gate lagta hai; bina PIN wale profiles turant switch hote hain.'))
+    var bar = NG.el('div', 'vs-ng-chiprow'); bar.appendChild(NG.button('Create Kids Profile', '', function () { var id = createProfile('Kids ' + (profiles().length + 1), 'kids', true); NG.toast(id ? 'Kids profile ban gaya' : 'Create failed'); NG.refreshPanel() })); bar.appendChild(NG.button('Enter Kids Mode', '', function () { enterKids(); NG.toast('Kids Mode on'); NG.refreshPanel() })); bar.appendChild(NG.button('Exit Kids Mode', '', function () { exitKids(); NG.toast('Kids Mode off'); NG.refreshPanel() })); host.appendChild(bar)
+  }
+  function renderLocks(host) {
+    var pid = activeId(), locks = locksOf(pid), a = active()
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Active profile: ' + (a ? a.name : pid) + ' · ye category locks sirf is profile par apply hote hain (Family module ke lockedCategories ke upar per-profile layer).'))
+    host.appendChild(NG.chips(CATS, '', function (c) { toggleLock(pid, c); NG.refreshPanel() }))
+    CATS.forEach(function (c) {
+      var on = locks.indexOf(c) >= 0
+      host.appendChild(NG.row({ id: 'lock-' + c, title: c + ' lock', desc: on ? 'Is profile me locked' : 'Unlocked', toggle: on, toggleLabel: 'Lock ' + c + ' for active profile', onToggle: function () { toggleLock(pid, c); NG.refreshPanel() } }))
+    })
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Locked categories base Family parental engine ko pass hoti hain — children profile me locked category ke channels block/ PIN prompt karte hain.'))
+  }
+  function renderSchedule(host) {
+    var cfg = schedule(), td = today()
+    host.appendChild(NG.statGrid([['Bedtime', cfg.bedtimeOn ? (cfg.bedtime || '—') : 'Off'], ['Daily limit', cfg.limitOn ? ((cfg.limitMin || 0) + ' min') : 'Off'], ['Watched today', td ? (td.min + ' min') : '—'], ['Kids mode', par() && par().kidsOn ? (par().kidsOn() ? 'On' : 'Off') : '—']]))
+    host.appendChild(NG.toggleRow('ngP2BedOn', 'Bedtime lock', 'Bedtime par app lock ho jaye (PIN ke saath unlock)', !!cfg.bedtimeOn, function (on) { var r = saveSchedule({ bedtimeOn: !!on }); if (r && r.ok === false) NG.toast(r.error === 'pin_required' ? 'Pehle family PIN set karein' : 'Update failed: ' + r.error); NG.refreshPanel() }))
+    var timeInp = NG.el('input', 'vs-ng-input'); timeInp.type = 'time'; timeInp.value = cfg.bedtime || '22:00'; timeInp.style.maxWidth = '180px'
+    var tr = NG.el('div', 'vs-ng-chiprow'); tr.appendChild(timeInp); tr.appendChild(NG.button('Save bedtime', '', function () { var r = saveSchedule({ bedtime: timeInp.value || '22:00' }); NG.toast(r && r.ok ? 'Bedtime set: ' + (r.value && r.value.bedtime || timeInp.value) : ('Failed: ' + ((r && r.error) || 'unknown'))); NG.refreshPanel() })); host.appendChild(tr)
+    host.appendChild(NG.toggleRow('ngP2LimitOn', 'Daily screen-time limit', 'Roz ki viewing limit — limit cross hone par PIN lock', !!cfg.limitOn, function (on) { var r = saveSchedule({ limitOn: !!on }); if (r && r.ok === false) NG.toast(r.error === 'pin_required' ? 'Pehle family PIN set karein' : 'Update failed: ' + r.error); NG.refreshPanel() }))
+    var limInp = NG.el('input', 'vs-ng-input'); limInp.type = 'number'; limInp.min = '15'; limInp.step = '15'; limInp.value = String(cfg.limitMin || 120); limInp.style.maxWidth = '140px'
+    var lr = NG.el('div', 'vs-ng-chiprow'); lr.appendChild(limInp); lr.appendChild(NG.button('Save limit (min)', '', function () { var v = Math.max(15, Math.min(720, Number(limInp.value) || 120)); var r = saveSchedule({ limitMin: v }); NG.toast(r && r.ok ? 'Daily limit: ' + v + ' min' : ('Failed: ' + ((r && r.error) || 'unknown'))); NG.refreshPanel() })); host.appendChild(lr)
+    var bar = NG.el('div', 'vs-ng-chiprow'); bar.appendChild(NG.button('Preset: 22:00 bedtime', '', function () { saveSchedule({ bedtime: '22:00' }); NG.refreshPanel() })); bar.appendChild(NG.button('Open full Parental screen', '', function () { NG.closePanel(); try { par().open() } catch (e) { } })); host.appendChild(bar)
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Schedule controls base Parental engine (bedtime / daily limit / PIN lock) ko call karte hain; pin required error aaye to pehle Family PIN set karein.'))
+  }
+
+  NG.addSettingsRow({ id: 'profiles2', label: 'Parental & Profiles 2.0', desc: 'Per-profile PIN gate, profile category locks, kids mode + bedtime / screen-time schedule', value: 'Open', open: function () { NG.openPanel('profiles2') } })
+  NG.register('profiles2', { id: 'profiles2', title: 'Parental & Profiles 2.0', tag: 'PROFILES', desc: 'Per-profile PIN on switching, per-profile category locks, kids mode shortcuts, bedtime + daily limit controls.', panel: 'profiles2', order: 55 })
+  NG.refreshHubRow()
+  window.__luciferProfiles2 = {
+    open: function () { return NG.openPanel('profiles2') }, profiles: profiles, active: activeId, locks: locksOf, setLocks: setLocks, toggleLock: toggleLock, applyLocks: applyLocks, setProfilePin: setProfilePin, verifyProfilePin: verifyProfilePin, switchTo: switchTo, schedule: schedule, saveSchedule: saveSchedule, today: today, createProfile: createProfile, deleteProfile: deleteProfile, enterKids: enterKids, exitKids: exitKids, categories: CATS.slice(),
+    state: function () { return { active: activeId(), profiles: profiles(), pins: Object.keys(store.pins).length, locks: locksOf(activeId()), schedule: schedule(), stats: Object.assign({}, stats) } },
+    _test: { hashPin: hashPin, cats: CATS },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_PROFILES2_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_COPILOTPLUS_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen Extra — Smart Copilot+ Planner
+ *  Free on-device Hinglish/English natural-language planner:
+ *  “aaj raat 9 baje kya movie hai”, “kal subah 8 baje news” etc. —
+ *  parses day/time/genre, queries Smart EPG 2.0 and returns matches.
+ *  Deeper AI remains optional BYO via existing Copilot settings.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferCopilotPlus) return
+  var S = { lastQuery: '', lastResult: null, busy: false }
+  var stats = { queries: 0, matches: 0, reminders: 0, fallbacks: 0 }
+  var DAYS = { sunday: 0, sun: 0, somvar: 1, monday: 1, mon: 1, mangalvar: 2, tuesday: 2, tue: 2, budhvar: 3, wednesday: 3, wed: 3, guruvar: 4, thursday: 4, thu: 4, shukravar: 5, friday: 5, fri: 5, shanivar: 6, saturday: 6, sat: 6 }
+  var GENRES = [
+    { id: 'Sports', rx: /\b(cricket|football|soccer|sports?|khel|kabaddi|tennis|match|matches|ipl|fifa)\b/i },
+    { id: 'News', rx: /\b(news|khabar|khabrein|samachar|headlines)\b/i },
+    { id: 'Movies', rx: /\b(movie|movies|film|films|picture|cinema|picture\b)\b/i },
+    { id: 'Kids', rx: /\b(kids?|cartoon|cartoons|bacch[oe]|bacchon|children|baby)\b/i },
+    { id: 'Music', rx: /\b(music|songs?|gaana|gane|gaane)\b/i },
+    { id: 'Devotional', rx: /\b(bhakti|devotional|mandir|puja|aarti|god)\b/i },
+    { id: 'Entertainment', rx: /\b(comedy|serial|drama|entertainment|show|shows|natak)\b/i },
+  ]
+  function dayStart(day) { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + (Number(day) || 0)); return d.getTime() }
+  function parseQuery(text) {
+    var raw = String(text == null ? '' : text).trim(), q = raw.toLowerCase(), now = new Date()
+    var parsed = { raw: raw, day: 0, hour: null, minute: 0, hasTime: false, category: 'All', genres: [], query: q, live: /\b(abhi|right now|live|chal raha|now)\b/i.test(q), weekday: null }
+    if (/\b(day after tomorrow|parso|parson)\b/i.test(q)) parsed.day = 2
+    else if (/\b(kal|tomorrow)\b/i.test(q)) parsed.day = 1
+    else if (/\b(aaj|today|tonight|aaj raat|is raat)\b/i.test(q)) parsed.day = 0
+    if (/\b(next\s+)?(weekend)\b/i.test(q)) { var dow = now.getDay(); parsed.day = ((6 - dow) + 7) % 7 || (dow === 6 ? 0 : 6) }
+    Object.keys(DAYS).forEach(function (name) { if (new RegExp('\\b' + name + '\\b', 'i').test(q) && parsed.weekday === null) { parsed.weekday = DAYS[name]; parsed.day = ((DAYS[name] - now.getDay()) + 7) % 7; if (parsed.day === 0 && parsed.live === false && /next\s+/.test(q)) parsed.day = 7 } })
+    var tm = /\b(\d{1,2})(?::(\d{1,2}))?\s*(am|pm|baje|bje|bajay|o'?clock)?\b/i.exec(q.replace(/(\d{1,2})\s*(am|pm)/ig, '$1 $2'))
+    // Prefer explicit "9 baje", "9 pm", "21:00" patterns
+    var m1 = /\b(\d{1,2})(?::(\d{1,2}))?\s*(am|pm)\b/i.exec(q)
+    var m2 = /\b(\d{1,2})(?::(\d{1,2}))?\s*(baje|bje|bajay)\b/i.exec(q)
+    var m3 = /\b(\d{1,2}):(\d{2})\b/.exec(q)
+    var use = m1 || m2 || m3
+    if (use && !/^\d+$/.test(use[0]) === false ? true : !!use) {
+      var h = Number(use[1]), mi = use[2] ? Number(use[2]) : 0, mode = String(use[3] || '').toLowerCase()
+      if (isFinite(h) && h >= 0 && h <= 23 && mi >= 0 && mi <= 59) {
+        if (/raat|night|tonight|shaam|evening|dopahar|afternoon|subah|morning/.test(q)) {
+          if (/raat|night/.test(q) && h < 12) h = h === 12 ? 0 : h + 12
+          else if ((/shaam|evening|dopahar|afternoon/.test(q)) && h < 12) h = h + 12
+          else if (/subah|morning/.test(q) && h === 12) h = 0
+        } else if (mode === 'pm' && h < 12) h += 12
+        else if (mode === 'am' && h === 12) h = 0
+        else if (mode === 'baje' && h >= 1 && h <= 7) h += 12 // "9 baje" without am/pm → evening default? keep 21 for 1..7 except morning words
+        if (/subah|morning/.test(q) && mode === 'baje' && h > 12) h -= 12
+        parsed.hour = h; parsed.minute = mi; parsed.hasTime = true
+      }
+    }
+    var cats = []
+    GENRES.forEach(function (g) { if (g.rx.test(q)) cats.push(g.id) })
+    parsed.genres = cats
+    if (cats.length) parsed.category = cats[0]
+    var free = q.replace(/\b(aaj|raat|kal|subah|shaam|dopahar|today|tonight|tomorrow|morning|evening|night|kya|hai|hain|what|is|on|at|baje|bje|bajay|am|pm|movie|movies|film|picture|cinema|news|khabar|sports?|cricket|football|cartoon|kids?|bacch\w*|music|songs?|gaana|gane|bhakti|devotional|comedy|serial|drama|show|shows|lagao|dikhao|chalao|please|me|par|ke|ki|ka|for|play|show)\b/ig, ' ').replace(/[^a-z0-9]+/gi, ' ').trim()
+    parsed.freeText = free
+    parsed.label = (parsed.day === 0 ? 'Today' : parsed.day === 1 ? 'Tomorrow' : 'Day +' + parsed.day) + (parsed.hasTime ? ' · ' + pad(parsed.hour) + ':' + pad(parsed.minute) : '') + (cats.length ? ' · ' + cats.join('/') : '') + (parsed.live ? ' · LIVE now' : '')
+    return parsed
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n }
+  function channelFallback(parsed) {
+    var out = []
+    try {
+      var list = window.__luciferCopilot && typeof window.__luciferCopilot.channels === 'function' ? window.__luciferCopilot.channels() : []
+      var rx = parsed.genres.length ? GENRES.filter(function (g) { return parsed.genres.indexOf(g.id) >= 0 })[0].rx : null
+      var matched = list.filter(function (c) { return rx ? rx.test(c.name) : (parsed.freeText ? new RegExp(parsed.freeText.split(' ')[0], 'i').test(c.name) : true) })
+      if (!matched.length) matched = list.slice(0, 4)
+      matched.slice(0, 6).forEach(function (c) { out.push({ title: c.name, channelName: c.name, channelId: c.id, start: 0, end: 0, live: parsed.live || parsed.day === 0, source: 'channel', result: null }) })
+    } catch (e) { }
+    return out
+  }
+  function plan(text, opts) {
+    opts = opts || {}; var parsed = parseQuery(text); S.lastQuery = parsed.raw; stats.queries++
+    var se = window.__luciferSmartEpg2
+    if (!se || typeof se.search !== 'function') { var fb0 = finish(parsed, channelFallback(parsed), 'channels'); return Promise.resolve(fb0) }
+    var cat = parsed.category === 'Movies' || parsed.category === 'All' || parsed.category === 'Entertainment' ? parsed.category : parsed.category
+    if (parsed.category === 'Entertainment' && !parsed.freeText) cat = 'All'
+    return Promise.resolve(se.search('', { day: parsed.day, cat: cat, limit: Number(opts.limit) || 20, maxResults: 60 })).then(function (list) {
+      var now = Date.now(), target = null, matches = []
+      if (parsed.hasTime) target = dayStart(parsed.day) + parsed.hour * 3600000 + parsed.minute * 60000
+      ;(list || []).forEach(function (r) {
+        if (!r || !r.start) return
+        var text2 = String(r.title || '') + ' ' + String(r.desc || '') + ' ' + String(r.channelName || '')
+        if (parsed.freeText) {
+          var toks = parsed.freeText.split(' ').filter(Boolean); if (toks.length && !toks.some(function (t) { return new RegExp(t, 'i').test(text2) })) return
+        }
+        if (parsed.genres.length && parsed.genres.indexOf('Movies') >= 0 && !parsed.genres.some(function (g) { return g !== 'Movies' && GENRES.filter(function (x) { return x.id === g })[0].rx.test(text2) })) {
+          // Prefer movie-ish programmes / movie channels for “movie” queries
+          if (!/movie|film|cinema|picture|entertain|cinema/i.test(text2) && r.cat !== 'Movies' && !/movie|cinema|pix|max|hbo|gold|films?/i.test(r.channelName || '')) return
+        }
+        if (target != null) {
+          var overlap = r.end > target - 15 * 60000 && r.start < target + 90 * 60000
+          if (!overlap) {
+            // for LIVE intent without explicit time, prefer live programmes
+            if (!(parsed.live && r.live)) return
+          }
+        } else if (parsed.live && !r.live && parsed.day === 0) return
+        matches.push(r)
+      })
+      if (target != null) matches.sort(function (a, b) { var da = a.start <= target && a.end > target ? 0 : Math.abs(a.start - target), db = b.start <= target && b.end > target ? 0 : Math.abs(b.start - target); return da - db })
+      matches = matches.slice(0, 8)
+      if (!matches.length) { stats.fallbacks++; return finish(parsed, channelFallback(parsed), 'channel_fallback') }
+      return finish(parsed, matches, 'epg')
+    }).catch(function () { stats.fallbacks++; return finish(parsed, channelFallback(parsed), 'channel_fallback') })
+  }
+  function finish(parsed, matches, source) {
+    stats.matches += matches.length
+    var head = '“' + parsed.raw + '” → ' + parsed.label
+    var answer = matches.length ? (head + ' · ' + matches.length + ' picks mile (' + (source === 'epg' ? 'EPG' : 'channel') + '): ' + matches.slice(0, 3).map(function (m) { return m.title + (m.channelName ? ' (' + m.channelName + ')' : '') }).join(', ')) : (head + ' · koi match nahi mila')
+    var res = { ok: true, parsed: parsed, matches: matches, source: source, answer: answer, at: Date.now() }
+    S.lastResult = res; return res
+  }
+  function playMatch(m) { try { if (m && m.channel) { return window.__luciferSmartEpg2.playResult(m) } var ch = m && m.channelId ? String(m.channelId) : ''; if (!ch && m) ch = String(m.channelId || ''); if (m && m.result) return window.__luciferSmartEpg2.playResult(m.result); if (m && m.channelId) { try { return window.__luciferEpg.openChannel({ id: m.channelId, name: m.channelName }) } catch (e) { } } } catch (e) { } return false }
+  function remindMatch(m) { try { if (!m) return false; var item = m.result || (m.channel && m.program ? m : null); if (!item) return false; var ok = window.__luciferSmartEpg2.addReminder(item); if (ok) stats.reminders++; return ok } catch (e) { return false } }
+  function copilotInfo() { try { var s = window.__luciferCopilot && typeof window.__luciferCopilot.settings === 'function' ? window.__luciferCopilot.settings() : null; return s ? { ai: !!(s.ai || s.enabled || (s.provider && s.provider !== 'off')), keys: Object.keys(s) } : { available: false } } catch (e) { return { available: false } } }
+
+  NG.definePanel('copilotplus', {
+    kicker: 'LUCIFER ASTRAX · SMART COPILOT+ PLANNER', width: '1000px', title: 'Copilot+ Planner',
+    lead: 'Free on-device Hinglish/English planner: “aaj raat 9 baje kya movie hai”, “kal subah 8 baje news”, “abhi cricket” — EPG se jawab, reminder + play ek tap me.',
+    tabs: function () { return [['plan', '✨ Planner']] },
+    body: function (host) {
+      var inp = NG.el('input', 'vs-ng-input'); inp.type = 'text'; inp.id = 'ngCpPlusInput'; inp.placeholder = 'Poochhein: “aaj raat 9 baje kya movie hai”…'; inp.value = S.lastQuery || ''; host.appendChild(inp)
+      var example = ['aaj raat 9 baje kya movie hai', 'kal subah 8 baje news', 'abhi cricket', 'aaj raat 10 baje sports', 'bacchon ke liye cartoon']
+      host.appendChild(NG.chips(example, '', function (q) { inp.value = q; ask(q) }))
+      var bar = NG.el('div', 'vs-ng-chiprow')
+      bar.appendChild(NG.button('Ask Copilot+ (free planner)', 'pri', function () { ask(inp.value) }))
+      bar.appendChild(NG.button('Open Copilot (voice / deeper AI)', '', function () { NG.closePanel(); try { window.__luciferCopilot.open() } catch (e) { } }))
+      host.appendChild(bar)
+      inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); ask(inp.value) } })
+      var out = NG.el('div', ''); out.id = 'ngCpPlusOut'; host.appendChild(out)
+      function ask(q) { q = String(q || '').trim(); if (!q) return; S.busy = true; render(); plan(q).then(function () { S.busy = false; render() }) }
+      function render() {
+        while (out.firstChild) out.removeChild(out.firstChild)
+        var r = S.lastResult
+        if (S.busy) { out.appendChild(NG.el('div', 'vs-ng-note', 'Copilot+ soch raha hai…')); return }
+        if (!r) { out.appendChild(NG.el('div', 'vs-ng-note', 'Koi query nahi — upar example chip ya apna sawaal likhein.')); return }
+        var p = r.parsed
+        out.appendChild(NG.el('div', 'vs-ng-hero', r.answer))
+        out.appendChild(NG.chips([{ id: 'a', label: (p.day === 0 ? 'Today' : p.day === 1 ? 'Tomorrow' : 'Day +' + p.day) }, { id: 'b', label: p.hasTime ? (pad(p.hour) + ':' + pad(p.minute)) : 'No time' }, { id: 'c', label: p.category }, { id: 'd', label: 'Source: ' + r.source }], '', function () { }))
+        ;(r.matches || []).forEach(function (m) {
+          var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-cp-match', String(m.channelId || '') + '|' + String(m.start || 0))
+          var txt = NG.el('div', 'txt'); var t = NG.el('div', 't', String(m.title || 'Programme') + ' '); if (m.live) t.appendChild(NG.el('span', 'vs-ng-badge bad', 'LIVE')); if (m.catchup) t.appendChild(NG.el('span', 'vs-ng-badge info', 'CATCH-UP')); txt.appendChild(t)
+          var desc = String(m.channelName || '') + (m.start ? (' · ' + new Date(m.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' – ' + new Date(m.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : '') + (m.cat ? ' · ' + m.cat : '')
+          txt.appendChild(NG.el('div', 'd', desc)); row.appendChild(txt)
+          if (((m.result || (m.channel && m.program)) && m.upcoming)) row.appendChild(NG.button('Remind', 'sm', function () { var ok = remindMatch(m); NG.toast(ok ? 'Reminder set' : 'Reminder set nahi hua'); NG.refreshPanel() }))
+          row.appendChild(NG.button('Play', 'sm pri', function () { var ok = playMatch(m); if (!ok) NG.toast('Play nahi ho paya'); else NG.closePanel() }))
+          out.appendChild(row)
+        })
+        var info = copilotInfo()
+        out.appendChild(NG.el('div', 'vs-ng-note', 'Core planner 100% free + offline hai. Deeper AI optional BYO (Ollama / OpenAI) existing Copilot settings me — default off' + (info.available ? (' · current settings keys: ' + info.keys.join(', ')) : '') + '.'))
+      }
+      if (S.lastResult) S.busy = false
+      if (S.lastResult) render()
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+
+  NG.addSettingsRow({ id: 'copilotplus', label: 'Copilot+ Planner', desc: 'Free Hinglish/English time + genre queries answered from EPG (movie/news/sports plan)', value: 'Open', open: function () { NG.openPanel('copilotplus') } })
+  NG.register('copilotplus', { id: 'copilotplus', title: 'Copilot+ Planner', tag: 'AI', desc: 'Free local planner for “aaj raat 9 baje kya movie hai” style queries with matches, play + reminder actions.', panel: 'copilotplus', order: 90 })
+  NG.refreshHubRow()
+  window.__luciferCopilotPlus = {
+    open: function () { return NG.openPanel('copilotplus') }, parse: parseQuery, plan: plan, playMatch: playMatch, remindMatch: remindMatch, settingsInfo: copilotInfo, examples: function () { return ['aaj raat 9 baje kya movie hai', 'kal subah 8 baje news', 'abhi cricket', 'aaj raat 10 baje sports', 'bacchon ke liye cartoon'] },
+    state: function () { return { lastQuery: S.lastQuery, busy: !!S.busy, last: S.lastResult ? { source: S.lastResult.source, matches: S.lastResult.matches.length, parsed: S.lastResult.parsed } : null, stats: Object.assign({}, stats) } },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_COPILOTPLUS_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_DIAG2_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen Extra — In-App Diagnostics 2.0
+ *  Network probe, source reachability checker, storage/source overview,
+ *  sanitized diagnostics report (copy/download) and update/rollback info.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferDiag2) return
+  var NS = 'diag2', RELEASES_URL = 'https://github.com/luciferopensource/Lucifer-AstraX/releases'
+  var state = { lastProbe: null, lastSources: null, lastAt: 0 }
+  var stats = { probes: 0, sourceChecks: 0, reports: 0, downloads: 0, copies: 0 }
+  function save() { NG.save(NS, { lastAt: state.lastAt }) }
+  function sanitize(s) {
+    s = String(s == null ? '' : s)
+    s = s.replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/gi, '$1?…')
+    s = s.replace(/\b(?:eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,})\b/g, '[jwt]')
+    s = s.replace(/\b[A-Fa-f0-9]{32,}\b/g, '[hex]')
+    s = s.replace(/\b(password|passwd|token|secret|cookie|authorization)\s*[=:]\s*[^\s&,;]+/gi, '$1=[redacted]')
+    return s
+  }
+  function storageBytes() { var n = 0, keys = 0; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); var v = localStorage.getItem(k) || ''; n += k.length + v.length; keys++ } } catch (e) { } return { bytes: n, kb: Math.round(n / 1024), keys: keys } }
+  function sources() { try { var a = window.__luciferSourceApi; if (a && typeof a.list === 'function') { var l = a.list(); if (Array.isArray(l)) return l } } catch (e) { } return [] }
+  function sourceCount() { var n = sources().length; if (n) return n; try { return window.__v.Catalog.playableChannels().length + window.__v.Catalog.freeChannels().length } catch (e) { return 0 } }
+  function appVersion() { try { if (window.__luciferDesktopOverlay) { } } catch (e) { } try { var b = window.__luciferSafeDiag && window.__luciferSafeDiag.bootInfo ? window.__luciferSafeDiag.bootInfo() : null; if (b && b.version) return String(b.version) } catch (e) { } try { if (window.__APP_VERSION__) return String(window.__APP_VERSION__) } catch (e) { } return 'dev-2.8.1' }
+  function probeUrl(url, timeoutMs) {
+    url = String(url || '').trim(); if (!/^https?:\/\//i.test(url)) return Promise.resolve({ ok: false, url: url, error: 'invalid_url', ms: 0 })
+    timeoutMs = Math.max(400, Math.min(15000, Number(timeoutMs) || 4000)); stats.probes++
+    var t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now()), ctl = null, timer = null
+    try { ctl = new AbortController(); timer = setTimeout(function () { try { ctl.abort() } catch (e) { } }, timeoutMs) } catch (e) { ctl = null }
+    var opt = { method: 'GET', mode: 'no-cors', cache: 'no-store' }; if (ctl) opt.signal = ctl.signal
+    return fetch(url, opt).then(function (r) { clearTimeout(timer); var ms = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0); var res = { ok: true, url: sanitize(url), ms: ms, status: r && r.type === 'opaque' ? 'opaque' : (r && r.status || 0) }; state.lastProbe = res; state.lastAt = Date.now(); return res }).catch(function (e) { clearTimeout(timer); var ms = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0); var res = { ok: false, url: sanitize(url), ms: ms, error: String(e && e.message || e).slice(0, 80) }; state.lastProbe = res; state.lastAt = Date.now(); return res })
+  }
+  function checkUrls(list, timeoutMs) { var arr = (list || []).slice(0, 10).map(String); return Promise.all(arr.map(function (u) { return probeUrl(u, timeoutMs) })).then(function (rs) { state.lastSources = rs; return rs }) }
+  function checkSources(opts) { opts = opts || {}; var srcs = sources().slice(0, Number(opts.limit) || 6); stats.sourceChecks++; if (!srcs.length) { state.lastSources = []; return Promise.resolve([]) } return checkUrls(srcs.map(function (s) { return String(s.uri || '') }), opts.timeoutMs).then(function (rs) { rs.forEach(function (r, i) { r.id = String(srcs[i].id || ''); r.name = String(srcs[i].name || '') }); state.lastSources = rs; return rs }) }
+  function errorCount() { try { return (window.__luciferErrors || []).length } catch (e) { return 0 } }
+  function buildReport() {
+    stats.reports++
+    var stor = storageBytes(), env = { app: 'Lucifer AstraX', version: appVersion(), reportGeneratedAt: new Date().toISOString(), platform: navigator.platform || '', userAgent: String(navigator.userAgent || '').replace(/\s+/g, ' '), language: navigator.language || '', online: navigator.onLine !== false, screen: (window.screen ? (screen.width + 'x' + screen.height) : ''), storage: stor, sources: sourceCount(), sourcesList: sources().slice(0, 10).map(function (s) { return { id: String(s.id || ''), name: String(s.name || ''), uri: sanitize(String(s.uri || '')) } }), channels: (function () { try { return window.__v.Catalog.playableChannels().length + window.__v.Catalog.freeChannels().length } catch (e) { return 0 } })(), errors: errorCount(), lastProbe: state.lastProbe, lastSources: state.lastSources, safeMode: (function () { try { return !!window.__luciferSafeDiag.state().safeMode } catch (e) { return false } })(), nextGenModules: window.__luciferNextGen ? window.__luciferNextGen.moduleOrder.slice() : [] }
+    return env
+  }
+  function reportText() { var r = buildReport(); return sanitize(JSON.stringify(r, null, 2)) }
+  function copyText(text) { try { if (window.luciferDesktop && typeof window.luciferDesktop.copyText === 'function') { window.luciferDesktop.copyText(text); return true } } catch (e) { } try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); return true } } catch (e) { } return false }
+  function copyReport() { var ok = copyText(reportText()); if (ok) stats.copies++; return ok }
+  function downloadReport() { try { var blob = new Blob([reportText()], { type: 'text/plain' }); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'lucifer-diagnostics-v2.txt'; document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove() } catch (e) { } }, 700); stats.downloads++; return true } catch (e) { return false } }
+  function rollbackUrl() { return RELEASES_URL + '?q=release' }
+  function rollbackInfo() { return { available: true, url: RELEASES_URL, previousLabel: 'Previous release / rollback installer', note: 'Electron auto-update rollback requires downloading the previous installer from GitHub Releases (installer overwrite).', current: appVersion() } }
+  function openRollbackPage() {
+    var url = RELEASES_URL
+    try { if (window.luciferDesktop && typeof window.luciferDesktop.openExternal === 'function') { window.luciferDesktop.openExternal(url); return true } } catch (e) { }
+    try { window.open(url, '_blank'); return true } catch (e) { return false }
+  }
+  function updateInfo() {
+    var base = { version: appVersion(), channel: 'stable', rollback: rollbackInfo() }
+    try {
+      if (window.luciferDesktop && typeof window.luciferDesktop.getUpdateState === 'function') {
+        return Promise.resolve(window.luciferDesktop.getUpdateState()).then(function (st) { return Object.assign(base, { state: st || null }) }).catch(function () { return base })
+      }
+    } catch (e) { }
+    return Promise.resolve(base)
+  }
+
+  /* ---------------- Panel ---------------- */
+  NG.definePanel('diag2', {
+    kicker: 'LUCIFER ASTRAX · IN-APP DIAGNOSTICS 2.0', width: '1020px', title: 'Diagnostics 2.0',
+    lead: 'Network test, source reachability, sanitized diagnostics report (copy/download) aur update / rollback info — sab ek panel me.',
+    tabs: function () { return [['overview', '🩺 Overview'], ['network', '🌐 Network & Sources'], ['report', '📄 Report & Update']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg [data-ng-tab].on'); var tab = act ? act.getAttribute('data-ng-tab') : 'overview'
+      if (tab === 'network') renderNetwork(host); else if (tab === 'report') renderReport(host); else renderOverview(host)
+    },
+    actions: [{ label: 'Run all checks', cls: 'pri', fn: function () { runAll(location.protocol.indexOf('http') === 0 ? location.origin : 'https://www.google.com/generate_204'); NG.toast('Running diagnostics…') } }, { label: 'Close', fn: NG.closePanel }],
+  })
+  function runAll(probeUrlStr) { probeUrl(probeUrlStr || 'https://www.google.com/generate_204', 3500).then(function () { try { NG.refreshPanel() } catch (e) { } }); return true }
+  function renderOverview(host) {
+    var r = buildReport()
+    host.appendChild(NG.statGrid([['Version', r.version], ['Online', r.online ? 'Yes' : 'No'], ['Sources', String(r.sources)], ['Channels', String(r.channels)]]))
+    host.appendChild(NG.statGrid([['Storage', r.storage.kb + ' KB · ' + r.storage.keys + ' keys'], ['Errors captured', String(r.errors)], ['Safe Mode', r.safeMode ? 'ON' : 'Off'], ['Next-Gen modules', String(r.nextGenModules.length)]]))
+    host.appendChild(NG.el('div', 'vs-ng-hero', 'Quick checks: Overview → Network probe → Report. Report me URLs ke query tokens, JWTs, cookies/passwords aur long hex strings sanitize hote hain.'))
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Run network probe', 'pri', function () { state.probeMsg = 'Probing…'; NG.refreshPanel(); probeUrl('https://www.google.com/generate_204', 3500).then(function (p) { state.probeMsg = p.ok ? ('Reachable · ' + p.ms + ' ms') : ('Unreachable · ' + p.error); NG.refreshPanel() }) }))
+    bar.appendChild(NG.button('Copy diagnostics report', '', function () { NG.toast(copyReport() ? 'Report copied' : 'Copy failed') }))
+    bar.appendChild(NG.button('Download report', '', function () { NG.toast(downloadReport() ? 'Report downloaded' : 'Download failed') }))
+    host.appendChild(bar)
+    if (state.probeMsg) host.appendChild(NG.el('div', 'vs-ng-note', state.probeMsg))
+    if (state.lastProbe) host.appendChild(NG.row({ title: 'Last probe', desc: state.lastProbe.url + ' · ' + state.lastProbe.ms + ' ms', right: state.lastProbe.ok ? 'OK' : 'FAIL', badge: state.lastProbe.ok ? 'REACHABLE' : 'FAILED', badgeKind: state.lastProbe.ok ? 'good' : 'bad' }))
+  }
+  function renderNetwork(host) {
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Probe URL (http/https) — 4s timeout, no-cors reachability check. Source check har configured source URI ko probe karta hai.'))
+    var inp = NG.el('input', 'vs-ng-input'); inp.type = 'text'; inp.id = 'ngDiagProbeUrl'; inp.placeholder = 'https://www.google.com/generate_204'; inp.value = state.uiProbe || 'https://www.google.com/generate_204'; inp.addEventListener('input', function () { state.uiProbe = inp.value }); host.appendChild(inp)
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Probe URL', 'pri', function () { state.probeMsg = 'Probing…'; NG.refreshPanel(); probeUrl(inp.value, 4000).then(function (p) { state.probeMsg = (p.ok ? 'Reachable' : 'Failed') + ' · ' + p.ms + ' ms' + (p.error ? ' · ' + p.error : ''); NG.refreshPanel() }) }))
+    bar.appendChild(NG.button('Check Sources (' + Math.min(6, sources().length) + ')', '', function () { state.srcMsg = 'Checking sources…'; NG.refreshPanel(); checkSources({ limit: 6, timeoutMs: 3500 }).then(function (rs) { state.srcMsg = rs.length ? (rs.filter(function (x) { return x.ok }).length + '/' + rs.length + ' sources reachable') : 'Koi source configured nahi'; NG.refreshPanel() }) }))
+    host.appendChild(bar)
+    if (state.probeMsg) host.appendChild(NG.el('div', 'vs-ng-note', state.probeMsg))
+    if (state.lastProbe) host.appendChild(NG.row({ title: 'Probe result', desc: state.lastProbe.url + ' · ' + state.lastProbe.ms + ' ms' + (state.lastProbe.error ? ' · ' + state.lastProbe.error : ''), right: state.lastProbe.ok ? 'OK' : 'FAIL', badge: state.lastProbe.ok ? 'REACHABLE' : 'FAILED', badgeKind: state.lastProbe.ok ? 'good' : 'bad' }))
+    if (state.srcMsg) host.appendChild(NG.el('div', 'vs-ng-note', state.srcMsg))
+    ;(state.lastSources || []).forEach(function (s) { host.appendChild(NG.row({ title: s.name || s.id || 'Source', desc: (s.url || '') + ' · ' + (s.ms || 0) + ' ms' + (s.error ? ' · ' + s.error : ''), right: s.ok ? 'OK' : 'FAIL', badge: s.ok ? 'ONLINE' : 'FAILED', badgeKind: s.ok ? 'good' : 'bad' })) })
+  }
+  function renderReport(host) {
+    var txt = reportText()
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Sanitized report (URLs queries redacted, tokens/JWT/hex removed). Save JSON for support / rollback reference.'))
+    host.appendChild(NG.el('div', 'vs-ng-pre', txt.slice(0, 1400) + (txt.length > 1400 ? '…' : '')))
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Copy report', 'pri', function () { NG.toast(copyReport() ? 'Report copied' : 'Copy failed') }))
+    bar.appendChild(NG.button('Download report', '', function () { NG.toast(downloadReport() ? 'lucifer-diagnostics-v2.txt downloaded' : 'Download failed') }))
+    host.appendChild(bar)
+    var rb = rollbackInfo()
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Update & Rollback'))
+    host.appendChild(NG.row({ title: 'Current version', desc: rb.current, right: 'Installed' }))
+    host.appendChild(NG.row({ title: rb.previousLabel, desc: rb.note, right: 'GitHub Releases', onClick: function () { openRollbackPage(); NG.toast('Opening GitHub Releases…') } }))
+    var chip = NG.el('div', 'vs-ng-chiprow'); chip.appendChild(NG.button('Open rollback / previous releases', '', function () { openRollbackPage(); NG.toast('Opening releases page…') })); host.appendChild(chip)
+    updateInfo().then(function (info) {
+      try { if (state.lastUpdate) return; state.lastUpdate = info; if (NG.panelOpen() === 'diag2') NG.refreshPanel() } catch (e) { }
+    })
+    if (state.lastUpdate && state.lastUpdate.state) host.appendChild(NG.row({ title: 'Updater state', desc: sanitize(JSON.stringify(state.lastUpdate.state)).slice(0, 160), right: 'Live' }))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Rollback: Electron installer previous release download se hota hai (GitHub Releases). App data delete nahi hota.'))
+  }
+
+  NG.addSettingsRow({ id: 'diag2', label: 'Diagnostics 2.0', desc: 'Network probe, source checker, sanitized report copy/download, update rollback info', value: 'Open', open: function () { NG.openPanel('diag2') } })
+  NG.register('diag2', { id: 'diag2', title: 'Diagnostics 2.0', tag: 'DIAG', desc: 'Network + source reachability probes, sanitized report export, update/rollback info.', panel: 'diag2', order: 80 })
+  NG.refreshHubRow()
+  window.__luciferDiag2 = {
+    open: function () { return NG.openPanel('diag2') }, probeUrl: probeUrl, checkUrls: checkUrls, checkSources: checkSources, buildReport: buildReport, reportText: reportText, sanitize: sanitize, copyReport: copyReport, downloadReport: downloadReport, rollbackUrl: rollbackUrl, rollbackInfo: rollbackInfo, openRollbackPage: openRollbackPage, updateInfo: updateInfo, runAll: runAll,
+    state: function () { return { stats: Object.assign({}, stats), lastProbe: state.lastProbe, lastSources: state.lastSources ? state.lastSources.length : 0, storage: storageBytes() } },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_DIAG2_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_LANGPLUS_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen Extra — Language Plus (Hindi + Hinglish)
+ *  Hinglish (Roman Hindi) language layer + expanded Hindi labels for
+ *  Quick Guide, Settings rows and Next-Gen panels. Delegates Hindi to
+ *  the existing Family i18n engine and adds live DOM translation.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferLangPlus) return
+  var KEY = 'lucifer.ng.langplus'
+  var LANGS = [{ id: 'en', label: 'English', native: 'English' }, { id: 'hi', label: 'Hindi', native: 'हिन्दी' }, { id: 'hinglish', label: 'Hinglish', native: 'Hinglish (Roman)' }]
+  var DICT = {
+    hinglish: {
+      'Clear All': 'Sab clear', 'Most Popular': 'Sabse popular', 'For You': 'Aapke liye', 'Jump to Now': 'Abhi par jao', 'Languages': 'Bhasha', 'Categories': 'Categories', 'Day': 'Din',
+      'Legend': 'Legend', 'Remote Keys': 'Remote Keys', 'Today': 'Aaj', 'Tomorrow': 'Kal', 'Watch Live': 'Live dekho', 'Loading channels…': 'Channels load ho rahe hain…',
+      'No channels match these filters.': 'In filters se koi channel match nahi hua.', 'Search': 'Khoj', 'Reminders': 'Reminders', 'Prime Time': 'Prime Time', 'Add to Multiview': 'Multiview me add karo',
+      'Home': 'Home', 'Guide': 'Guide', 'Favourites': 'Pasandida', 'Settings': 'Settings', 'Free TV': 'Free TV',
+      'Next-Gen Suite': 'Next-Gen Suite', 'Next-Gen Tools': 'Next-Gen Tools', 'Smart EPG 2.0': 'Smart EPG 2.0', 'Watch Party 3.0': 'Watch Party 3.0',
+      'Home Personalization 2.0': 'Home Personalization 2.0', 'Universal Search 4.0': 'Universal Search 4.0', 'Source Health 2.0': 'Source Health 2.0',
+      'Multiview 2.0': 'Multiview 2.0', 'Backup & Sync 2.0': 'Backup & Sync 2.0', 'Parental & Profiles 2.0': 'Parental & Profiles 2.0',
+      'TV / Phone Continuity 2.0': 'TV / Phone Continuity 2.0', 'DVR 2.0 (Allowed Streams)': 'DVR 2.0 (Allowed Streams)', 'Low-RAM / Fast Boot Mode': 'Low-RAM / Fast Boot Mode',
+      'Subtitle & Playback Pro': 'Subtitle & Playback Pro', 'Diagnostics 2.0': 'Diagnostics 2.0', 'Language & Hinglish': 'Bhasha & Hinglish', 'Copilot+ Planner': 'Copilot+ Planner', 'Security Scanner': 'Security Scanner',
+      'Next-Gen Suite':'Next-Gen Suite', 'Accessibility & Tools': 'Accessibility & Tools',
+    },
+    hi: {
+      'Clear All': 'सभी हटाएँ', 'Most Popular': 'सबसे लोकप्रिय', 'For You': 'आपके लिए', 'Jump to Now': 'अभी पर जाएँ', 'Languages': 'भाषाएँ', 'Categories': 'श्रेणियाँ', 'Day': 'दिन',
+      'Legend': 'संकेत', 'Remote Keys': 'रिमोट कुंजियाँ', 'Today': 'आज', 'Tomorrow': 'कल', 'Watch Live': 'लाइव देखें', 'Loading channels…': 'चैनल लोड हो रहे हैं…',
+      'No channels match these filters.': 'इन फ़िल्टर से कोई चैनल मेल नहीं खाया।', 'Search': 'खोज', 'Reminders': 'रिमाइंडर', 'Prime Time': 'प्राइम टाइम', 'Add to Multiview': 'मल्टीव्यू में जोड़ें',
+      'Home': 'होम', 'Guide': 'गाइड', 'Favourites': 'पसंदीदा', 'Settings': 'सेटिंग्स', 'Free TV': 'फ्री टीवी',
+      'Next-Gen Suite': 'नेक्स्ट-जेन सुइट', 'Next-Gen Tools': 'नेक्स्ट-जेन टूल्स', 'Smart EPG 2.0': 'स्मार्ट ईपीजी 2.0', 'Watch Party 3.0': 'वॉच पार्टी 3.0',
+      'Home Personalization 2.0': 'होम पर्सनलाइज़ेशन 2.0', 'Universal Search 4.0': 'यूनिवर्सल सर्च 4.0', 'Source Health 2.0': 'सोर्स हेल्थ 2.0', 'Multiview 2.0': 'मल्टीव्यू 2.0',
+      'Backup & Sync 2.0': 'बैकअप और सिंक 2.0', 'Parental & Profiles 2.0': 'पैरेंटल और प्रोफ़ाइल 2.0', 'TV / Phone Continuity 2.0': 'टीवी / फ़ोन कंटीन्युइटी 2.0',
+      'DVR 2.0 (Allowed Streams)': 'डीवीआर 2.0 (अनुमत स्ट्रीम)', 'Low-RAM / Fast Boot Mode': 'लो-रैम / फास्ट बूट मोड', 'Subtitle & Playback Pro': 'सबटाइटल और प्लेबैक प्रो',
+      'Diagnostics 2.0': 'डायग्नोस्टिक्स 2.0', 'Language & Hinglish': 'भाषा और हिंग्लिश', 'Copilot+ Planner': 'कोपायलट+ प्लानर', 'Security Scanner': 'सिक्योरिटी स्कैनर', 'Accessibility & Tools': 'एक्सेसिबिलिटी और टूल्स',
+    },
+  }
+  var lang = 'en'; try { var saved = localStorage.getItem(KEY); if (LANGS.some(function (l) { return l.id === saved })) lang = saved } catch (e) { }
+  var stats = { switches: 0, translated: 0, scans: 0, lastScanAt: 0 }
+  function save() { try { localStorage.setItem(KEY, lang) } catch (e) { } }
+  function dict() { return DICT[lang] || null }
+  function t(key, fallback) { var d = dict(); if (d && d[key]) return d[key]; return fallback || key }
+  NG.translator = function (key) { var d = dict(); return d && d[key] ? d[key] : '' }
+  function baseI18n() { return window.__luciferI18n || null }
+  function setLang(id) {
+    if (!LANGS.some(function (l) { return l.id === id })) return false
+    lang = id; save(); stats.switches++; applyLangClass()
+    try { var b = baseI18n(); if (b && typeof b.setLang === 'function') { if (id === 'hi') b.setLang('hi'); else if (b.lang && b.lang() === 'hi') b.setLang('en') } } catch (e) { }
+    // translated DOM currently holds old language: reload-on-settings not required; apply() overwrites only keys of new language.
+    return true
+  }
+  function applyLangClass() { try { document.documentElement.setAttribute('data-ng-lang', lang) } catch (e) { } }
+  var SKIP_TAG = /^(SCRIPT|STYLE|TEXTAREA|CODE|PRE)$/
+  function translateText(trimmed) {
+    var cur = lang === 'en' ? null : dict()
+    if (cur && cur[trimmed]) return cur[trimmed]
+    // Reverse lookup from any language (so switching Hinglish→Hindi/English restores known labels)
+    var langIds = Object.keys(DICT)
+    for (var li = 0; li < langIds.length; li++) {
+      var d = DICT[langIds[li]]
+      for (var key in d) if (d[key] === trimmed) return cur ? (cur[key] || key) : key
+    }
+    return null
+  }
+  function walk(node, d, count) {
+    if (!node) return count
+    if (node.nodeType === 3) {
+      var raw = node.nodeValue || '', trimmed = raw.trim(); if (!trimmed) return count
+      var rep = translateText(trimmed); if (rep && rep !== trimmed) { node.nodeValue = raw.replace(trimmed, rep); count++ }
+      return count
+    }
+    if (node.nodeType !== 1) return count
+    var tag = String(node.tagName || '').toUpperCase(); if (SKIP_TAG.test(tag)) return count
+    for (var c = node.firstChild; c; c = c.nextSibling) count = walk(c, d, count)
+    return count
+  }
+  function apply() {
+    applyLangClass(); stats.scans++; stats.lastScanAt = Date.now()
+    var count = 0, roots = document.querySelectorAll('.vs-qg, .vs-ng-card, .set-main, .header .nav')
+    for (var i = 0; i < roots.length; i++) count = walk(roots[i], dict(), count)
+    stats.translated += count; return count
+  }
+  NG.onTick(function () { try { if (lang !== 'en' && Date.now() - stats.lastScanAt > 900) apply() } catch (e) { } })
+  applyLangClass()
+
+  NG.definePanel('langplus', {
+    kicker: 'LUCIFER ASTRAX · LANGUAGE & HINGLISH', width: '900px', title: 'Language & Hinglish',
+    lead: 'Hindi aur Hinglish (Roman Hindi) labels Quick Guide, Settings aur Next-Gen panels me. Hindi base Family i18n engine se judi hai.',
+    tabs: function () { return [['lang', '🌐 Language']] },
+    body: function (host) {
+      host.appendChild(NG.el('div', 'vs-ng-note', 'Language chunein — turant Quick Guide aur open panels par apply hota hai (English / हिन्दी / Hinglish).'))
+      LANGS.forEach(function (l) {
+        var row = NG.el('div', 'vs-ng-row'); var txt = NG.el('div', 'txt'); txt.appendChild(NG.el('div', 't', l.native + (lang === l.id ? ' ✓' : ''))); txt.appendChild(NG.el('div', 'd', l.id === 'hinglish' ? 'Roman Hindi labels — “Sab clear”, “Abhi par jao”, “Bhasha”' : (l.id === 'hi' ? 'हिन्दी अनुवाद — base i18n + Next-Gen labels' : 'Default English labels'))); row.appendChild(txt)
+        var btn = NG.button(lang === l.id ? 'Active' : 'Use', lang === l.id ? '' : 'pri', function () { setLang(l.id); apply(); NG.toast('Language: ' + l.native); NG.refreshPanel() }); row.appendChild(btn); host.appendChild(row)
+      })
+      host.appendChild(NG.statGrid([['Current language', (LANGS.filter(function (l) { return l.id === lang })[0] || {}).native || lang], ['Base i18n', (function () { try { return baseI18n().lang() } catch (e) { return '—' } })()], ['Strings translated', String(stats.translated)], ['Scans', String(stats.scans)]]))
+      host.appendChild(NG.el('div', 'vs-ng-note', 'Note: Hindi regional languages (Marathi, Tamil, Telugu, Bengali) base Family settings me pehle se available hain; ye panel unke saath English/Hindi/Hinglish quick switching deta hai.'))
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+
+  NG.addSettingsRow({ id: 'langplus', label: 'Language & Hinglish', desc: 'Hindi + Hinglish (Roman) labels for Quick Guide, Settings and Next-Gen panels', value: (LANGS.filter(function (l) { return l.id === lang })[0] || {}).native || 'English', open: function () { NG.openPanel('langplus') } })
+  NG.register('langplus', { id: 'langplus', title: 'Language & Hinglish', tag: 'LANG', desc: 'Hindi + Hinglish labels live across Quick Guide, Settings rows and Next-Gen panels.', panel: 'langplus', order: 85 })
+  NG.refreshHubRow()
+  window.__luciferLangPlus = {
+    open: function () { return NG.openPanel('langplus') }, langs: function () { return LANGS.slice() }, lang: function () { return lang }, setLang: setLang, t: t, apply: apply, translate: function (text) { var d = dict(); return d && d[text] ? d[text] : text },
+    state: function () { return { lang: lang, base: (function () { try { return baseI18n().lang() } catch (e) { return '' } })(), stats: Object.assign({}, stats), keys: Object.keys(DICT[lang] || {}).length } },
+    _test: { DICT: DICT, walk: walk },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_LANGPLUS_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_LOWRAM_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen Extra — Low-RAM / Fast Boot Mode
+ *  One toggle disables blur/backdrop filters, heavy background art and
+ *  animations, lazy-loads images and applies immediately at boot.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferLowRam) return
+  var NS = 'lowram', prefs = Object.assign({ enabled: false, lazyImages: true, noBlur: true, noAnim: true, noHeroFx: true }, NG.load(NS, {}))
+  var stats = { applies: 0, lazyImgs: 0, blurEls: 0 }
+  function save() { NG.save(NS, prefs) }
+  function css() {
+    if (document.getElementById('vs-ng-lowram-style')) return
+    var st = document.createElement('style'); st.id = 'vs-ng-lowram-style'
+    st.textContent = [
+      'html.vs-ng-lowram *,html.vs-ng-lowram *:before,html.vs-ng-lowram *:after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}',
+      'html.vs-ng-lowram .screen:not(.player){background-image:none!important}',
+      'html.vs-ng-lowram .vs-disc-hero:before,html.vs-ng-lowram .vs-ch-ambient,html.vs-ng-lowram .vs-ambient-layer,html.vs-ng-lowram .vs-home-bg-art{display:none!important}',
+      'html.vs-ng-lowram .dlg-bg,html.vs-ng-lowram .vs-qg-shade,html.vs-ng-lowram .vs-mv-backdrop{backdrop-filter:none!important}',
+      'html.vs-ng-lowram img{content-visibility:auto}',
+    ].join('\n'); document.head.appendChild(st)
+  }
+  function lazySweep() {
+    if (!prefs.enabled || !prefs.lazyImages) return 0
+    var imgs = document.querySelectorAll('img'), changed = 0
+    for (var i = 0; i < imgs.length; i++) { var im = imgs[i]; if (!im || im.__ngLazy) continue; im.setAttribute('loading', 'lazy'); im.setAttribute('decoding', 'async'); im.__ngLazy = 1; changed++; stats.lazyImgs++ }
+    return changed
+  }
+  function countBlur() { try { return document.querySelectorAll('.dlg-bg,.vs-qg-shade,.vs-mv-backdrop,.vs-ap-hud,.vs-pb-hud,.vs-ng-bg,header,.header').length } catch (e) { return 0 } }
+  function apply() {
+    css(); var h = document.documentElement
+    if (!h) return false
+    h.classList.toggle('vs-ng-lowram', !!prefs.enabled)
+    if (prefs.enabled) { stats.applies++; stats.blurEls = countBlur(); lazySweep() }
+    return true
+  }
+  function setEnabled(on) { prefs.enabled = !!on; save(); apply(); return prefs.enabled }
+  function setOpt(key, on) { if (key in prefs) { prefs[key] = !!on; save(); apply() } return Object.assign({}, prefs) }
+  function savings() { return { blurDisabled: prefs.enabled && prefs.noBlur ? stats.blurEls : 0, lazyImages: stats.lazyImgs, animationsOff: !!(prefs.enabled && prefs.noAnim), estMemMB: prefs.enabled ? Math.min(60, 8 + (stats.blurEls % 20) * 1.5) : 0 } }
+  try { apply() } catch (e) { }
+
+  NG.definePanel('lowram', {
+    kicker: 'LUCIFER ASTRAX · LOW-RAM / FAST BOOT', width: '920px', title: 'Low-RAM / Fast Boot Mode',
+    lead: 'Purane webOS / Tizen TVs aur low-RAM PCs ke liye: blur, shadows, animations aur background art off; images lazy-load. Toggle turant apply hota hai.',
+    tabs: function () { return [['main', '⚡ Performance']] },
+    body: function (host) {
+      host.appendChild(NG.statGrid([['Performance mode', prefs.enabled ? 'ON' : 'OFF'], ['Lazy images', String(stats.lazyImgs)], ['Blur layers skipped', String(prefs.enabled ? stats.blurEls : 0)], ['Est. RAM saved', prefs.enabled ? ('~' + savings().estMemMB + ' MB') : '—']]))
+      host.appendChild(NG.toggleRow('ngLowMain', 'Low-RAM / Fast Boot Mode', 'Backdrop blur, heavy animations, hero effects aur gradient art disable — phir turant apply.', !!prefs.enabled, function (on) { setEnabled(on); NG.refreshPanel() }))
+      host.appendChild(NG.toggleRow('ngLowImg', 'Lazy-load images', 'Logos / posters par loading="lazy" aur decoding="async" (jab mode on ho).', !!prefs.lazyImages, function (on) { setOpt('lazyImages', on); NG.refreshPanel() }))
+      host.appendChild(NG.toggleRow('ngLowBlur', 'Disable blur / backdrop-filter', 'Glass blur sabse zyada GPU/CPU leta hai — off karne par UI flat aur fast.', !!prefs.noBlur, function (on) { setOpt('noBlur', on); NG.refreshPanel() }))
+      host.appendChild(NG.toggleRow('ngLowAnim', 'Reduce animations', 'Transitions / spring animations almost off (reduce motion jaisa).', !!prefs.noAnim, function (on) { setOpt('noAnim', on); NG.refreshPanel() }))
+      host.appendChild(NG.el('div', 'vs-ng-note', 'Fast Boot: setting localStorage me save hoti hai, next app boot par overlay load hote hi class apply ho jati hai. Phone par Android native Performance mode alag hai.'))
+      var bar = NG.el('div', 'vs-ng-chiprow'); bar.appendChild(NG.button('Re-apply now', 'pri', function () { apply(); NG.toast('Performance mode applied'); NG.refreshPanel() })); host.appendChild(bar)
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  NG.onTick(function () { try { if (prefs.enabled && document.documentElement.className.indexOf('vs-ng-lowram') < 0) apply(); if (prefs.enabled) lazySweep() } catch (e) { } })
+
+  NG.addSettingsRow({ id: 'lowram', label: 'Low-RAM / Fast Boot Mode', desc: 'Purane TVs / low-RAM PCs ke liye blur, animations aur heavy art off; lazy images', value: prefs.enabled ? 'On' : 'Off', open: function () { NG.openPanel('lowram') } })
+  NG.register('lowram', { id: 'lowram', title: 'Low-RAM / Fast Boot Mode', tag: 'PERF', desc: 'Blur/animations/background art off, lazy images aur saved boot flag for old webOS/Tizen TVs and low-RAM PCs.', panel: 'lowram', order: 70 })
+  NG.refreshHubRow()
+  window.__luciferLowRam = {
+    open: function () { return NG.openPanel('lowram') }, setEnabled: setEnabled, setOpt: setOpt, apply: apply, lazySweep: lazySweep, savings: savings,
+    state: function () { return { enabled: !!prefs.enabled, prefs: Object.assign({}, prefs), stats: Object.assign({}, stats), savings: savings(), classOn: !!(document.documentElement && document.documentElement.classList.contains('vs-ng-lowram')) } },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_LOWRAM_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_PLAYBACKPRO_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen Extra — Subtitle & Playback Pro
+ *  Subtitle style presets, subtitle text search (SRT/VTT/current track),
+ *  subtitle delay + live A/V sync nudge and per-channel speed memory.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferPlaybackPro) return
+  var NS = 'playbackpro'
+  var store = NG.load(NS, { preset: 'default', avOffsetMs: 0, perChannelSpeed: true, speeds: {} })
+  if (!store.speeds || typeof store.speeds !== 'object') store.speeds = {}
+  var stats = { presetCalls: 0, cueSearches: 0, speedSaves: 0, speedRestores: 0, avApplies: 0, trackSearches: 0 }
+  var PRESETS = [
+    { id: 'default', label: 'Default', desc: 'App ka standard subtitle look', sub: { size: 28, bold: false, color: '#ffffff', bgOpacity: 65, outline: true, outlineColor: '#000000', bottomOffset: 36 } },
+    { id: 'cinema', label: 'Cinema', desc: 'Chhota clean text, kam background — movie night', sub: { size: 25, bold: false, color: '#f8fafc', bgOpacity: 35, outline: true, outlineColor: '#000000', bottomOffset: 28, font: 'Sans Serif' } },
+    { id: 'large', label: 'Large', desc: 'Bade letters, door se padhne ke liye', sub: { size: 38, bold: true, color: '#ffffff', bgOpacity: 72, outline: true, outlineColor: '#000000', bottomOffset: 42 } },
+    { id: 'highcontrast', label: 'High Contrast', desc: 'Yellow bold text + solid black box — low vision', sub: { size: 33, bold: true, color: '#ffe600', bgColor: '#000000', bgOpacity: 90, outline: true, outlineColor: '#000000', outlineOpacity: 100, bottomOffset: 40 } },
+    { id: 'compact', label: 'Compact', desc: 'Chhota subtle box — news / sports tickers', sub: { size: 22, bold: false, color: '#ffffff', bgOpacity: 45, outline: true, bottomOffset: 20 } },
+  ]
+  function pb() { return window.__luciferPlayback || null }
+  function prefs() { try { return pb().prefs() } catch (e) { return null } }
+  function save() { NG.save(NS, store) }
+  function subStyle() { var p = prefs(); return p && p.subStyle ? p.subStyle : {} }
+  function applyPreset(id) {
+    var preset = PRESETS.filter(function (p) { return p.id === id })[0]; if (!preset) return { ok: false, error: 'unknown_preset' }
+    var cur = subStyle(); var merged = Object.assign({}, cur, preset.sub)
+    try { pb().setPrefs({ subStyle: merged }); stats.presetCalls++; store.preset = id; save(); return { ok: true, preset: id, subStyle: subStyle() } } catch (e) { return { ok: false, error: String(e && e.message || e) } }
+  }
+  function setSubDelay(ms) {
+    ms = Math.max(-10000, Math.min(10000, Math.round(Number(ms) || 0)))
+    return applySubPatch({ delayMs: ms })
+  }
+  function applySubPatch(patch) {
+    var cur = subStyle(); var merged = Object.assign({}, cur, patch)
+    try { pb().setPrefs({ subStyle: merged }); save(); return { ok: true, subStyle: subStyle() } } catch (e) { return { ok: false, error: String(e && e.message || e) } }
+  }
+  function setAvOffsetMs(ms) {
+    store.avOffsetMs = Math.max(-10000, Math.min(10000, Math.round(Number(ms) || 0)))
+    // A/V offset shifts subtitle timing inversely (compensates audio-lead/lag) — also exposed for live nudge.
+    save(); stats.avApplies++
+    try { var cur = subStyle(); pb().setPrefs({ subStyle: Object.assign({}, cur, { delayMs: store.avOffsetMs }) }) } catch (e) { }
+    return store.avOffsetMs
+  }
+  function nudgeLive(ms) {
+    var delta = Math.max(-10, Math.min(10, (Number(ms) || 0) / 1000)); var v = document.querySelector('.screen.player video')
+    if (!v) return { ok: false, error: 'no_video' }
+    try { var live = !isFinite(v.duration) || v.duration === Infinity || (v.seekable && v.seekable.length && (v.seekable.end(v.seekable.length - 1) - v.currentTime) < 30)
+      if (live) { v.currentTime = Math.max(0, v.currentTime + delta); return { ok: true, live: true, currentTime: v.currentTime } }
+      return { ok: false, error: 'not_live_stream' } } catch (e) { return { ok: false, error: String(e && e.message || e) } }
+  }
+  function parseCues(text) {
+    var out = [], raw = String(text || '').replace(/\r\n/g, '\n').replace(/^WEBVTT[^\n]*\n/i, '').trim()
+    if (!raw) return out
+    var blocks = raw.split(/\n{2,}/)
+    blocks.forEach(function (b, i) {
+      var lines = b.split('\n').map(function (x) { return x.trim() }).filter(Boolean); if (!lines.length) return
+      var timeLine = '', ti = -1
+      for (var k = 0; k < lines.length; k++) if (/-->/.test(lines[k])) { timeLine = lines[k]; ti = k; break }
+      if (ti < 0) { out.push({ index: out.length + 1, start: '', end: '', text: lines.join(' ') }); return }
+      var m = /^(\S+)\s*-->\s*(\S+)/.exec(timeLine)
+      out.push({ index: out.length + 1, start: m ? m[1] : '', end: m ? m[2] : '', text: lines.slice(ti + 1).join(' ') })
+    })
+    return out
+  }
+  function searchCues(text, query) {
+    stats.cueSearches++
+    var q = String(query == null ? '' : query).toLowerCase().trim(), cues = parseCues(text)
+    if (!q) return cues
+    var out = cues.filter(function (c) { return c.text.toLowerCase().indexOf(q) >= 0 })
+    return out
+  }
+  function searchActiveTrack(query) {
+    stats.trackSearches++
+    var q = String(query == null ? '' : query).toLowerCase().trim(); if (!q) return []
+    var out = []
+    try {
+      var v = document.querySelector('.screen.player video')
+      if (v && v.textTracks) for (var i = 0; i < v.textTracks.length; i++) {
+        var tr = v.textTracks[i], cues = tr.cues || []
+        for (var j = 0; j < cues.length; j++) { var c = cues[j]; var txt = String(c && c.text || ''); if (txt.toLowerCase().indexOf(q) >= 0) out.push({ track: i, start: c.startTime || 0, end: c.endTime || 0, text: txt.replace(/<[^>]+>/g, '') }) }
+      }
+    } catch (e) { }
+    return out.slice(0, 60)
+  }
+  function currentChannel() {
+    try { var b = window.__luciferPlayerBridge; if (b && typeof b.current === 'function') { var c = b.current(); if (c && c.id) return c } } catch (e) { }
+    try { var scr = document.querySelector('.screen.player'); var nm = (scr && scr.querySelector('.hud .chn') || {}).textContent; if (nm && nm.trim()) return { id: 'title:' + nm.trim(), name: nm.trim() } } catch (e) { }
+    return null
+  }
+  function setChannelSpeed(speed, chId) {
+    speed = Number(speed); if (!isFinite(speed) || speed < 0.25 || speed > 2) return { ok: false, error: 'bad_speed' }
+    var ch = currentChannel(); var id = String(chId || (ch && ch.id) || ''); if (!id) return { ok: false, error: 'no_channel' }
+    store.speeds[id] = speed; stats.speedSaves++; save(); return { ok: true, id: id, speed: speed }
+  }
+  function channelSpeed(id) { var ch = id || (currentChannel() && currentChannel().id); return ch ? (store.speeds[String(ch)] || null) : null }
+  function applyCurrentSpeed(v) {
+    if (!store.perChannelSpeed) return false
+    var ch = currentChannel(); if (!ch || !ch.id) return false
+    var sp = store.speeds[String(ch.id)]; if (!sp) return false
+    v = v || document.querySelector('.screen.player video'); if (!v) return false
+    try { if (Math.abs((Number(v.playbackRate) || 1) - sp) > 0.01) { v.defaultPlaybackRate = sp; v.playbackRate = sp; stats.speedRestores++; return true } } catch (e) { }
+    return false
+  }
+  var lastPid = ''
+  NG.onTick(function () {
+    try {
+      if (!window.__v || !__v.App || __v.App.name !== 'player') { lastPid = ''; return }
+      var v = document.querySelector('.screen.player video'); if (!v) return
+      var ch = currentChannel(); if (!ch || !ch.id) return
+      if (String(ch.id) !== lastPid) { lastPid = String(ch.id); setTimeout(function () { try { applyCurrentSpeed(v) } catch (e) { } }, 350) }
+    } catch (e) { }
+  })
+  function applyAll() {} // reserved
+
+  NG.definePanel('playbackpro', {
+    kicker: 'LUCIFER ASTRAX · SUBTITLE & PLAYBACK PRO', width: '1020px', title: 'Subtitle & Playback Pro',
+    lead: 'Subtitle style presets, cue search, subtitle delay + live A/V sync nudge aur per-channel speed memory.',
+    tabs: function () { return [['subs', '💬 Subtitle Style'], ['search', '🔎 Cue Search'], ['sync', '🎚️ Delay & Sync'], ['speed', '⏩ Per-Channel Speed']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg [data-ng-tab].on'); var tab = act ? act.getAttribute('data-ng-tab') : 'subs'
+      if (tab === 'search') renderSearch(host); else if (tab === 'sync') renderSync(host); else if (tab === 'speed') renderSpeed(host); else renderSubs(host)
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  function renderSubs(host) {
+    var st = subStyle(), cur = store.preset || 'default'
+    host.appendChild(NG.statGrid([['Active preset', (PRESETS.filter(function (p) { return p.id === cur })[0] || {}).label || cur], ['Font size', String(st.size || '—')], ['Bold', st.bold ? 'Yes' : 'No'], ['Bg opacity', String(st.bgOpacity != null ? st.bgOpacity + '%' : '—')]]))
+    PRESETS.forEach(function (p) {
+      var row = NG.el('div', 'vs-ng-row'); row.setAttribute('data-ng-preset', p.id)
+      var txt = NG.el('div', 'txt'); txt.appendChild(NG.el('div', 't', p.label + (cur === p.id ? ' ✓' : ''))); txt.appendChild(NG.el('div', 'd', p.desc + ' · size ' + p.sub.size + ' · bg ' + p.sub.bgOpacity + '%')); row.appendChild(txt)
+      row.appendChild(NG.button('Apply', cur === p.id ? '' : 'pri', function () { var r = applyPreset(p.id); NG.toast(r.ok ? 'Subtitle preset: ' + p.label : ('Failed: ' + r.error)); NG.refreshPanel() }))
+      host.appendChild(row)
+    })
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Larger +4', '', function () { applySubPatch({ size: Math.min(64, (Number(st.size) || 28) + 4) }); NG.refreshPanel() }))
+    bar.appendChild(NG.button('Smaller −4', '', function () { applySubPatch({ size: Math.max(14, (Number(st.size) || 28) - 4) }); NG.refreshPanel() }))
+    bar.appendChild(NG.button((st.bold ? 'Bold Off' : 'Bold On'), '', function () { applySubPatch({ bold: !st.bold }); NG.refreshPanel() }))
+    host.appendChild(bar)
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Presets base player ke subStyle prefs par apply hote hain (Astra Player / Playback Polish).'))
+  }
+  function renderSearch(host) {
+    host.appendChild(NG.el('div', 'vs-ng-note', 'SRT / VTT text paste karke cue search karein, ya current video ke active subtitle track me query dhoondein.'))
+    var q = NG.el('input', 'vs-ng-input'); q.type = 'text'; q.placeholder = 'Search text in subtitles…'; q.id = 'ngProCueQ'; host.appendChild(q)
+    var ta = NG.el('textarea', 'vs-ng-input'); ta.rows = 4; ta.placeholder = 'Paste .srt / .vtt cues here (optional)'; ta.id = 'ngProCues'; ta.style.fontFamily = 'Consolas, monospace'; ta.style.fontSize = '11px'; host.appendChild(ta)
+    var stateEl = NG.el('div', 'vs-ng-note', ''); host.appendChild(stateEl)
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Search Pasted Cues', 'pri', function () {
+      var res = searchCues(ta.value, q.value); renderResults(res)
+    }))
+    bar.appendChild(NG.button('Search Active Track', '', function () { var res = searchActiveTrack(q.value).map(function (c) { return { index: 0, start: c.start, end: c.end, text: c.text } }); if (!res.length) stateEl.textContent = 'Active subtitle track me match nahi mila (ya track loaded nahi).'; renderResults(res) }))
+    host.appendChild(bar)
+    var results = NG.el('div', ''); results.id = 'ngProCueResults'; host.appendChild(results)
+    function renderResults(res) { while (results.firstChild) results.removeChild(results.firstChild); stateEl.textContent = res.length + ' cues mile'; res.slice(0, 12).forEach(function (c) { var r = NG.el('div', 'vs-ng-row'); var t = NG.el('div', 'txt'); t.appendChild(NG.el('div', 't', 'Cue ' + c.index + (c.start ? ' · ' + c.start + ' → ' + c.end : ''))); t.appendChild(NG.el('div', 'd', c.text)); r.appendChild(t); results.appendChild(r) }) }
+  }
+  function renderSync(host) {
+    var st = subStyle(), curDelay = Number(st.delayMs) || 0
+    host.appendChild(NG.statGrid([['Subtitle delay', curDelay + ' ms'], ['A/V offset', (store.avOffsetMs || 0) + ' ms'], ['Sub delay applies', String(stats.avApplies)], ['Live nudge', '±10s']]))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Subtitle delay: negative = subtitles pehle, positive = baad me (base subStyle.delayMs). A/V sync offset subtitles ko audio ke against shift karta hai aur live stream par “Nudge” currentTime ko ± offset karta hai.'))
+    var dInp = NG.el('input', 'vs-ng-input'); dInp.type = 'number'; dInp.step = '100'; dInp.value = String(curDelay); dInp.id = 'ngProSubDelay'; dInp.style.maxWidth = '180px'; host.appendChild(dInp)
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Set subtitle delay', 'pri', function () { var r = setSubDelay(dInp.value); NG.toast(r.ok ? 'Subtitle delay: ' + ((r.subStyle || {}).delayMs || 0) + ' ms' : 'Failed'); NG.refreshPanel() }))
+    bar.appendChild(NG.button('−250 ms', '', function () { setSubDelay(curDelay - 250); NG.refreshPanel() }))
+    bar.appendChild(NG.button('+250 ms', '', function () { setSubDelay(curDelay + 250); NG.refreshPanel() }))
+    host.appendChild(bar)
+    var aInp = NG.el('input', 'vs-ng-input'); aInp.type = 'number'; aInp.step = '100'; aInp.value = String(store.avOffsetMs || 0); aInp.id = 'ngProAvOffset'; aInp.style.maxWidth = '180px'; host.appendChild(aInp)
+    var bar2 = NG.el('div', 'vs-ng-chiprow')
+    bar2.appendChild(NG.button('Set A/V offset', 'pri', function () { var ms = setAvOffsetMs(aInp.value); NG.toast('A/V offset: ' + ms + ' ms'); NG.refreshPanel() }))
+    bar2.appendChild(NG.button('Nudge live −2s', '', function () { var r = nudgeLive(-2000); NG.toast(r.ok ? 'Live nudged −2s' : ('Nudge: ' + r.error)) }))
+    bar2.appendChild(NG.button('Nudge live +2s', '', function () { var r = nudgeLive(2000); NG.toast(r.ok ? 'Live nudged +2s' : ('Nudge: ' + r.error)) }))
+    host.appendChild(bar2)
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Note: browsers me per-track audio delay API nahi hai; isliye sync offset subtitles + live edge nudge se apply hota hai.'))
+  }
+  function renderSpeed(host) {
+    var ch = currentChannel(), cur = ch ? store.speeds[String(ch.id)] : null
+    var keys = Object.keys(store.speeds)
+    host.appendChild(NG.statGrid([['Current channel', ch ? String(ch.name || ch.id).slice(0, 20) : '—'], ['Saved speed', cur ? cur + 'x' : '—'], ['Channels saved', String(keys.length)], ['Restores', String(stats.speedRestores)]]))
+    host.appendChild(NG.toggleRow('ngProSpeedOn', 'Per-channel speed memory', 'Har channel ke liye playback speed yaad rakho aur next play par apply karo.', !!store.perChannelSpeed, function (on) { store.perChannelSpeed = !!on; save(); NG.refreshPanel() }))
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    ;[0.75, 1, 1.25, 1.5, 2].forEach(function (sp) { bar.appendChild(NG.button(sp + 'x', cur === sp ? 'pri' : '', function () { var r = setChannelSpeed(sp); NG.toast(r.ok ? 'Speed ' + sp + 'x saved for channel' : ('Speed: ' + r.error)); NG.refreshPanel() })) })
+    host.appendChild(bar)
+    if (!keys.length) host.appendChild(NG.el('div', 'vs-ng-note', 'Abhi koi channel speed saved nahi. Player me channel chalate waqt upar presets se speed save karein.'))
+    keys.slice(0, 12).forEach(function (id) { host.appendChild(NG.row({ title: id, desc: 'Saved speed ' + store.speeds[id] + 'x', right: store.speeds[id] + 'x', onClick: function () { delete store.speeds[id]; save(); NG.refreshPanel() } })) })
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Live TV par 1.25x/1.5x stream support depend karta hai; saved speed next play par apply hoti hai.'))
+  }
+
+  NG.addSettingsRow({ id: 'playbackpro', label: 'Subtitle & Playback Pro', desc: 'Subtitle presets, cue search, delay + A/V sync, per-channel speed', value: 'Open', open: function () { NG.openPanel('playbackpro') } })
+  NG.register('playbackpro', { id: 'playbackpro', title: 'Subtitle & Playback Pro', tag: 'PLAYER', desc: 'Subtitle style presets, cue search, subtitle delay + live A/V nudge and per-channel speed memory.', panel: 'playbackpro', order: 75 })
+  NG.refreshHubRow()
+  window.__luciferPlaybackPro = {
+    open: function () { return NG.openPanel('playbackpro') }, presets: function () { return PRESETS.slice() }, applyPreset: applyPreset, applySubPatch: applySubPatch, setSubDelay: setSubDelay, setAvOffsetMs: setAvOffsetMs, nudgeLive: nudgeLive, parseCues: parseCues, searchCues: searchCues, searchActiveTrack: searchActiveTrack, setChannelSpeed: setChannelSpeed, channelSpeed: channelSpeed, applyCurrentSpeed: applyCurrentSpeed,
+    state: function () { return { preset: store.preset, avOffsetMs: store.avOffsetMs, speeds: Object.keys(store.speeds).length, stats: Object.assign({}, stats), subStyle: subStyle() } },
+    _test: { PRESETS: PRESETS, applySubPatch: applySubPatch },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_PLAYBACKPRO_SECTION_END */
+
+/* LUCIFER_NEXTGEN_OVERLAY_SECURITY_SECTION_BEGIN */
+/* ------------------------------------------------------------------ *
+ *  Next-Gen Extra — Security Hardening
+ *  M3U / URL safety scanner, open-redirect + unsafe-link warnings,
+ *  source permission review and a local blocklist guard.
+ * ------------------------------------------------------------------ */
+;(function () {
+  'use strict'
+  var NG = window.__luciferNextGen; if (!NG || window.__luciferSecurity) return
+  var NS = 'security'
+  var prefs = Object.assign({ blockUnsafe: false, confirmRedirects: true }, NG.load(NS, {}))
+  if (!Array.isArray(prefs.blocked)) prefs.blocked = []
+  var stats = { urls: 0, m3u: 0, catalog: 0, blockedHits: 0, sourcesReviewed: 0, warnings: 0 }
+  var SHORTENERS = ['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'rb.gy', 'cutt.ly', 'is.gd', 'shorturl.at', 'rebrand.ly', 'ow.ly', 'buff.ly']
+  var BAD_TLDS = ['.xyz', '.top', '.click', '.work', '.gq', '.tk', '.ml', '.cf', '.buzz', '.loan', '.rest', '.cam']
+  function save() { NG.save(NS, prefs) }
+  function hostEnds(host, list) { host = String(host || '').toLowerCase(); return list.some(function (d) { return host === d || host.slice(-(d.length + 1)) === '.' + d }) }
+  function scanUrl(url, opts) {
+    opts = opts || {}; stats.urls++
+    var raw = String(url == null ? '' : url).trim(), flags = {}, reasons = [], score = 0
+    if (!raw) return { risk: 'high', score: 100, reasons: ['Empty URL'], flags: { invalid: true }, url: raw, host: '', https: false }
+    if (/^(javascript|data|file|blob|vbscript):/i.test(raw)) { stats.warnings++; return { risk: 'high', score: 100, reasons: ['Dangerous / unsupported scheme: ' + raw.slice(0, 24) + '…'], flags: { dangerousScheme: true }, url: raw, host: '', https: false } }
+    if (!/^https?:\/\//i.test(raw)) { stats.warnings++; if (opts.tolerantLocal) return { risk: 'warn', score: 24, reasons: ['Non-HTTP source (local / other scheme)'], flags: { otherScheme: true }, url: raw, host: '', https: false }; return { risk: 'high', score: 90, reasons: ['Only http(s) links allowed'], flags: { badScheme: true }, url: raw, host: '', https: false } }
+    var u; try { u = new URL(raw) } catch (e) { stats.warnings++; return { risk: 'high', score: 80, reasons: ['Malformed URL'], flags: { malformed: true }, url: raw, host: '', https: false } }
+    var lower = raw.toLowerCase(), host = String(u.hostname || '').toLowerCase(), https = u.protocol === 'https:'
+    if (!https) { flags.http = true; score += 20; reasons.push('Unencrypted HTTP link') }
+    if (u.username || u.password) { flags.credentials = true; score += 45; reasons.push('Embedded username/password in URL') }
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.indexOf(':') >= 0 && /^\[?[0-9a-f:]+\]?$/.test(host)) { flags.ipLiteral = true; score += 15; reasons.push('IP-literal host (no domain name)') }
+    if (hostEnds(host, SHORTENERS)) { flags.shortener = true; score += 28; reasons.push('URL shortener hides the real destination') }
+    if (BAD_TLDS.some(function (t) { return host.slice(-t.length) === t })) { flags.suspiciousTld = true; score += 12; reasons.push('Suspicious top-level domain: ' + host.slice(host.lastIndexOf('.'))) }
+    if (/\.mpd(\?|$)/i.test(raw) || /(clearkey|widevine|playready|fairplay|license|drm)/i.test(lower)) { flags.drm = true; score += 70; reasons.push('DRM / ClearKey / DASH link — blocked by streaming policy') }
+    var redir = []; try { u.searchParams.forEach(function (v, k) { if (/^(url|redirect|redirect_uri|goto|next|target|r|dest|destination)$/i.test(k) && /^https?:\/\//i.test(String(v || ''))) redir.push(k) }) } catch (e) { }
+    var redirRx = /[?&](url|redirect|goto|next|target|dest)=https?%3a|https?:\/\//i
+    if (!redir.length && /[?&](url|redirect|redirect_uri|goto|next)=https?:\/\//i.test(raw)) redir.push('redirect')
+    if (redir.length) { flags.redirect = true; score += 22; reasons.push('Open redirect parameter: ' + redir.join(', ')) }
+    if (/__hdnea__|[?&](token|exp|expires|sig|signature|hdnts)=/i.test(raw)) flags.tokenLink = true
+    if (/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/.test(lower) && !flags.ipLiteral) flags.embeddedIp = true
+    score = Math.min(100, score)
+    var risk = score >= 45 ? 'high' : (score >= 15 ? 'warn' : 'safe')
+    if (risk !== 'safe') stats.warnings++
+    return { risk: risk, score: score, reasons: reasons, flags: flags, url: raw, host: host, https: https, scheme: u.protocol.replace(':', '') }
+  }
+  function parseM3UEntries(text) {
+    var out = [], lines = String(text || '').split(/\r?\n/), name = ''
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim(); if (!line) continue
+      if (line.indexOf('#EXTINF') === 0) { name = line.slice(line.lastIndexOf(',') + 1).trim() || 'Channel'; continue }
+      if (line.charAt(0) === '#') continue
+      out.push({ name: name || ('Channel ' + (out.length + 1)), url: line }); name = ''
+    }
+    return out
+  }
+  function scanM3U(text) {
+    stats.m3u++
+    var entries = parseM3UEntries(text), items = [], safe = 0, warn = 0, high = 0
+    entries.forEach(function (e) { var sc = scanUrl(e.url); sc.name = e.name; items.push(sc); if (sc.risk === 'safe') safe++; else if (sc.risk === 'warn') warn++; else high++ })
+    return { total: entries.length, safe: safe, warn: warn, high: high, allowed: safe + warn, failed: high, items: items, risky: items.filter(function (x) { return x.risk !== 'safe' }).slice(0, 20) }
+  }
+  function catalogUrls() {
+    var urls = [], seen = {}, C = window.__v && window.__v.Catalog; if (!C) return urls
+    function add(u) { u = String(u || ''); if (!u || seen[u]) return; seen[u] = 1; urls.push(u) }
+    ;['freeChannels', 'playableChannels'].forEach(function (fn) { try { var arr = typeof C[fn] === 'function' ? C[fn]() : null; if (Array.isArray(arr)) arr.forEach(function (c) { if (!c) return; if (c.url) add(c.url); if (c.__srcMap) Object.keys(c.__srcMap).forEach(function (k) { try { add(c.__srcMap[k].url) } catch (e) { } }) }) } catch (e) { } })
+    return urls
+  }
+  function scanCatalog() {
+    stats.catalog++; var urls = catalogUrls().slice(0, 3000), safe = 0, warn = 0, high = 0, risky = []
+    urls.forEach(function (u) { var sc = scanUrl(u); if (sc.risk === 'safe') safe++; else if (sc.risk === 'warn') warn++; else high++; if (sc.risk !== 'safe' && risky.length < 20) risky.push({ url: u.slice(0, 110), risk: sc.risk, reasons: sc.reasons.slice(0, 2) }) })
+    return { scanned: urls.length, safe: safe, warn: warn, high: high, risky: risky }
+  }
+  function sources() { try { var a = window.__luciferSourceApi; if (a && typeof a.list === 'function') { var l = a.list(); if (Array.isArray(l)) return l } } catch (e) { } return [] }
+  function reviewSources() {
+    stats.sourcesReviewed++; var list = sources()
+    return list.map(function (s) {
+      var raw = String(s.uri || ''), sc = scanUrl(raw, { tolerantLocal: true })
+      var scheme = /^https:/i.test(raw) ? 'https' : (/^http:/i.test(raw) ? 'http' : 'other')
+      var notes = sc.reasons.slice()
+      if (sc.flags.credentials) notes.push('Credentials URL me hain — source share karte waqt leak ho sakte hain')
+      if (sc.flags.drm) notes.push('DRM/ClearKey source DVR/recording policy se block hoga')
+      return { id: String(s.id || ''), name: String(s.name || s.id || 'Source'), host: sc.host || 'local', scheme: scheme, risk: sc.risk, score: sc.score, flags: sc.flags, reasons: notes }
+    })
+  }
+  function normalizeBlock(url) { return String(url || '').trim() }
+  function blockUrl(url) { url = normalizeBlock(url); if (!url) return false; if (prefs.blocked.indexOf(url) < 0) prefs.blocked.push(url); save(); return true }
+  function unblockUrl(url) { url = normalizeBlock(url); var before = prefs.blocked.length; prefs.blocked = prefs.blocked.filter(function (x) { return x !== url }); save(); return prefs.blocked.length < before }
+  function isBlocked(url) { url = normalizeBlock(url); if (prefs.blocked.indexOf(url) >= 0) { stats.blockedHits++; return true } if (prefs.blockUnsafe && scanUrl(url).risk === 'high') { stats.blockedHits++; return true } return false }
+  function guardUrl(url) { var sc = scanUrl(url), blocked = isBlocked(url); return { allowed: !blocked && (sc.risk !== 'high' || !prefs.blockUnsafe), risk: sc.risk, score: sc.score, reasons: sc.reasons, blocked: blocked, scan: sc } }
+  function confirmRedirect(fromUrl, toUrl) {
+    var fromHost = '', toHost = ''; try { fromHost = new URL(fromUrl).hostname } catch (e) { }
+    try { if (toUrl) toHost = new URL(toUrl, fromUrl).hostname } catch (e) { }
+    var cross = !!toHost && toHost !== fromHost
+    return { ok: true, crossHost: cross, fromHost: fromHost, toHost: toHost, needsConfirm: cross && !!prefs.confirmRedirects, message: cross ? ('Redirect ' + fromHost + ' → ' + toHost + ' (naya host)') : 'Same-host redirect' }
+  }
+  function setPref(k, v) { if (k in prefs) { prefs[k] = !!v; save() } return Object.assign({}, prefs) }
+
+  NG.definePanel('security', {
+    kicker: 'LUCIFER ASTRAX · SECURITY SCANNER', width: '1020px', title: 'Security Hardening',
+    lead: 'M3U / URL safety scanner, unsafe redirect warnings, source permission review aur local blocklist guard.',
+    tabs: function () { return [['scan', '🛡️ Scan URL / M3U'], ['catalog', '📡 Catalog & Sources'], ['blocklist', '⛔ Blocklist']] },
+    body: function (host) {
+      var act = document.querySelector('#vsNgBg [data-ng-tab].on'); var tab = act ? act.getAttribute('data-ng-tab') : 'scan'
+      if (tab === 'catalog') renderCatalog(host); else if (tab === 'blocklist') renderBlock(host); else renderScan(host)
+    },
+    actions: [{ label: 'Close', fn: NG.closePanel }],
+  })
+  function badgeFor(risk) { return risk === 'safe' ? 'good' : risk === 'warn' ? 'warn' : 'bad' }
+  function renderScan(host) {
+    host.appendChild(NG.el('div', 'vs-ng-note', 'URL ya M3U playlist paste karke scan karein — http, credentials, shortener, suspicious TLD, redirects, DRM / ClearKey flags.'))
+    var url = NG.el('input', 'vs-ng-input'); url.type = 'text'; url.id = 'ngSecUrl'; url.placeholder = 'https://… stream URL'; host.appendChild(url)
+    var ta = NG.el('textarea', 'vs-ng-input'); ta.id = 'ngSecM3u'; ta.rows = 4; ta.placeholder = '#EXTM3U\n#EXTINF:-1,Movie Channel\nhttp://…'; ta.style.fontFamily = 'Consolas, monospace'; ta.style.fontSize = '11px'; host.appendChild(ta)
+    var out = NG.el('div', ''); out.id = 'ngSecOut'; host.appendChild(out)
+    function showUrl() { while (out.firstChild) out.removeChild(out.firstChild); var sc = scanUrl(url.value); out.appendChild(NG.row({ title: 'Risk: ' + sc.risk.toUpperCase() + ' · score ' + sc.score, desc: (sc.host || '—') + ' · ' + (sc.reasons.join(' · ') || 'No issues found'), right: sc.risk, badge: sc.risk.toUpperCase(), badgeKind: badgeFor(sc.risk) })); out.appendChild(NG.el('div', 'vs-ng-pre', JSON.stringify(sc.flags))); out.appendChild(NG.button('Block this URL', 'danger', function () { blockUrl(url.value); NG.toast('URL blocklist me add hua'); NG.refreshPanel() })) }
+    function showM3u() { while (out.firstChild) out.removeChild(out.firstChild); var r = scanM3U(ta.value); out.appendChild(NG.statGrid([['Total', String(r.total)], ['Safe', String(r.safe)], ['Warnings', String(r.warn)], ['Blocked high-risk', String(r.high)]])); r.risky.slice(0, 8).forEach(function (x) { out.appendChild(NG.row({ title: (x.name || 'Channel') + ' · ' + x.risk.toUpperCase(), desc: x.url.slice(0, 70) + ' · ' + x.reasons.slice(0, 2).join(' · '), badge: x.risk.toUpperCase(), badgeKind: badgeFor(x.risk) })) }) }
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    bar.appendChild(NG.button('Scan URL', 'pri', showUrl)); bar.appendChild(NG.button('Scan M3U', '', showM3u)); host.appendChild(bar)
+  }
+  function renderCatalog(host) {
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Catalog ke saare stream URLs scan karein (http, credentials, shorteners, DRM) aur sources ka permission review dekhein.'))
+    var bar = NG.el('div', 'vs-ng-chiprow')
+    var out = NG.el('div', ''); out.id = 'ngSecCatOut'; host.appendChild(bar); host.appendChild(out)
+    bar.appendChild(NG.button('Scan Catalog URLs', 'pri', function () {
+      while (out.firstChild) out.removeChild(out.firstChild)
+      var r = scanCatalog(); stats.catalog++
+      out.appendChild(NG.statGrid([['Scanned', String(r.scanned)], ['Safe', String(r.safe)], ['Warnings', String(r.warn)], ['High risk', String(r.high)]]))
+      r.risky.forEach(function (x) { out.appendChild(NG.row({ title: x.risk.toUpperCase() + ' · ' + x.url.slice(0, 60), desc: x.reasons.join(' · '), badge: x.risk.toUpperCase(), badgeKind: badgeFor(x.risk) })) })
+      var srcs = reviewSources()
+      out.appendChild(NG.el('div', 'vs-ng-note', 'Sources permission review (' + srcs.length + ')'))
+      srcs.forEach(function (s) { out.appendChild(NG.row({ title: s.name, desc: s.host + ' · scheme ' + s.scheme + ' · ' + (s.reasons.join(' · ') || 'No issues'), right: s.risk.toUpperCase(), badge: s.risk.toUpperCase(), badgeKind: badgeFor(s.risk) })) })
+    }))
+    bar.appendChild(NG.button('Review Sources', '', function () {
+      while (out.firstChild) out.removeChild(out.firstChild)
+      reviewSources().forEach(function (s) { out.appendChild(NG.row({ title: s.name, desc: s.host + ' · scheme ' + s.scheme + ' · ' + (s.reasons.join(' · ') || 'No issues'), right: s.risk.toUpperCase(), badge: s.risk.toUpperCase(), badgeKind: badgeFor(s.risk) })) })
+    }))
+  }
+  function renderBlock(host) {
+    host.appendChild(NG.toggleRow('ngSecBlockUnsafe', 'Block high-risk URLs', 'Jab on ho to guardUrl / isBlocked high-risk URL ko block karta hai (shortener + credentials, DRM, dangerous scheme).', !!prefs.blockUnsafe, function (on) { setPref('blockUnsafe', on); NG.refreshPanel() }))
+    host.appendChild(NG.toggleRow('ngSecConfirmRedir', 'Warn on cross-host redirects', 'Redirect warnings on — naya host detect hone par confirm maangta hai.', !!prefs.confirmRedirects, function (on) { setPref('confirmRedirects', on); NG.refreshPanel() }))
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Blocked URLs (' + prefs.blocked.length + '). Blocklist local device par rehti hai.'))
+    if (!prefs.blocked.length) host.appendChild(NG.el('div', 'vs-ng-note', 'Koi URL blocked nahi.'))
+    prefs.blocked.slice(0, 20).forEach(function (u) { host.appendChild(NG.row({ title: u.slice(0, 70), desc: 'Blocked manually', right: 'Blocked', badge: 'BLOCKED', badgeKind: 'bad', onClick: function () { unblockUrl(u); NG.refreshPanel() } })) })
+    host.appendChild(NG.el('div', 'vs-ng-note', 'Tip: row par tap karke unblock karein.'))
+  }
+
+  NG.addSettingsRow({ id: 'security', label: 'Security Scanner', desc: 'M3U / URL safety scanner, redirect warnings, source permission review + blocklist', value: 'Open', open: function () { NG.openPanel('security') } })
+  NG.register('security', { id: 'security', title: 'Security Scanner', tag: 'SECURITY', desc: 'M3U/URL risk scanner, open-redirect warnings, source permission review and local URL blocklist.', panel: 'security', order: 95 })
+  NG.refreshHubRow()
+  window.__luciferSecurity = {
+    open: function () { return NG.openPanel('security') }, scanUrl: scanUrl, scanM3U: scanM3U, scanCatalog: scanCatalog, reviewSources: reviewSources, parseM3UEntries: parseM3UEntries, blockUrl: blockUrl, unblockUrl: unblockUrl, isBlocked: isBlocked, guardUrl: guardUrl, confirmRedirect: confirmRedirect, setPref: setPref, prefs: function () { return Object.assign({}, prefs, { blocked: prefs.blocked.slice() }) },
+    state: function () { return { prefs: { blockUnsafe: !!prefs.blockUnsafe, confirmRedirects: !!prefs.confirmRedirects, blocked: prefs.blocked.length }, stats: Object.assign({}, stats) } },
+  }
+})();
+/* LUCIFER_NEXTGEN_OVERLAY_SECURITY_SECTION_END */

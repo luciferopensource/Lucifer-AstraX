@@ -1,5 +1,7 @@
 package com.luciferopensource.iptv;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -20,6 +22,7 @@ import androidx.core.widget.NestedScrollView;
 import com.luciferopensource.iptv.data.CatalogRepository;
 import com.luciferopensource.iptv.data.I18n;
 import com.luciferopensource.iptv.data.JioRepository;
+import com.luciferopensource.iptv.data.M3uTools;
 import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.data.Sources;
 import com.luciferopensource.iptv.remote.RemoteActivity;
@@ -287,7 +290,7 @@ public class SettingsActivity extends BaseActivity {
         addRow(R.drawable.ic_appearance, "Font Style", "Normal, SemiBold, Bold or Italic",
                 AppearanceActivity.styleLabel(prefs),
                 v -> AppearanceActivity.pickStyle(this, prefs, this::recreate));
-        addRow(R.drawable.ic_appearance, "Font Size", "85% to 115%; the video canvas is never scaled",
+        addRow(R.drawable.ic_appearance, "Font Size", "85% to 150%; 125% / 150% accessibility presets; the video canvas is never scaled",
                 prefs.fontSize() + "%",
                 v -> AppearanceActivity.pickSize(this, prefs, this::recreate));
         addRow(R.drawable.ic_appearance, "Theme", "Channel logos and media artwork are never filtered",
@@ -321,6 +324,70 @@ public class SettingsActivity extends BaseActivity {
                     prefs.setHeroMotion(!prefs.heroMotion());
                     recreate();
                 });
+        addRow(R.drawable.ic_appearance, "Colour-blind palette", "Blue / orange / yellow status colours instead of red-green",
+                prefs.colourBlindSafe() ? "On" : "Off", v -> {
+                    prefs.setColourBlindSafe(!prefs.colourBlindSafe());
+                    recreate();
+                });
+        addRow(R.drawable.ic_playback, "Watch stats", "Local device-only watch time, estimated data usage and top channels",
+                watchSummary(), v -> showWatchStats());
+        addRow(R.drawable.ic_download, "M3U cleanup tool", "Copy an M3U to clipboard, then tap to remove duplicates, dead/expired links and clean HD tags",
+                "Open", v -> m3uCleanupFromClipboard());
+    }
+
+    private String watchSummary() {
+        try {
+            org.json.JSONObject w = prefs.watchStats();
+            int sec = w.optInt("totalSec", 0);
+            if (sec <= 0) return "No activity yet";
+            int h = sec / 3600, m = (sec % 3600) / 60;
+            String dur = h > 0 ? h + "h " + m + "m" : (m > 0 ? m + "m" : sec + "s");
+            org.json.JSONObject ch = w.optJSONObject("channels");
+            return dur + " · " + (ch == null ? 0 : ch.length()) + " channels";
+        } catch (Exception e) { return "No activity yet"; }
+    }
+
+    private void showWatchStats() {
+        String[] lines = prefs.watchStatsSummary();
+        String[] items = new String[lines.length + 1];
+        System.arraycopy(lines, 0, items, 0, lines.length);
+        items[lines.length] = "Reset watch stats";
+        Dialogs.actions(this, "Watch stats (local · device only)", items, i -> {
+            if (i == lines.length) {
+                prefs.resetWatchStats();
+                rebuild();
+                Ui.toast(this, "Watch stats reset");
+            }
+        });
+    }
+
+    private void m3uCleanupFromClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        String text = "";
+        try {
+            if (cm != null && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+                if (cs != null) text = cs.toString();
+            }
+        } catch (Exception ignored) { }
+        if (!text.contains("#EXTM3U") && !text.contains("#EXTINF")) {
+            Ui.toast(this, "Pehle M3U playlist copy karein, phir yahan tap karein");
+            return;
+        }
+        final M3uTools.Result r = M3uTools.clean(text);
+        final ClipboardManager clip = cm;
+        String[] items = {
+                "Total: " + r.total + " · Kept: " + r.kept,
+                "Duplicates removed: " + r.duplicates + " · Dead/expired: " + (r.dead + r.expired),
+                "Copy cleaned M3U",
+                "Cancel"
+        };
+        Dialogs.actions(this, "M3U cleanup (device only)", items, i -> {
+            if (i == 2 && clip != null) {
+                clip.setPrimaryClip(ClipData.newPlainText("Cleaned M3U", r.output));
+                Ui.toast(this, "Cleaned M3U copied (" + r.kept + " channels)");
+            }
+        });
     }
 
     private String glassSummary() {

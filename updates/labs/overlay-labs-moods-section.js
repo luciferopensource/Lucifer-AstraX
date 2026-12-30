@@ -251,7 +251,9 @@
             '<div class="foot"><div class="t"><div class="a1">' + esc(rec.name) + '</div><div class="a2">' + esc(sub) + '</div>' + now + '</div></div></div>'
         }).join('') + '</div></div>'
       }).join('') + '</div>'
-    rowsHost.insertBefore(moodWrap, rowsHost.firstChild)
+    var beforeMood = rowsHost.firstChild
+    while (beforeMood && beforeMood.classList && beforeMood.classList.contains('vs-home-disc')) beforeMood = beforeMood.nextSibling
+    rowsHost.insertBefore(moodWrap, beforeMood)
     moodSig = sig
     var cards = moodWrap.querySelectorAll('.vs-mood-card')
     for (var c = 0; c < cards.length; c++) {

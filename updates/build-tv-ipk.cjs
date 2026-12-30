@@ -62,7 +62,9 @@ async function main() {
   }
   fs.writeFileSync(path.join(appDir, 'appinfo.json'), JSON.stringify(appinfo, null, 2) + '\n')
 
-  fs.copyFileSync(path.join(__dirname, 'webos-service', 'service.js'), path.join(svcDir, 'service.js'))
+  const helperService = fs.readFileSync(path.join(__dirname, 'webos-service', 'service.js'), 'utf8')
+    .replace(/__LUCIFER_APP_VERSION__/g, VERSION)
+  fs.writeFileSync(path.join(svcDir, 'service.js'), helperService)
   fs.copyFileSync(path.join(__dirname, 'remote', 'remote-server.cjs'), path.join(svcDir, 'remote-server.js'))
   fs.writeFileSync(path.join(svcDir, 'package.json'), JSON.stringify({
     name: tv.SERVICE_ID,

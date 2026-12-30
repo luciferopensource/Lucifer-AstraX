@@ -2,7 +2,14 @@
 
 const { contextBridge, ipcRenderer } = require('electron')
 
+let SAFE_INFO = { active: false, failures: 0 }
+try { SAFE_INFO = ipcRenderer.sendSync('lucifer:safe-mode') || SAFE_INFO } catch { /* defaults */ }
+
 contextBridge.exposeInMainWorld('luciferDesktop', {
+  safeMode: () => Object.assign({}, SAFE_INFO),
+  reportHealthy: () => ipcRenderer.send('lucifer:safe-healthy'),
+  exitSafeMode: () => ipcRenderer.invoke('lucifer:safe-mode-exit'),
+  diagnosticsMeta: () => ipcRenderer.invoke('lucifer:diagnostics-meta'),
   isDesktop: true,
   platform: 'windows',
   proxyInfo: () => ipcRenderer.sendSync('lucifer:proxy-info'),
@@ -25,7 +32,22 @@ contextBridge.exposeInMainWorld('luciferDesktop', {
   version: () => ipcRenderer.invoke('lucifer:version'),
   checkForUpdates: () => ipcRenderer.invoke('lucifer:check-updates'),
   downloadUpdate: () => ipcRenderer.invoke('lucifer:download-update'),
+  installUpdate: (options) => ipcRenderer.invoke('lucifer:install-update', options || {}),
+  getUpdateState: () => ipcRenderer.invoke('lucifer:update-state'),
+  setUpdateActivity: (playing) => ipcRenderer.send('lucifer:update-activity', playing === true),
   dismissUpdate: () => ipcRenderer.send('lucifer:update-later'),
+  onUpdateReady: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, info) => callback(info)
+    ipcRenderer.on('lucifer:update-ready', handler)
+    return () => ipcRenderer.removeListener('lucifer:update-ready', handler)
+  },
+  onUpdateScheduled: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, info) => callback(info)
+    ipcRenderer.on('lucifer:update-scheduled', handler)
+    return () => ipcRenderer.removeListener('lucifer:update-scheduled', handler)
+  },
   onUpdateAvailable: (callback) => {
     if (typeof callback !== 'function') return () => {}
     const handler = (_event, info) => callback(info)

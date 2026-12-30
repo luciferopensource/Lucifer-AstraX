@@ -72,6 +72,15 @@ public final class Ui {
 
     public static Palette palette(Context context) {
         Prefs p = app(context).prefs();
+        Palette out = basePalette(context);
+        if (!p.colourBlindSafe()) return out;
+        // Okabe-Ito inspired colour-blind-safe status palette: blue accent, orange live, yellow star.
+        return new Palette(out.bg, out.surface, out.surface2, out.text, out.text2, out.muted,
+                0xFF0072B2, 0xFF56B4E9, 0xFFD55E00, 0xFFE6C200, out.hair);
+    }
+
+    private static Palette basePalette(Context context) {
+        Prefs p = app(context).prefs();
         if (p.isKidsProfile()) {
             // Phase 4 Kids Zone: bright deep-space theme (indigo + berry + mint) regardless of the adult theme.
             return new Palette(0xFF0F1B3D, 0xFF1A2A5C, 0xFF24397A, 0xFFFFFFFF,

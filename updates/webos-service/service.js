@@ -47,10 +47,31 @@ var httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 12 });
 
 var service = new Service('com.luciferopensource.iptv.webos.service');
 
+// webOS can unload a Node service as soon as its Luna call finishes unless a
+// service activity is held open. Without this the LAN remote/party server (and
+// any queued phone commands) disappeared seconds after pairing and the next
+// call booted a fresh service with a new code and no tokens. Keep one helper
+// activity alive for the lifetime of the service.
+var keepAliveActivity = null;
+function ensureHelperActivity() {
+  if (keepAliveActivity) return keepAliveActivity;
+  try {
+    var am = service && service.activityManager;
+    if (am && typeof am.create === 'function') {
+      keepAliveActivity = am.create('luciferHelper');
+      if (keepAliveActivity && typeof keepAliveActivity.on === 'function') {
+        keepAliveActivity.on('cancel', function () { keepAliveActivity = null; });
+      }
+    }
+  } catch (e) { keepAliveActivity = null; }
+  return keepAliveActivity;
+}
+try { ensureHelperActivity(); } catch (e) { /* service may not expose activityManager in mocks */ }
+
 function allowed(host) { return /(^|\.)jio\.com$/i.test(host || ''); } // not an open proxy: Jio hosts only
 
 service.register('ping', function (message) {
-  message.respond({ returnValue: true, node: process.version, platform: process.platform });
+  message.respond({ returnValue: true, node: process.version, platform: process.platform, version: HELPER_APP_VERSION });
 });
 
 service.register('fetchBytes', function (message) {
@@ -214,18 +235,33 @@ service.register('proxyInfo', function (message) {
 // ------------------------------------------------------------------ phone remote & sync LAN server
 // The app owns the QR/UI; this helper hosts the LAN HTTP server reachable by
 // the paired phone and queues remote commands for the app to poll/execute.
+var HELPER_APP_VERSION = '__LUCIFER_APP_VERSION__';
+if (!/^\d+\.\d+\.\d+/.test(HELPER_APP_VERSION)) HELPER_APP_VERSION = '0.18.1';
 var remoteLib = require('./remote-server.js');
 var remoteSrv = remoteLib.createRemoteServer({
   tvName: 'Lucifer AstraX on LG webOS',
   platform: 'webos',
-  version: '0.13.0',
+  version: HELPER_APP_VERSION,
   log: function (s) { try { console.log('[lucifer-remote] ' + s); } catch (e) {} },
 });
+
+function respondSafely(message, payload) {
+  try { message.respond(payload); } catch (e) { /* caller already gone */ }
+}
+
+// Start the LAN helper on demand (e.g. directly opening Watch Party after the
+// service was restarted). Keep clients supplied by the app when present.
+function ensureRemoteStarted(clients) {
+  ensureHelperActivity();
+  if (remoteSrv.isRunning()) return Promise.resolve(remoteSrv.info(true));
+  return remoteSrv.start({ clients: Array.isArray(clients) ? clients : [] });
+}
 
 service.register('remoteStart', function (message) {
   var a = message.payload || {};
   var opts = { clients: Array.isArray(a.clients) ? a.clients : [] };
   if (a.hostAddress) opts.hostAddress = String(a.hostAddress);
+  ensureHelperActivity();
   remoteSrv.start(opts).then(function (info) {
     var out = Object.assign({ returnValue: info && info.ok !== false }, info || {});
     message.respond(out);
@@ -294,17 +330,32 @@ service.register('partyHostCreate', function (message) {
     var a = message.payload || {};
     var inner = parsePartyPayload(a.payload);
     var req = (a.req && typeof a.req === 'object') ? a.req : {};
-    var res = remoteSrv.partyHostCreate(req);
-    var out = Object.assign({ returnValue: res && res.ok !== false }, res || {});
-    var init = inner.room || (req && (req.name || req.id) ? req : null);
-    if (out.ok && init) {
-      var st = { name: String((init.name || req.name || '')), id: String((init.id || req.id || '')), tvgId: String((init.tvgId || req.tvgId || '')),
-        live: !!init.live, position: Math.max(0, Number(init.position) || 0), paused: !!init.paused,
-        duration: Math.max(0, Number(init.duration) || 0), time: Date.now() };
-      remoteSrv.partyHostSync({ room: out.room, code: out.code, state: st });
-    }
-    message.respond(out);
-  } catch (e) { message.respond({ returnValue: false, ok: false, error: String(e && e.message || e) }); }
+    // The helper can be restarted by webOS between opening Remote and starting
+    // Watch Party; bring the LAN server back up instead of failing with
+    // party_service_not_running.
+    ensureRemoteStarted(Array.isArray(a.clients) ? a.clients : []).then(function (info) {
+      try {
+        if (!info || !info.running) {
+          respondSafely(message, { returnValue: false, ok: false, error: (info && info.error) || 'party_service_not_running' });
+          return;
+        }
+        var res = remoteSrv.partyHostCreate(req);
+        var out = Object.assign({ returnValue: res && res.ok !== false }, res || {});
+        var init = inner.room || (req && (req.name || req.id) ? req : null);
+        if (out.ok && init) {
+          var st = { name: String((init.name || req.name || '')), id: String((init.id || req.id || '')), tvgId: String((init.tvgId || req.tvgId || '')),
+            live: !!init.live, position: Math.max(0, Number(init.position) || 0), paused: !!init.paused,
+            duration: Math.max(0, Number(init.duration) || 0), time: Date.now() };
+          remoteSrv.partyHostSync({ room: out.room, code: out.code, state: st });
+        }
+        respondSafely(message, out);
+      } catch (e) {
+        respondSafely(message, { returnValue: false, ok: false, error: String(e && e.message || e) });
+      }
+    }).catch(function (e) {
+      respondSafely(message, { returnValue: false, ok: false, error: String(e && e.message || e) });
+    });
+  } catch (e) { respondSafely(message, { returnValue: false, ok: false, error: String(e && e.message || e) }); }
 });
 service.register('partyHostSync', function (message) {
   try {

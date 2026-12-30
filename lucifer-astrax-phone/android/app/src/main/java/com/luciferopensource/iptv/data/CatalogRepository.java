@@ -64,6 +64,9 @@ public final class CatalogRepository {
         public volatile boolean expired;
         /** Last failed check or playback failure time (ms). */
         public volatile long lastFailure;
+        /** Playlist token-expiry summary from the last successful feed load. */
+        public volatile LinkExpiry.Summary expiry;
+        public volatile long expiryAt;
         SourceState(String id, String name) {
             this.id = id;
             this.name = name;
@@ -205,6 +208,8 @@ public final class CatalogRepository {
                 copy.latencyMs = st.latencyMs;
                 copy.expired = st.expired;
                 copy.lastFailure = st.lastFailure;
+                copy.expiry = st.expiry;
+                copy.expiryAt = st.expiryAt;
                 out.put(s.id, copy);
             }
         }
@@ -462,7 +467,9 @@ public final class CatalogRepository {
             List<ParsedChannel> parsed = parseFeed(body, source);
             long ms = Math.max(0, (System.nanoTime() - t0) / 1000000L);
             if (parsed.isEmpty()) return SourceResult.fail(source, "No playable channels", ms, false);
-            return SourceResult.ok(source, parsed, ms);
+            LinkExpiry.Summary expiry = null;
+            try { expiry = LinkExpiry.summarizeFeed(body); } catch (Exception ignored) { }
+            return SourceResult.ok(source, parsed, ms, expiry);
         } catch (Exception e) {
             long ms = Math.max(0, (System.nanoTime() - t0) / 1000000L);
             String raw = e == null ? "" : String.valueOf(e.getMessage());
@@ -570,7 +577,10 @@ public final class CatalogRepository {
                 st.latencyMs = r == null ? -1 : r.latencyMs;
                 st.expired = r != null && r.expired;
                 st.lastFailure = System.currentTimeMillis();
-                if (before != null) st.lastSuccess = before.lastSuccess;
+                if (before != null) {
+                    st.lastSuccess = before.lastSuccess;
+                    if (st.expiry == null) { st.expiry = before.expiry; st.expiryAt = before.expiryAt; }
+                }
                 continue;
             }
             int added = 0;
@@ -608,6 +618,8 @@ public final class CatalogRepository {
             st.latencyMs = r.latencyMs;
             st.expired = false;
             st.lastFailure = 0;
+            st.expiry = r.expiry;
+            st.expiryAt = r.expiry == null ? 0L : r.expiry.checkedAt;
         }
 
         List<Channel> out = new ArrayList<>();
@@ -704,22 +716,27 @@ public final class CatalogRepository {
         final String error;
         final long latencyMs;
         final boolean expired;
-        SourceResult(SourceConfig source, List<ParsedChannel> channels, boolean ok, String error, long latencyMs, boolean expired) {
+        final LinkExpiry.Summary expiry;
+        SourceResult(SourceConfig source, List<ParsedChannel> channels, boolean ok, String error, long latencyMs, boolean expired, LinkExpiry.Summary expiry) {
             this.source = source;
             this.channels = channels;
             this.ok = ok;
             this.error = error == null ? "" : error;
             this.latencyMs = latencyMs;
             this.expired = expired;
+            this.expiry = expiry;
         }
         static SourceResult ok(SourceConfig s, List<ParsedChannel> list, long latencyMs) {
-            return new SourceResult(s, list, true, "", latencyMs, false);
+            return new SourceResult(s, list, true, "", latencyMs, false, null);
+        }
+        static SourceResult ok(SourceConfig s, List<ParsedChannel> list, long latencyMs, LinkExpiry.Summary expiry) {
+            return new SourceResult(s, list, true, "", latencyMs, false, expiry);
         }
         static SourceResult fail(SourceConfig s, String error) {
-            return new SourceResult(s, Collections.emptyList(), false, error, -1, false);
+            return new SourceResult(s, Collections.emptyList(), false, error, -1, false, null);
         }
         static SourceResult fail(SourceConfig s, String error, long latencyMs, boolean expired) {
-            return new SourceResult(s, Collections.emptyList(), false, error, latencyMs, expired);
+            return new SourceResult(s, Collections.emptyList(), false, error, latencyMs, expired, null);
         }
     }
 
@@ -1154,6 +1171,14 @@ public final class CatalogRepository {
                     o.put("error", s.error); o.put("updated", s.updated);
                     o.put("lastSuccess", s.lastSuccess); o.put("latencyMs", s.latencyMs);
                     o.put("expired", s.expired); o.put("lastFailure", s.lastFailure);
+                    if (s.expiry != null) {
+                        JSONObject ex = new JSONObject();
+                        ex.put("total", s.expiry.total); ex.put("withExpiry", s.expiry.withExpiry);
+                        ex.put("valid", s.expiry.valid); ex.put("expired", s.expiry.expired); ex.put("soon", s.expiry.soon);
+                        ex.put("minAt", s.expiry.minAt); ex.put("maxAt", s.expiry.maxAt);
+                        ex.put("dominantAt", s.expiry.dominantAt); ex.put("checkedAt", s.expiry.checkedAt);
+                        o.put("expiry", ex);
+                    }
                     statesJson.put(o);
                 }
             }
@@ -1230,6 +1255,13 @@ public final class CatalogRepository {
                             s.latencyMs = o.optLong("latencyMs", -1L);
                             s.expired = o.optBoolean("expired", false);
                             s.lastFailure = o.optLong("lastFailure", 0L);
+                            JSONObject ex = o.optJSONObject("expiry");
+                            if (ex != null) {
+                                s.expiry = new LinkExpiry.Summary(ex.optInt("total"), ex.optInt("withExpiry"),
+                                        ex.optInt("valid"), ex.optInt("expired"), ex.optInt("soon"),
+                                        ex.optLong("minAt"), ex.optLong("maxAt"), ex.optLong("dominantAt"), ex.optLong("checkedAt"));
+                                s.expiryAt = ex.optLong("checkedAt");
+                            }
                         }
                     }
                 }

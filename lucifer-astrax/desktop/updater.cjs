@@ -27,6 +27,11 @@ let getWin = () => null
 let checking = false
 let downloading = false
 let pendingInfo = null
+let pendingReady = null
+let pendingInstaller = ''
+let installing = false
+let installOnQuit = false
+let updateWatching = false
 let state = {}
 let autoScheduled = false
 
@@ -117,6 +122,11 @@ function init(options = {}) {
   cleanupOldUpdateTemp()
 }
 
+function setWatching(playing) {
+  updateWatching = !!playing
+  return updateWatching
+}
+
 function scheduleAutoCheck() {
   if (autoScheduled) return
   autoScheduled = true
@@ -158,10 +168,13 @@ async function check({ manual = false } = {}) {
     if (info && info.url && info.version && newer(info.version, app.getVersion())) {
       pendingInfo = info
       if (autoInstallEnabled()) {
+        // Update Experience 2.0: auto mode downloads in the background only.
+        // It never launches the installer or quits the app; the renderer shows
+        // "Update ready" actions once the download is verified.
         const started = startDownload()
-        if (started && started.ok) return { status: 'auto-installing', version: String(info.version), current: app.getVersion() }
-        send('lucifer:update-error', { message: (started && started.error) || 'Could not start automatic update' })
-        return { status: 'error', message: (started && started.error) || 'Could not start automatic update' }
+        if (started && started.ok) return { status: started.ready ? 'ready' : 'downloading', version: String(info.version), current: app.getVersion() }
+        send('lucifer:update-error', { message: (started && started.error) || 'Could not start background update download' })
+        return { status: 'error', message: (started && started.error) || 'Could not start background update download' }
       }
       const offer = publicInfo(info)
       send('lucifer:update-available', offer)
@@ -183,7 +196,7 @@ function cleanTemp(file) {
   try { if (file && fs.existsSync(file)) fs.unlinkSync(file) } catch { /* ignore */ }
 }
 
-async function downloadAndInstall(info) {
+async function downloadOnly(info) {
   const url = String(info.url || '')
   if (!/^https?:\/\//i.test(url)) throw new Error('Update URL is not valid')
   const sha = String(info.sha256 || '').toLowerCase()
@@ -233,15 +246,19 @@ async function downloadAndInstall(info) {
     }
     const st = fs.statSync(out)
     if (!st.isFile() || st.size !== received) throw new Error('Update file could not be verified')
-    send('lucifer:update-progress', { phase: 'installing', percent: 100 })
-    launchSilentInstaller(out)
+    // Verified download is kept ready — the installer only runs on explicit
+    // user action ("Restart & install" or "Install on next restart").
+    pendingInstaller = out
+    pendingReady = publicInfo(info)
+    send('lucifer:update-progress', { phase: 'ready', percent: 100, received, total: received })
+    send('lucifer:update-ready', pendingReady)
   } catch (e) {
     cleanTemp(out)
     throw e
   }
 }
 
-function launchSilentInstaller(installer) {
+function spawnInstallerHelper(installer) {
   const exe = app.getPath('exe')
   const scriptPath = path.join(app.getPath('temp'), `lucifer-update-${Date.now()}.cmd`)
   const q = (s) => '"' + String(s).replace(/"/g, '""') + '"'
@@ -261,21 +278,60 @@ function launchSilentInstaller(installer) {
       windowsHide: true,
     })
     child.unref()
+    return true
   } catch (e) {
     send('lucifer:update-error', { message: 'Could not start the installer' })
-    return
+    return false
   }
+}
+
+/**
+ * Install the downloaded update.
+ * options.mode = 'now' (default) or 'next-restart'.
+ * Never auto-quits while playback is active unless force === true.
+ */
+function installUpdate(options = {}) {
+  if (installing) return { ok: true, installing: true }
+  if (!pendingInstaller || !pendingReady || !fs.existsSync(pendingInstaller)) {
+    return { ok: false, error: 'No downloaded update is ready. Check for updates again.' }
+  }
+  const mode = options && options.mode === 'next-restart' ? 'next-restart' : 'now'
+  if (mode === 'next-restart') {
+    installOnQuit = true
+    send('lucifer:update-scheduled', { version: pendingReady.version || '', mode: 'next-restart' })
+    return { ok: true, scheduled: true, version: pendingReady.version || '' }
+  }
+  if (updateWatching && !(options && options.force === true)) {
+    return { ok: false, deferred: true, error: 'watching', message: 'Playback chal raha hai — update restart nahi kiya.' }
+  }
+  const started = spawnInstallerHelper(pendingInstaller)
+  if (!started) return { ok: false, error: 'Could not start the installer' }
+  installing = true
+  installOnQuit = false
   setTimeout(() => {
     try { app.quit() } catch { app.exit(0) }
   }, 700)
+  return { ok: true, installing: true, version: pendingReady.version || '' }
+}
+
+/** Called from main's will-quit hook. Spawns the installer only when the user
+ * chose "Install on next restart" during this session. */
+function installOnQuitIfReady() {
+  if (installing || !installOnQuit || !pendingInstaller || !pendingReady) return false
+  if (!fs.existsSync(pendingInstaller)) { installOnQuit = false; return false }
+  if (updateWatching) return false
+  const started = spawnInstallerHelper(pendingInstaller)
+  if (started) installing = true
+  return started
 }
 
 function startDownload() {
   if (downloading) return { ok: false, error: 'Download already in progress' }
+  if (pendingInstaller && pendingReady && fs.existsSync(pendingInstaller)) return { ok: true, ready: true }
   if (!pendingInfo) return { ok: false, error: 'No update is pending' }
   const info = pendingInfo
   downloading = true
-  downloadAndInstall(info).catch((e) => {
+  downloadOnly(info).catch((e) => {
     downloading = false
     send('lucifer:update-error', { message: String((e && e.message) || e) })
   }).then(() => {
@@ -284,4 +340,16 @@ function startDownload() {
   return { ok: true }
 }
 
-module.exports = { init, scheduleAutoCheck, check, dismiss, startDownload, publicInfo, getChannel, setChannel, autoInstallEnabled, setAutoInstall }
+function getState() {
+  return {
+    ready: pendingReady,
+    installerReady: !!(pendingInstaller && pendingReady && fs.existsSync(pendingInstaller)),
+    downloading,
+    installOnQuit,
+    waitingForRestart: installOnQuit,
+    watching: updateWatching,
+    current: app.getVersion(),
+  }
+}
+
+module.exports = { init, scheduleAutoCheck, check, dismiss, startDownload, installUpdate, installOnQuitIfReady, getState, setWatching, publicInfo, getChannel, setChannel, autoInstallEnabled, setAutoInstall }

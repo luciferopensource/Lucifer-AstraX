@@ -13,6 +13,7 @@ import android.graphics.drawable.Drawable;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -91,6 +92,8 @@ public class EpgGridView extends View {
     private final Paint cornerTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint channelNamePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint nowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint clockBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint clockTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint trianglePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tilePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fallbackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -101,6 +104,10 @@ public class EpgGridView extends View {
     private final Path tilePath = new Path();
     private final Path trianglePath = new Path();
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("h:mm a", Locale.US);
+    private final SimpleDateFormat clockFmt = new SimpleDateFormat("HH:mm", Locale.US);
+    private final ScaleGestureDetector scaleDetector;
+    private float minPxPerMinute, maxPxPerMinute, zoomFocusTime;
+    private boolean scaling;
 
     private int selectedRow = -1;
     private EpgRepository.Program selectedProgram;
@@ -125,13 +132,48 @@ public class EpgGridView extends View {
         channelCol = dp(100);
         rulerHeight = dp(34);
         pxPerMinute = dp(3.0f);
+        minPxPerMinute = dp(1.2f);
+        maxPxPerMinute = dp(12.0f);
         palette = Ui.palette(context);
         scroller = new OverScroller(context);
         velocity = VelocityTracker.obtain();
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScaleBegin(@NonNull ScaleGestureDetector detector) {
+                if (rows.isEmpty()) return false;
+                scaling = true;
+                dragging = false;
+                if (velocity != null) velocity.clear();
+                if (!scroller.isFinished()) scroller.abortAnimation();
+                zoomFocusTime = timeAtX(detector.getFocusX());
+                return true;
+            }
+
+            @Override
+            public boolean onScale(@NonNull ScaleGestureDetector detector) {
+                float next = Math.max(minPxPerMinute, Math.min(maxPxPerMinute, pxPerMinute * detector.getScaleFactor()));
+                if (Math.abs(next - pxPerMinute) < 0.0001f) return true;
+                pxPerMinute = next;
+                float focusX = detector.getFocusX();
+                double minutes = (zoomFocusTime - dayStart) / 60000.0;
+                scrollToF(focusX - channelCol - (float) (minutes * pxPerMinute), scrollYf);
+                invalidate();
+                return true;
+            }
+        });
+        scaleDetector.setQuickScaleEnabled(false);
         setFocusable(false);
         configurePaints();
     }
+
+    private long timeAtX(float x) {
+        float px = x - channelCol + scrollXf;
+        return dayStart + (long) (px / Math.max(0.001f, pxPerMinute) * 60000f);
+    }
+
+    /** Current timeline zoom in pixels per minute (used by UI tests / accessibility). */
+    public float zoomPpm() { return pxPerMinute; }
 
     private float dp(float v) { return v * density; }
     private float sp(float v) { return v * scaled; }
@@ -157,6 +199,12 @@ public class EpgGridView extends View {
         channelNamePaint.setTextSize(sp(8.8f));
         nowPaint.setColor(darkTheme ? 0xE6FFFFFF : 0xCC11151D);
         nowPaint.setStrokeWidth(dp(1.4f));
+        clockBgPaint.setColor(palette.accent);
+        clockBgPaint.setStyle(Paint.Style.FILL);
+        clockTextPaint.setColor(Color.WHITE);
+        clockTextPaint.setTextSize(sp(9.4f));
+        clockTextPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        clockTextPaint.setTextAlign(Paint.Align.CENTER);
         trianglePaint.setColor(darkTheme ? 0xFFFFFFFF : 0xFF11151D);
         trianglePaint.setStyle(Paint.Style.FILL);
         blockPaint.setStyle(Paint.Style.FILL);
@@ -562,6 +610,18 @@ public class EpgGridView extends View {
             }
             tick += 30L * 60000L;
         }
+        if (nowInDay && nx >= channelCol - dp(24) && nx <= w + dp(24)) {
+            // Live NOW clock pill: HH:mm directly above the now marker.
+            String nowLabel = clockFmt.format(new Date(now));
+            float tw = clockTextPaint.measureText(nowLabel);
+            float cw = tw + dp(12), ch = dp(16);
+            float cx = Math.max(channelCol + dp(2), Math.min(w - cw - dp(2), nx - cw / 2f));
+            float cy = dp(2);
+            rect.set(cx, cy, cx + cw, cy + ch);
+            canvas.drawRoundRect(rect, ch / 2f, ch / 2f, clockBgPaint);
+            Paint.FontMetrics cf = clockTextPaint.getFontMetrics();
+            canvas.drawText(nowLabel, cx + cw / 2f, cy + ch / 2f - (cf.ascent + cf.descent) / 2f, clockTextPaint);
+        }
         if (nowInDay && nx >= channelCol + dp(2) && nx <= w - dp(2)) {
             float half = dp(5f), top = rulerHeight - dp(9f);
             trianglePath.reset();
@@ -598,7 +658,27 @@ public class EpgGridView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (velocity == null) velocity = VelocityTracker.obtain();
-        switch (e.getActionMasked()) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) scaling = false;
+        // Pinch-to-zoom the timeline (1.2dp..12dp per minute) while keeping the
+        // programme under the pinch focus anchored in place.
+        scaleDetector.onTouchEvent(e);
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            scaling = true;
+            dragging = false;
+            velocity.clear();
+            if (!scroller.isFinished()) scroller.abortAnimation();
+            return true;
+        }
+        if (scaling || e.getPointerCount() > 1) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                scaling = false;
+                dragging = false;
+                recycleVelocity();
+            }
+            return true;
+        }
+        switch (action) {
             case MotionEvent.ACTION_DOWN:
                 if (!scroller.isFinished()) scroller.abortAnimation();
                 velocity.clear();

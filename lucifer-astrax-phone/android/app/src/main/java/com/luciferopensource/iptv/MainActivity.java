@@ -128,6 +128,24 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         // Catalogue refresh runs automatically on every launch/foreground from LuciferApp.
         if (!prefs.disclaimerAccepted()) disclaimer();
         AppUpdater.autoCheck(this, prefs);
+        maybeWhatsNew();
+    }
+
+    private void maybeWhatsNew() {
+        if (!prefs.disclaimerAccepted()) return;
+        String ver = BuildConfig.VERSION_NAME;
+        if (ver == null || ver.equals(prefs.whatsNewSeen())) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            try { if (!isFinishing()) Dialogs.whatsNewIfNeeded(this, prefs); } catch (Exception ignored) { }
+        }, 900);
+    }
+
+    private void toggleFavouriteWithUndo(String channelId, String channelName) {
+        boolean added = prefs.toggleFavourite(channelId);
+        render();
+        String msg = added ? ("Added to favourites" + (channelName == null || channelName.isEmpty() ? "" : ": " + channelName))
+                : ("Removed from favourites" + (channelName == null || channelName.isEmpty() ? "" : ": " + channelName));
+        Dialogs.snackbar(this, msg, "Undo", () -> { prefs.toggleFavourite(channelId); render(); });
     }
 
     private View header() {
@@ -183,6 +201,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
                     prefs.acceptDisclaimer();
                     render();
                     AppUpdater.autoCheck(this, prefs);
+                    maybeWhatsNew();
                 })
                 .show();
     }
@@ -465,8 +484,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         fav.setBackground(Ui.rounded(0x33FFFFFF, Ui.dp(this, 14)));
         fav.setOnClickListener(v -> {
             Ui.haptic(v);
-            prefs.toggleFavourite(c.id);
-            render();
+            toggleFavouriteWithUndo(c.id, c.name);
         });
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1f);
         flp.setMargins(Ui.dp(this, 10), 0, 0, 0);
@@ -584,9 +602,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
 
     @Override
     public void onFavourite(Channel c) {
-        prefs.toggleFavourite(c.id);
-        render();
-        Ui.toast(this, prefs.isFavourite(c.id) ? "Added to favourites" : "Removed from favourites");
+        toggleFavouriteWithUndo(c.id, c.name);
     }
 
     @Override
@@ -916,8 +932,7 @@ public class MainActivity extends BaseActivity implements ChannelRowAdapter.List
         fav.setBackground(Ui.tap(this, Ui.surface(this, Ui.dp(this, 16)), Ui.dp(this, 16)));
         fav.setOnClickListener(v -> {
             Ui.haptic(v);
-            prefs.toggleFavourite(c.id);
-            render();
+            toggleFavouriteWithUndo(c.id, c.name);
         });
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 0.8f);
         flp.setMargins(Ui.dp(this, 10), 0, 0, 0);

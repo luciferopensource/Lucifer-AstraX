@@ -42,7 +42,7 @@ public class AppearanceActivity extends BaseActivity {
     private static final String[] FAMILY_SHORT = {"SF Pro", "SF Mono", "SF Compact", "Mono"};
     private static final String[] STYLE_KEYS = {"normal", "semibold", "bold", "italic"};
     private static final String[] STYLE_LABELS = {"Normal", "SemiBold", "Bold", "Italic"};
-    private static final int[] SIZES = {85, 90, 95, 100, 105, 110, 115};
+    private static final int[] SIZES = {85, 90, 95, 100, 105, 110, 115, 125, 150};
     private static final String[] PACK_KEYS = {"chameleon", "classic", "auto", "winter", "spring", "monsoon", "festive", "summer", "kids"};
     private static final String[] PACK_LABELS = {"Chameleon Live", "Classic", "Auto seasonal", "Winter Frost", "Spring Bloom", "Monsoon Mist", "Festive Diya", "Summer Sunset", "Kids Sunny"};
     private static final String[] PACK_OPTIONS = {"Chameleon Live - player follows the channel logo", "Classic - original brand palette", "Auto seasonal - picks the current season", "Winter Frost", "Spring Bloom", "Monsoon Mist", "Festive Diya", "Summer Sunset", "Kids Sunny - playful sunshine theme"};
@@ -97,7 +97,7 @@ public class AppearanceActivity extends BaseActivity {
         addRow("Font Style", "Normal, SemiBold, Bold or Italic", styleLabel(),
                 v -> Dialogs.options(this, "Font Style", STYLE_LABELS, styleIndex(),
                         i -> { prefs.setFontStyle(STYLE_KEYS[i]); recreate(); }));
-        addRow("Font Size", "85% to 115%; the video canvas is never scaled", prefs.fontSize() + "%",
+        addRow("Font Size", "85% to 150% (125% / 150% accessibility presets); the video canvas is never scaled", prefs.fontSize() + "%",
                 v -> {
                     String[] items = new String[SIZES.length];
                     int sel = 3;
@@ -111,6 +111,11 @@ public class AppearanceActivity extends BaseActivity {
                 });
 
         addSection("Theme");
+        addRow("Colour-blind palette", "Blue / orange / yellow status colours (Okabe-Ito inspired) instead of red-green",
+                prefs.colourBlindSafe() ? "On" : "Off", v -> {
+                    prefs.setColourBlindSafe(!prefs.colourBlindSafe());
+                    recreate();
+                });
         addRow("Theme", "Channel logos and media artwork are never filtered",
                 prefs.isLight() ? "Light Mode" : "Dark Mode",
                 v -> Dialogs.options(this, "Theme", new String[]{"Dark Mode", "Light Mode"},

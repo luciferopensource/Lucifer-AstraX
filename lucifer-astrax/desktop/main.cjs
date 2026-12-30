@@ -110,6 +110,31 @@ if (!gotLock) {
   }
   updater.init({ getWindow: () => win })
 
+  // ----- Startup guard / Safe Mode + Crash Diagnostics -----
+  // A launch is "pending" until the renderer reports a healthy boot. If the
+  // app dies before that twice in a row, the next launch starts in Safe Mode
+  // (visual extras off) so a bad skin/motion setting cannot brick the app.
+  const startupGuardFile = () => path.join(app.getPath('userData'), 'startup-guard.json')
+  let startupGuard = { pending: false, failures: 0, starts: 0, safeMode: false, lastCrash: null, lastHealthyAt: 0, lastSafeModeAt: 0 }
+  try {
+    const savedGuard = JSON.parse(fs.readFileSync(startupGuardFile(), 'utf8'))
+    if (savedGuard && typeof savedGuard === 'object') startupGuard = Object.assign(startupGuard, savedGuard)
+  } catch { /* first run */ }
+  const saveStartupGuard = () => {
+    try {
+      fs.mkdirSync(path.dirname(startupGuardFile()), { recursive: true })
+      fs.writeFileSync(startupGuardFile(), JSON.stringify(startupGuard, null, 2), 'utf8')
+    } catch { /* ignore */ }
+  }
+  if (startupGuard.pending === true) startupGuard.failures = Math.max(0, Number(startupGuard.failures) || 0) + 1
+  else startupGuard.failures = 0
+  startupGuard.starts = (Number(startupGuard.starts) || 0) + 1
+  startupGuard.pending = true
+  let safeModeActive = startupGuard.failures >= 2
+  startupGuard.safeMode = safeModeActive
+  if (safeModeActive) startupGuard.lastSafeModeAt = Date.now()
+  saveStartupGuard()
+
   // Phone Remote & Sync LAN server (HTTP on the home network, see remote-server.cjs).
   let remoteServer = null
   const remoteClientsFile = () => path.join(app.getPath('userData'), 'remote-clients.json')
@@ -272,6 +297,12 @@ if (!gotLock) {
     })
     w.webContents.once('did-finish-load', () => {
       if (w === win) { try { updater.scheduleAutoCheck() } catch { /* updater is optional */ } }
+    })
+    w.webContents.on('render-process-gone', (_event, details) => {
+      try {
+        startupGuard.lastCrash = { at: Date.now(), reason: String((details && details.reason) || ''), exitCode: Number(details && details.exitCode) || 0 }
+        saveStartupGuard()
+      } catch { /* ignore */ }
     })
     return w
   }
@@ -854,6 +885,47 @@ if (!gotLock) {
     ipcMain.handle('lucifer:fetch-bytes', (_e, payload) => sources.fetchBytes(payload))
     ipcMain.handle('lucifer:proxy-fetch', (_e, payload) => sources.proxyFetch(payload))
     ipcMain.handle('lucifer:version', () => app.getVersion())
+    // Sync bridge so the preload can expose Safe Mode before overlay scripts boot.
+    ipcMain.on('lucifer:safe-mode', (event) => {
+      try {
+        event.returnValue = {
+          active: safeModeActive,
+          failures: Number(startupGuard.failures) || 0,
+          starts: Number(startupGuard.starts) || 0,
+          lastCrash: startupGuard.lastCrash || null,
+          lastHealthyAt: Number(startupGuard.lastHealthyAt) || 0,
+          lastSafeModeAt: Number(startupGuard.lastSafeModeAt) || 0,
+          version: app.getVersion(),
+        }
+      } catch { event.returnValue = { active: false, failures: 0, version: app.getVersion() } }
+    })
+    ipcMain.on('lucifer:safe-healthy', () => {
+      try {
+        // Renderer booted far enough to run UI: clear the crash streak for the
+        // next launch. Current launch stays in Safe Mode if it started there.
+        const changed = startupGuard.pending || startupGuard.failures || startupGuard.safeMode
+        startupGuard.pending = false
+        startupGuard.failures = 0
+        startupGuard.safeMode = false
+        startupGuard.lastHealthyAt = Date.now()
+        if (changed) saveStartupGuard()
+      } catch { /* ignore */ }
+    })
+    ipcMain.handle('lucifer:safe-mode-exit', () => {
+      try {
+        safeModeActive = false
+        startupGuard.pending = false
+        startupGuard.failures = 0
+        startupGuard.safeMode = false
+        saveStartupGuard()
+        return { ok: true }
+      } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    })
+    ipcMain.handle('lucifer:diagnostics-meta', () => ({
+      version: app.getVersion(), platform: process.platform, arch: process.arch, electron: process.versions.electron || '', node: process.versions.node || '',
+      safeMode: { active: safeModeActive, failures: Number(startupGuard.failures) || 0, starts: Number(startupGuard.starts) || 0, lastCrash: startupGuard.lastCrash || null, lastHealthyAt: Number(startupGuard.lastHealthyAt) || 0 },
+      userData: app.getPath('userData'),
+    }))
     ipcMain.handle('lucifer:update-channel-get', () => updater.getChannel())
     ipcMain.handle('lucifer:update-channel-set', (_e, channel) => updater.setChannel(channel))
     ipcMain.handle('lucifer:diagnose', async (_e, payload) => {
@@ -990,6 +1062,9 @@ if (!gotLock) {
     // Auto-update: manifest check, Later/Update UI in the overlay, download + silent install.
     ipcMain.handle('lucifer:check-updates', () => updater.check({ manual: true }))
     ipcMain.handle('lucifer:download-update', () => updater.startDownload())
+    ipcMain.handle('lucifer:install-update', (_e, options) => updater.installUpdate(options || {}))
+    ipcMain.handle('lucifer:update-state', () => updater.getState())
+    ipcMain.on('lucifer:update-activity', (_e, playing) => { try { updater.setWatching(!!playing) } catch { /* ignore */ } })
     ipcMain.on('lucifer:update-later', () => updater.dismiss())
 
     // Open the current stream in a native external player (mpv / VLC) without a shell.
@@ -1122,7 +1197,7 @@ if (!gotLock) {
 
     void sources.getSources(true).catch(() => {})
     createWindow()
-    app.on('will-quit', () => { try { if (remoteServer) remoteServer.stop() } catch (e) {} try { if (recording) finishRecording() } catch (e) {} })
+    app.on('will-quit', () => { try { updater.installOnQuitIfReady() } catch (e) {} try { if (remoteServer) remoteServer.stop() } catch (e) {} try { if (recording) finishRecording() } catch (e) {} })
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
   })
 

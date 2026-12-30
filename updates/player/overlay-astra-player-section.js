@@ -2376,12 +2376,15 @@
     closePanel: apClosePanel,
     showHud: apShowHud,
     hideHud: apHideHud,
+    setAspect: apSetAspect,
+    getAspect: function () { return pbPrefs.aspect || 'fit' },
     state: function () {
       return {
         panel: ap.panel,
         shell: !!(ap.shell && document.contains(ap.shell)),
         hudShown: !!(ap.hud && ap.hud.classList.contains('vs-show') && !ap.hud.classList.contains('hide')),
         switching: !!ap.switcher,
+        aspect: pbPrefs.aspect || 'fit',
       }
     },
   }

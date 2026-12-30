@@ -44,6 +44,47 @@ function healthLooksExpired(text) {
   const s = String(text == null ? '' : text).toLowerCase()
   return /expired|invalid|revoked|unauthor|forbidden|401|403|token|resolver key|rejected/.test(s)
 }
+// ---- Link expiry (feed token summary + per-link expiry helpers) -------------
+function healthIsTokenSource(uri) {
+  const s = String(uri || '').trim().replace(/^streambox:\/\/open\//i, '').replace(/\/$/, '')
+  return /^[0-9a-f]{32}$/i.test(s)
+}
+function healthExpiryFor(source, rec) {
+  const lib = window.__luciferLinkExpiry
+  rec = rec || {}
+  if (!lib) return { text: '', cls: '' }
+  const sum = rec.expiry && rec.expiry.total ? rec.expiry : null
+  if (sum) {
+    const st = lib.summaryStatus(sum)
+    return { text: lib.summaryText(sum, false), cls: st === 'valid' ? '' : (st === 'expired' ? 'bad' : 'warn') }
+  }
+  const uri = String((source && source.uri) || '')
+  if (healthIsTokenSource(uri)) return { text: lib.summaryText(null, true), cls: '' }
+  const inf = lib.info(uri, null)
+  if (inf.status !== 'none') return { text: 'Link expiry: ' + inf.text, cls: inf.status === 'valid' ? '' : (inf.status === 'expired' ? 'bad' : 'warn') }
+  if (rec.expiryAt) return { text: 'Expiry: no playlist token summary \u2014 per-channel tokens are shown in Stream Doctor.', cls: '' }
+  return { text: 'Expiry: no playlist token info yet \u2014 run Check sources.', cls: '' }
+}
+// Desktop loads feeds in the main process; merge their expiry summary into health.
+let healthDesktopMergeAt = 0
+function healthMergeDesktopExpiry(force) {
+  try {
+    const d = window.luciferDesktop
+    if (!d || typeof d.getSources !== 'function') return
+    const now = Date.now()
+    if (!force && now - healthDesktopMergeAt < 2500) return
+    healthDesktopMergeAt = now
+    Promise.resolve(d.getSources(false)).then((feeds) => {
+      if (!Array.isArray(feeds)) return
+      feeds.forEach((f) => {
+        if (!f || !f.id || !f.expiry || !f.expiry.total) return
+        const rec = healthGet(f.id) || {}
+        if (rec.expiry && rec.expiry.checkedAt === f.expiry.checkedAt) return
+        healthPatch(f.id, { expiry: f.expiry, expiryAt: Date.now() })
+      })
+    }).catch(() => { /* ignore */ })
+  } catch (e) { /* ignore */ }
+}
 function healthUpdate(id, patch) { return healthPatch(id, patch) }
 function healthFailSource(id, err, latencyMs, forceExpired) {
   if (!id) return
@@ -212,7 +253,20 @@ function healthInstallFetchObserver() {
       }
       const sid = healthSourceByToken(feedTok) || ('tok:' + feedTok)
       if (res && (res.status === 401 || res.status === 403)) healthFailSource(sid, 'Feed rejected (HTTP ' + res.status + ')', ms, true)
-      else if (res && res.ok) healthOkSource(sid, ms)
+      else if (res && res.ok) {
+        healthOkSource(sid, ms)
+        try {
+          const lib = window.__luciferLinkExpiry
+          if (lib && typeof res.clone === 'function') {
+            res.clone().text().then((txt) => {
+              try {
+                const sum = lib.summarizeFeed(txt)
+                if (sum && sum.total) healthPatch(sid, { expiry: sum, expiryAt: Date.now() })
+              } catch (e) { /* ignore */ }
+            }).catch(() => { /* ignore */ })
+          }
+        } catch (e) { /* ignore */ }
+      }
       else if (res) healthFailSource(sid, 'Feed HTTP ' + res.status, ms, false)
       return res
     }, (err) => {
@@ -352,6 +406,9 @@ function healthEnsureStyle() {
     '.vs-health-badge.warn{background:rgba(245,184,61,.2);color:var(--star)}',
     '.vs-health-stats{font-size:14px;color:var(--text2);margin-top:6px;line-height:1.4}',
     '.vs-health-err{font-size:13px;color:var(--live);margin-top:5px;line-height:1.35}',
+    '.vs-health-expiry{font-size:13px;color:var(--text2);margin-top:5px;line-height:1.35}',
+    '.vs-health-expiry.warn{color:var(--star)}',
+    '.vs-health-expiry.bad{color:var(--live)}',
     '.vs-health-row .acts{display:flex;gap:10px;margin-top:10px;align-items:center}',
     '.vs-health-row .btn{height:40px;line-height:40px;min-width:0;padding:0 16px;font-size:14px;border-radius:12px}',
     '.vs-health-row .hint{font-size:12px;color:var(--muted);flex:1}',
@@ -421,6 +478,12 @@ function healthRender() {
       + '  \u00b7  Last success: ' + healthFmtWhen(rec.lastSuccess)
       + (rec.lastFailure ? '  \u00b7  Last failure: ' + healthFmtWhen(rec.lastFailure) : '')
     row.appendChild(stats)
+    const exp = healthExpiryFor(s, rec)
+    if (exp.text) {
+      const expEl = document.createElement('div'); expEl.className = 'vs-health-expiry' + (exp.cls ? ' ' + exp.cls : '')
+      expEl.setAttribute('data-health-expiry', s.id); expEl.textContent = exp.text
+      row.appendChild(expEl)
+    }
     if (rec.error || rec.expired) {
       const err = document.createElement('div'); err.className = 'vs-health-err'
       err.textContent = (rec.expired ? 'Expired / rejected StreamBox ID: ' : 'Last error: ') + (rec.error || 'Replace this StreamBox ID')
@@ -447,7 +510,8 @@ function healthCheckAll() {
   const done = () => {
     healthChecking = false
     try { healthReconcileFromApp() } catch { /* ignore */ }
-    if (healthUi) healthRender()
+    try { healthMergeDesktopExpiry(true) } catch { /* ignore */ }
+    if (healthUi) setTimeout(healthRender, 700)
     try { toast('Source health updated') } catch { /* ignore */ }
   }
   try {
@@ -465,7 +529,7 @@ function openHealthDashboard() {
   dlg.className = 'dlg vs-health-dlg'
   const h = document.createElement('h3'); h.textContent = 'Source health'
   const lead = document.createElement('div'); lead.className = 'vs-health-lead'
-  lead.textContent = 'Latency, channel count, last success and expired StreamBox ID detection. Smart Source Failover tries the next source automatically when playback fails.'
+  lead.textContent = 'Latency, channel count, last success, link token expiry and expired StreamBox ID detection. Smart Source Failover tries the next source automatically when playback fails.'
   const summary = document.createElement('div'); summary.className = 'vs-health-lead'
   const list = document.createElement('div'); list.className = 'vs-health-list'
   const actions = document.createElement('div'); actions.className = 'vs-health-actions'
@@ -487,6 +551,7 @@ function openHealthDashboard() {
   try { window.__v.focus(closeBtn) } catch { /* ignore */ }
   bg.addEventListener('click', (ev) => { if (ev.target === bg) healthCloseDashboard(true) })
   healthReconcileFromApp()
+  healthMergeDesktopExpiry(true)
   healthRender()
   if (!healthSourceList().some((s) => healthGet(s.id))) healthCheckAll()
 }
@@ -538,6 +603,7 @@ document.addEventListener('keydown', (ev) => {
 setInterval(() => {
   try { healthReconcileFromApp() } catch { /* ignore */ }
   try { ensureHealthRow() } catch { /* ignore */ }
+  try { healthMergeDesktopExpiry(false) } catch { /* ignore */ }
 }, 1800)
 setTimeout(() => { try { healthReconcileFromApp() } catch { /* ignore */ } }, 5000)
 
@@ -550,5 +616,6 @@ window.__luciferSourceHealth = {
   check: healthCheckAll,
   report: window.__luciferSourceHealthReport,
   failoverTake: window.__luciferFailoverTake,
-  _test: { looksExpired: healthLooksExpired, badge: healthBadge, counts: healthCountsFromCatalog },
+  expiryFor: healthExpiryFor,
+  _test: { looksExpired: healthLooksExpired, badge: healthBadge, counts: healthCountsFromCatalog, expiryFor: healthExpiryFor, isTokenSource: healthIsTokenSource },
 }

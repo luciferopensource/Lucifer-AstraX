@@ -1,5 +1,6 @@
 package com.luciferopensource.iptv;
 
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -39,7 +40,8 @@ public class FavouritesActivity extends BaseActivity implements ChannelGridAdapt
     private RecyclerView grid;
     private ChannelGridAdapter adapter;
     private List<Channel> list = new ArrayList<>();
-    private TextView count, titleView, addBtn, empty;
+    private TextView count, titleView, addBtn, emptyTitle, emptySub;
+    private LinearLayout empty;
     private LinearLayout chipsRow;
     private HorizontalScrollView chipsScroll;
     private String mode = "all";
@@ -97,9 +99,35 @@ public class FavouritesActivity extends BaseActivity implements ChannelGridAdapt
         chipsScroll.addView(chipsRow);
         root.addView(chipsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        empty = Ui.text(this, "No favourites yet.\nUse the star on a channel card or the preview panel.", 14, ui.muted);
+        // Empty state with Lucifer AstraX art + quick actions.
+        empty = new LinearLayout(this);
+        empty.setOrientation(LinearLayout.VERTICAL);
         empty.setGravity(Gravity.CENTER);
-        empty.setPadding(Ui.dp(this, 24), Ui.dp(this, 60), Ui.dp(this, 24), Ui.dp(this, 24));
+        empty.setPadding(Ui.dp(this, 24), Ui.dp(this, 36), Ui.dp(this, 24), Ui.dp(this, 24));
+        ImageView emptyArt = new ImageView(this);
+        emptyArt.setImageResource(R.drawable.ic_splash_mark);
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(Ui.dp(this, 84), Ui.dp(this, 84));
+        artLp.gravity = Gravity.CENTER_HORIZONTAL;
+        empty.addView(emptyArt, artLp);
+        emptyTitle = Ui.text(this, "Abhi koi favourite nahi", 18, ui.text);
+        emptyTitle.setTypeface(emptyTitle.getTypeface(), Typeface.BOLD);
+        emptyTitle.setGravity(Gravity.CENTER);
+        emptyTitle.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+        empty.addView(emptyTitle);
+        emptySub = Ui.text(this, "Use the star on a channel card or the preview panel.", 13, ui.muted);
+        emptySub.setGravity(Gravity.CENTER);
+        emptySub.setLineSpacing(0, 1.1f);
+        empty.addView(emptySub);
+        LinearLayout emptyActions = new LinearLayout(this);
+        emptyActions.setOrientation(LinearLayout.HORIZONTAL);
+        emptyActions.setGravity(Gravity.CENTER);
+        emptyActions.setPadding(0, Ui.dp(this, 16), 0, 0);
+        emptyActions.addView(Ui.chip(this, "Browse channels", true, v -> startActivity(new Intent(this, BrowseActivity.class))));
+        TextView guideBtn = Ui.chip(this, "Open Guide", false, v -> startActivity(new Intent(this, EpgActivity.class)));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.leftMargin = Ui.dp(this, 8);
+        emptyActions.addView(guideBtn, glp);
+        empty.addView(emptyActions);
         root.addView(empty, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         grid = new RecyclerView(this);
@@ -258,7 +286,9 @@ public class FavouritesActivity extends BaseActivity implements ChannelGridAdapt
         }
         titleView.setText(heading);
         count.setText(Ui.fmtCount(list.size()) + (list.size() == 1 ? " channel" : " channels"));
-        empty.setText(emptyMsg);
+        String[] parts = emptyMsg.split("\n", 2);
+        emptyTitle.setText(parts[0]);
+        emptySub.setText(parts.length > 1 ? parts[1] : "Pick a channel and tap the star to save it here.");
         empty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
         grid.setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
         adapter.submitList(new ArrayList<>(list));
@@ -285,6 +315,9 @@ public class FavouritesActivity extends BaseActivity implements ChannelGridAdapt
             @Override public void onFavourite(Channel c) {
                 prefs.removeFavourite(c.id);
                 rebuild();
+                Dialogs.snackbar(FavouritesActivity.this, "Removed from favourites" + (c.name == null || c.name.isEmpty() ? "" : ": " + c.name), "Undo", () -> {
+                    try { if (!prefs.isFavourite(c.id)) prefs.toggleFavourite(c.id); rebuild(); } catch (Exception ignored) { }
+                });
             }
             @Override public void onHide(Channel c) {
                 prefs.setHidden(c.id, true);
@@ -295,18 +328,32 @@ public class FavouritesActivity extends BaseActivity implements ChannelGridAdapt
 
     @Override
     public void onFavourite(Channel channel) {
+        final String cid = channel.id;
+        final String cname = channel.name == null ? "" : channel.name;
         if ("folder".equals(mode)) {
             List<String> ids = prefs.favFolderIds(collectionId);
-            ids.remove(channel.id);
+            ids.remove(cid);
             prefs.setFavFolderIds(collectionId, ids);
+            rebuild();
+            Dialogs.snackbar(this, "Removed from folder" + (cname.isEmpty() ? "" : ": " + cname), "Undo", () -> {
+                try { if (!prefs.favFolderIds(collectionId).contains(cid)) prefs.toggleFavFolderChannel(collectionId, cid); rebuild(); } catch (Exception ignored) { }
+            });
         } else if ("group".equals(mode)) {
             List<String> ids = prefs.customGroupIds(collectionId);
-            ids.remove(channel.id);
+            ids.remove(cid);
             prefs.setCustomGroupIds(collectionId, ids);
+            rebuild();
+            Dialogs.snackbar(this, "Removed from collection" + (cname.isEmpty() ? "" : ": " + cname), "Undo", () -> {
+                try { if (!prefs.customGroupIds(collectionId).contains(cid)) prefs.toggleCustomGroupChannel(collectionId, cid); rebuild(); } catch (Exception ignored) { }
+            });
         } else {
-            prefs.toggleFavourite(channel.id);
+            boolean was = prefs.isFavourite(cid);
+            prefs.toggleFavourite(cid);
+            rebuild();
+            Dialogs.snackbar(this, (was ? "Removed from favourites" : "Added to favourites") + (cname.isEmpty() ? "" : ": " + cname), "Undo", () -> {
+                try { prefs.toggleFavourite(cid); rebuild(); } catch (Exception ignored) { }
+            });
         }
-        rebuild();
     }
 
     @Override

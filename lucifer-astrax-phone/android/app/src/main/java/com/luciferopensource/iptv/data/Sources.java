@@ -20,6 +20,7 @@ public final class Sources {
     public static final String PLUGX_STB_OTT_ID = "plugx-stb-ott";
     public static final String PLUGX_STB_TIVIMATE_ID = "plugx-stb-tivimate";
     public static final String PLUGX_SONY_ID = "plugx-sonyliv";
+    public static final String PLUGX_HOTSTAR_ID = "plugx-hotstar";
     public static final String AIRTEL_ID = "airtel-digital";
     public static final String ZEE_ID = "zee-network";
 
@@ -29,6 +30,7 @@ public final class Sources {
     public static final String DEFAULT_PLUGX_STB_OTT_URI = "https://premiumplugx.live/stb/playlist.php";
     public static final String DEFAULT_PLUGX_STB_TIVIMATE_URI = "https://stb.premiumplugx.net/";
     public static final String DEFAULT_PLUGX_SONY_URI = "https://premiumplugx.com/sony2/playlist.php?m3u";
+    public static final String DEFAULT_PLUGX_HOTSTAR_URI = "https://premiumplugx.com/notimp/hot/sutu.php?playlist=1";
     public static final String DEFAULT_AIRTEL_URI = "streambox://open/545a22f02c227ace98af6ea7c5ca8ad9";
     public static final String DEFAULT_ZEE_URI = "streambox://open/ce1698e8ddbe13ce6bb31899df3110a7";
 
@@ -43,6 +45,7 @@ public final class Sources {
         list.add(new SourceConfig(PLUGX_STB_OTT_ID, "JIO STB \u2013 NS Player & OTT Navigator", DEFAULT_PLUGX_STB_OTT_URI));
         list.add(new SourceConfig(PLUGX_STB_TIVIMATE_ID, "JIO TV+ STB \u2013 TiviMate", DEFAULT_PLUGX_STB_TIVIMATE_URI));
         list.add(new SourceConfig(PLUGX_SONY_ID, "SonyLiv Playlist", DEFAULT_PLUGX_SONY_URI));
+        list.add(new SourceConfig(PLUGX_HOTSTAR_ID, "Hotstar Digital Playlist", DEFAULT_PLUGX_HOTSTAR_URI));
         list.add(new SourceConfig(AIRTEL_ID, "Airtel Digital", DEFAULT_AIRTEL_URI));
         list.add(new SourceConfig(ZEE_ID, "Zee Network", DEFAULT_ZEE_URI));
         return Collections.unmodifiableList(list);
@@ -91,6 +94,30 @@ public final class Sources {
                     out.add(at >= 0 ? at + 1 : out.size(), new SourceConfig(d.id, d.name, d.uri));
                 }
             }
+        }
+        return out;
+    }
+
+    /**
+     * 2.8.2 playlist update: adds the built-in Hotstar Digital Playlist once. Custom names,
+     * replaced links, user-removed built-ins and other custom sources stay untouched.
+     */
+    public static List<SourceConfig> withPlugxHotstar(List<SourceConfig> current) {
+        List<SourceConfig> out = new ArrayList<>();
+        if (current != null) for (SourceConfig s : current) if (s != null) out.add(s);
+        SourceConfig target = null;
+        for (SourceConfig d : defaults()) {
+            if (PLUGX_HOTSTAR_ID.equals(d.id)) { target = d; break; }
+        }
+        if (target == null) return out;
+        boolean present = false;
+        for (SourceConfig s : out) {
+            if (s.id.equals(target.id) || s.uri.equalsIgnoreCase(target.uri)) { present = true; break; }
+        }
+        if (!present) {
+            int at = -1;
+            for (int i = 0; i < out.size(); i++) if (out.get(i).id.startsWith("plugx-")) at = i;
+            out.add(at >= 0 ? at + 1 : out.size(), new SourceConfig(target.id, target.name, target.uri));
         }
         return out;
     }

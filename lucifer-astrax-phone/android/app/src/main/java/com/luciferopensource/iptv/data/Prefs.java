@@ -59,6 +59,13 @@ public final class Prefs {
             if (!sameSources(before, updated)) saveSources(updated);
             plain.edit().putBoolean("sourcesPlugxV2", true).apply();
         }
+        // 2.8.2 playlist update: add the built-in Hotstar Digital Playlist once.
+        if (!plain.getBoolean("sourcesPlugxV3", false)) {
+            List<SourceConfig> before = sources();
+            List<SourceConfig> updated = Sources.withPlugxHotstar(before);
+            if (!sameSources(before, updated)) saveSources(updated);
+            plain.edit().putBoolean("sourcesPlugxV3", true).apply();
+        }
         Sources.setAll(sources());
         ensureProfiles();
     }
@@ -695,6 +702,10 @@ public final class Prefs {
 
     public String doctorLast() { return plain.getString("doctorLast", ""); }
     public void setDoctorLast(String msg) { plain.edit().putString("doctorLast", msg == null ? "" : msg).apply(); }
+
+    /** Version whose "What's New" sheet has already been shown on this phone. */
+    public String whatsNewSeen() { return plain.getString("whatsNewSeen", ""); }
+    public void setWhatsNewSeen(String version) { plain.edit().putString("whatsNewSeen", version == null ? "" : version).apply(); }
 
     public void setLastPlayed(String json) {
         plain.edit().putString("lastPlayed", json == null ? "" : json).apply();
@@ -1645,5 +1656,122 @@ public final class Prefs {
 
     public void setLargeText(boolean enabled) {
         setFontSize(enabled ? 125 : 100);
+    }
+
+    // ---- Next-Gen phone parity: colour-blind-safe palette, local watch stats, per-channel memory ----
+    public boolean colourBlindSafe() {
+        return plain.getBoolean("cbSafe", false);
+    }
+
+    public void setColourBlindSafe(boolean enabled) {
+        plain.edit().putBoolean("cbSafe", enabled).apply();
+    }
+
+    /** Adds watched seconds / estimated bytes to the device-only watch stats. */
+    public void addWatchStat(String id, String name, int addSec, long addBytes) {
+        if (id == null || id.isEmpty() || addSec <= 0) return;
+        try {
+            JSONObject root = new JSONObject(plain.getString("watchStats", "{}"));
+            JSONObject channels = root.optJSONObject("channels");
+            if (channels == null) channels = new JSONObject();
+            JSONObject e = channels.optJSONObject(id);
+            if (e == null) e = new JSONObject();
+            if (name != null && !name.isEmpty()) e.put("name", name);
+            e.put("sec", e.optInt("sec", 0) + addSec);
+            e.put("bytes", e.optLong("bytes", 0L) + Math.max(0L, addBytes));
+            channels.put(id, e);
+            // keep at most 60 channels (drop the smallest watch time)
+            if (channels.length() > 60) {
+                String drop = null;
+                int min = Integer.MAX_VALUE;
+                java.util.Iterator<String> it = channels.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    int sec = channels.optJSONObject(k) == null ? 0 : channels.optJSONObject(k).optInt("sec", 0);
+                    if (sec < min) { min = sec; drop = k; }
+                }
+                if (drop != null) channels.remove(drop);
+            }
+            root.put("totalSec", root.optInt("totalSec", 0) + addSec);
+            root.put("totalBytes", root.optLong("totalBytes", 0L) + Math.max(0L, addBytes));
+            root.put("channels", channels);
+            plain.edit().putString("watchStats", root.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    public JSONObject watchStats() {
+        try { return new JSONObject(plain.getString("watchStats", "{}")); } catch (Exception e) { return new JSONObject(); }
+    }
+
+    public void resetWatchStats() {
+        plain.edit().remove("watchStats").apply();
+    }
+
+    /** Human-readable summary lines for the Watch stats dialog. */
+    public String[] watchStatsSummary() {
+        JSONObject root = watchStats();
+        int totalSec = root.optInt("totalSec", 0);
+        long totalBytes = root.optLong("totalBytes", 0L);
+        JSONObject ch = root.optJSONObject("channels");
+        int tracked = ch == null ? 0 : ch.length();
+        List<String> lines = new ArrayList<>();
+        lines.add("Total watch time: " + watchDur(totalSec));
+        lines.add("Data usage (\u2248 estimated): " + watchBytes(totalBytes));
+        lines.add("Channels tracked: " + tracked);
+        if (ch != null) {
+            List<String> names = new ArrayList<>();
+            List<Integer> secs = new ArrayList<>();
+            java.util.Iterator<String> it = ch.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                JSONObject e = ch.optJSONObject(k);
+                if (e == null) continue;
+                names.add(e.optString("name", k));
+                secs.add(e.optInt("sec", 0));
+            }
+            for (int i = 0; i < secs.size(); i++) for (int j = i + 1; j < secs.size(); j++) {
+                if (secs.get(j) > secs.get(i)) { int ts = secs.get(i); secs.set(i, secs.get(j)); secs.set(j, ts); String tn = names.get(i); names.set(i, names.get(j)); names.set(j, tn); }
+            }
+            int max = Math.min(5, names.size());
+            for (int i = 0; i < max; i++) lines.add("  " + (i + 1) + ". " + names.get(i) + " \u2014 " + watchDur(secs.get(i)));
+        }
+        return lines.toArray(new String[0]);
+    }
+
+    private static String watchDur(int sec) {
+        int h = sec / 3600, m = (sec % 3600) / 60;
+        if (h > 0) return h + "h " + m + "m";
+        if (m > 0) return m + "m";
+        return sec + "s";
+    }
+
+    private static String watchBytes(long b) {
+        if (b >= 1073741824L) return String.format(Locale.US, "%.2f GB", b / 1073741824.0);
+        if (b >= 1048576L) return String.format(Locale.US, "%.1f MB", b / 1048576.0);
+        if (b >= 1024L) return Math.round(b / 1024.0) + " KB";
+        return b + " B";
+    }
+
+    /** Per-channel memory string "volume;muted;aspect;speed" or null when not saved. */
+    public float[] channelMem(String id) {
+        if (id == null || id.isEmpty()) return null;
+        String s = plain.getString("chmem." + id, "");
+        if (s == null || s.isEmpty()) return null;
+        String[] p = s.split(";");
+        if (p.length < 4) return null;
+        try { return new float[] { Float.parseFloat(p[0]), Float.parseFloat(p[1]), Float.parseFloat(p[2]), Float.parseFloat(p[3]) }; } catch (Exception e) { return null; }
+    }
+
+    public void saveChannelMem(String id, int volume, boolean muted, int aspect, float speed) {
+        if (id == null || id.isEmpty()) return;
+        try { plain.edit().putString("chmem." + id, volume + ";" + (muted ? 1 : 0) + ";" + aspect + ";" + speed).apply(); } catch (Exception ignored) { }
+    }
+
+    public void clearChannelMem() {
+        try {
+            SharedPreferences.Editor ed = plain.edit();
+            for (String k : plain.getAll().keySet()) if (k.startsWith("chmem.")) ed.remove(k);
+            ed.apply();
+        } catch (Exception ignored) { }
     }
 }
