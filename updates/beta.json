@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-30T14:41:25.527Z",
+  "updatedAt": "2026-12-30T15:08:04.028Z",
   "repo": "luciferopensource/Lucifer-AstraX",
-  "releaseNotes": "Lucifer AstraX 2.8.4 (Windows) / TV 0.18.4 (Android TV, LG webOS, Samsung Tizen) / phone 2.8.3 (code 55) - iOS-style slide switches on every platform + Remote Keys legend fix.\n\n- iOS-STYLE SLIDE SWITCHES: Settings ke saare On/Off functions ab iOS jaise slide switches hain (green #34C759 ON, gray OFF, white knob slide animation; tap ya drag). Phone native screens (Settings, Appearance, Parental Lock, Reminders auto-switch, Player gestures/Playback dialogs) me naya IosSwitch; desktop/TV overlay me Settings rows + Chameleon, Appearance/Reduce motion, Liquid Glass, Playback, Labs, Parental, NextGen, Family/TV controls aur QuickWins toggles sab restyled.\n- REMOTE KEYS LEGEND FIX: the Remote Keys button legend collapsed into one stacked row because of the app .row CSS + motion stagger class collision (Home/Remote Keys glitch, looked like a hang); now a readable 2-column panel, Back/Remote Keys closes it.\n- Hotstar Digital Playlist built-in + Next-Gen Suite stay. Verified on a real LG webOS TV 0.18.4 (iOS switches, Remote Keys legend, core TV suite); phone APK 2.8.3/55 built with the same release keystore. Limits: physical phone/Tizen/Android TV hardware not tested; DRM/ClearKey/DASH/encrypted-HLS recording blocked; Windows installer + Tizen WGT unsigned.",
+  "releaseNotes": "Lucifer AstraX 2.8.5 (Windows) / TV 0.18.5 (Android TV, LG webOS, Samsung Tizen) / phone 2.8.3 (code 55, unchanged APK) - Player HUD layout + Remote Keys placement fix (iOS-style slide switches stay).\n\n- PLAYER HUD LAYOUT: Top-right me Watch Party pill aur circular buttons (PiP/Fullscreen/Close) ek hi jagah anchored the, isliye overlap ho rahe the. Ab duplicate party circle hidden, Watch Party pill + 4 action circles + clock/source badge alag-alag spaced hain. Top-left Fix My Stream / Doctor / CH+ / CH- / Last / Keypad bhi clean group me hain.\n- REMOTE KEYS BUTTON: player khulte hi bottom-left Remote Keys pill hide ho jata hai (player controls ke upar nahi aata); Home par Recent channels strip khuli ho to button + legend uske upar shift ho jate hain. Legend 2-column panel, Back/Remote Keys se band.\n- iOS-style slide switches (phone 2.8.3 + TV/desktop 0.18.5/2.8.5) aur Hotstar Digital Playlist / Next-Gen Suite sab included. Real LG webOS TV 0.18.5 par verify kiya. Limits: phone/Tizen/Android TV hardware not tested this cycle; DRM/ClearKey/DASH/encrypted-HLS recording blocked; Windows installer + Tizen WGT unsigned.",
   "platforms": {
     "android": {
       "versionName": "2.8.3",
@@ -14,41 +14,41 @@
       "notes": "Lucifer AstraX 2.8.3 for Android (com.luciferopensource.iptv, versionCode 55) - iOS-style slide switches + Hotstar Digital Playlist:\n- iOS-STYLE SLIDE SWITCHES (native IosSwitch view): Settings ke saare On/Off rows ab green (#34C759) / gray track wale slide switches hain - Auto-rotate player, Data saver, Wi-Fi only, Larger text, High contrast, Captions on by default, Dynamic colour, Haptic feedback, Edge-to-edge, Hero motion, Colour-blind palette. Appearance screen (Colour-blind, Dynamic colour, Haptics, Edge-to-edge, Hero motion, Liquid Glass), Parental Lock rows, Reminders auto-switch row, Player gestures dialog aur Playback & buffer / Player engine (Auto-fallback) dialogs bhi iOS switches use karte hain. Tap ya horizontal drag se on/off + smooth slide animation; row ke kisi bhi hisse par tap bhi kaam karta hai.\n- BUILT-IN HOTSTAR DIGITAL PLAYLIST stays: fresh installs get it in defaults; existing profiles migrated once via sourcesPlugxV3 without duplicates/custom loss.\n- Includes 2.8.2 Next-Gen native phone parity (font sizes, colour-blind palette, watch stats, M3U cleanup, per-channel memory, Guide Quick Info). DRM/ClearKey/DASH/encrypted-HLS download/recording blocked; physical phone hardware not tested this cycle."
     },
     "windows": {
-      "version": "2.8.4",
-      "versionName": "2.8.4",
+      "version": "2.8.5",
+      "versionName": "2.8.5",
       "file": "Lucifer-AstraX-Desktop-x64.exe",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Desktop-x64.exe",
-      "sha256": "b882e2b3e368b0f894c5476cefa4973e4ba76b749e469cb84e62c98179721e6a",
-      "size": 122807949,
-      "notes": "Lucifer AstraX 2.8.4 for Windows - iOS-style slide switches + Remote Keys legend fix (TV/desktop overlay):\n- iOS-STYLE SLIDE SWITCHES: Settings/Appearance (Who's watching, Reduce motion, Liquid Glass), Playback (Auto-reconnect, Captions), Chameleon & Ambient rows (Chameleon Glass / Ambient / Now Playing), NextGen switches, Lucifer Labs + Parental toggles, Family / TV & Desktop Controls and QuickWins accessibility toggles - all now use the iOS look (green #34C759 ON, gray OFF, white sliding knob). Desktop/TV pointer par switch ko drag karke bhi on/off kar sakte hain; Settings rows me purana \"On/Off\" text ab switch hai.\n- REMOTE KEYS LEGEND FIX: the Remote Keys button legend used to collapse into one stacked row due to the app channel-row CSS + motion stagger class collision (looked like a Home/Remote Keys glitch or hang). Now a proper 2-column panel with title/hint, rows static, motion pack ignores the legend; Back (461/Esc) or the button closes it.\n- Keeps built-in Hotstar Digital Playlist + 2.8.2 Next-Gen Suite. Windows installer unsigned; DRM/ClearKey/DASH/encrypted-HLS recording blocked. Verified with Electron dev tests (iOS switches + legend) and NextGen 61/61."
+      "sha256": "c8f1ec135275c3868224aa1358c211b5d9410737d6912795d987963b9fb80ebc",
+      "size": 122808019,
+      "notes": "Lucifer AstraX 2.8.5 for Windows - Player HUD spacing + Remote Keys placement fixes (iOS-style slide switches stay):\n- PLAYER HUD LAYOUT FIX: Watch Party pill systematically overlapped the top-right circular action buttons (party/external/PiP/fullscreen/close) because both were anchored right:42px; duplicate party circle removed, Watch Party pill now sits at right:282px with a 14px gap before the 4 remaining circles, and clock + source badge move to right:440px so nothing overlaps. Tuner group (CH+ / CH- / Last / Keypad) sits cleanly at left:260px after Fix My Stream + Doctor. Verified on the real TV error/player HUD.\n- REMOTE KEYS BUTTON: hidden while the player screen is open (no longer covers player controls), and on Home it shifts up above the Recent channels strip when open; legend panel also moves with it. Still a 2-column panel closed by Back / Remote Keys.\n- Keeps iOS-style slide switches (Chameleon, Appearance, Reduce motion, Liquid Glass, Playback, Labs, Parental, NextGen, Family/TV controls, QuickWins). Windows installer unsigned; DRM/ClearKey/DASH/encrypted-HLS recording blocked."
     },
     "androidtv": {
-      "version": "0.18.4",
-      "versionName": "0.18.4",
-      "versionCode": 1804,
+      "version": "0.18.5",
+      "versionName": "0.18.5",
+      "versionCode": 1805,
       "file": "Lucifer-AstraX-AndroidTV.apk",
       "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-AndroidTV.apk",
-      "sha256": "994a37b5b6eca960c8bb22f482bf1d4d042f59327bc62056bb7e14317c89feae",
-      "size": 7477517,
-      "notes": "Lucifer AstraX 0.18.4 for Android TV (package com.lucifer.tv, versionName 0.18.4, versionCode 1804, same debug signing key and data):\n- iOS-STYLE SLIDE SWITCHES in the shared TV web overlay (Settings rows, Chameleon, Appearance/Reduce motion, Playback, Liquid Glass, Labs, Parental, NextGen, Family/TV controls, QuickWins).\n- REMOTE KEYS legend collapse/glitch fixed (2-column panel; Back closes). Shared changes verified on a real LG webOS TV.\n- Chrome-52 downleveled web assets, built with Gradle debug key; built-in Hotstar Digital Playlist + v7 migration unchanged. Not installed on Android TV hardware this cycle; DRM/ClearKey/DASH/encrypted-HLS recording blocked."
+      "sha256": "59a86e5db422f25cdea9f689a6ff4ac8bb6618781b1a952411f14709b2bad291",
+      "size": 7477984,
+      "notes": "Lucifer AstraX 0.18.5 for Android TV (package com.lucifer.tv, versionName 0.18.5, versionCode 1805, same debug signing key and data):\n- PLAYER HUD LAYOUT FIX: Watch Party pill / clock / source badge / circular action buttons now spaced without overlap; duplicate party circle hidden; top-left controls grouped cleanly.\n- REMOTE KEYS BUTTON: hidden in player, moved above Recent channels strip on Home; legend 2-column panel + Back closes. iOS-style slide switches stay.\n- Chrome-52 downleveled web assets, built with Gradle debug key; built-in Hotstar Digital Playlist + v7 migration unchanged. Not installed on Android TV hardware this cycle; DRM/ClearKey/DASH/encrypted-HLS recording blocked."
     },
     "webos": {
-      "version": "0.18.4",
-      "versionName": "0.18.4",
-      "file": "Lucifer-AstraX-webOS-0.18.4.ipk",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.18.4.ipk",
-      "sha256": "cf7c99bf9864778c28fb20b358f618f2ac4429c50e18d767c3e61a5f1d0ca036",
-      "size": 930560,
-      "notes": "Lucifer AstraX 0.18.4 for LG webOS TV (package com.luciferopensource.iptv.webos, helper 0.18.4, same package ID/data):\n- iOS-STYLE SLIDE SWITCHES on TV: Settings rows (Chameleon, Appearance/Reduce motion, Liquid Glass, Playback), Lucifer Labs, Parental, NextGen switches, Family/TV controls and QuickWins toggles now look and behave like iOS switches (green ON, gray OFF, white sliding knob; remote OK toggles).\n- REMOTE KEYS FIX: the bottom-left Remote Keys legend was collapsing into one stacked row (Home/Remote Keys glitch) due to app .row + motion stagger class collision; now a clean 2-column panel with title/hint; Back (461) or Remote Keys closes it.\n- Built-in Hotstar Digital Playlist + v7 migration and the NextGen Suite stay. Verified on a real LG webOS TV. DRM/ClearKey/DASH/encrypted-HLS recording blocked; Tizen WGT/Windows installer unsigned."
+      "version": "0.18.5",
+      "versionName": "0.18.5",
+      "file": "Lucifer-AstraX-webOS-0.18.5.ipk",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-webOS-0.18.5.ipk",
+      "sha256": "232149c34e5182c73f29862965738880d86fb5661cafd878bd2f79eaa82c8927",
+      "size": 930820,
+      "notes": "Lucifer AstraX 0.18.5 for LG webOS TV (package com.luciferopensource.iptv.webos, helper 0.18.5, same package ID/data):\n- PLAYER HUD LAYOUT FIX: Watch Party pill ab top-right action circles (PiP/Fullscreen/Close) aur clock/Free TV badge ke saath properly spaced hai (koi overlap nahi); duplicate party circle hidden; Fix My Stream/Doctor aur CH+/CH-/Last/Keypad groups clean.\n- REMOTE KEYS BUTTON FIX: player me bottom-left Remote Keys button hide (player controls overlap nahi), Home par Recent channels strip khuli ho to button + legend strip ke upar shift. Legend 2-column panel, Back (461) closes.\n- iOS-style slide switches + built-in Hotstar Digital Playlist + v7 migration + Next-Gen Suite stay. Verified on a real LG webOS TV. DRM/ClearKey/DASH/encrypted-HLS recording blocked; Tizen WGT/Windows installer unsigned."
     },
     "tizen": {
-      "version": "0.18.4",
-      "versionName": "0.18.4",
-      "file": "Lucifer-AstraX-Tizen-0.18.4.wgt",
-      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.18.4.wgt",
-      "sha256": "1fb513542d33f45bdf6a7060872dc3fc7de60a44208c86977232e38bc622f459",
-      "size": 1157344,
-      "notes": "Lucifer AstraX 0.18.4 for Samsung Tizen TV (unsigned WGT, package LuciferOpenSrc.LuciferTV; sign with your own certificate):\n- iOS-STYLE SLIDE SWITCHES in the shared TV overlay (Settings rows, Chameleon, Appearance/Reduce motion, Playback, Liquid Glass, Labs, Parental, NextGen, Family/TV controls, QuickWins).\n- REMOTE KEYS legend collapse/glitch fixed (2-column panel; Back closes). Shared changes verified on a real LG webOS TV.\n- Built-in Hotstar Digital Playlist + v7 migration unchanged. Built on PC; not installed on Tizen hardware; DRM/ClearKey/DASH/encrypted-HLS recording blocked."
+      "version": "0.18.5",
+      "versionName": "0.18.5",
+      "file": "Lucifer-AstraX-Tizen-0.18.5.wgt",
+      "url": "https://github.com/luciferopensource/Lucifer-AstraX/releases/latest/download/Lucifer-AstraX-Tizen-0.18.5.wgt",
+      "sha256": "06f11d3d17be28397a89c1371636f9532970b4d9021533c356590411fce3081b",
+      "size": 1157741,
+      "notes": "Lucifer AstraX 0.18.5 for Samsung Tizen TV (unsigned WGT, package LuciferOpenSrc.LuciferTV; sign with your own certificate):\n- PLAYER HUD LAYOUT FIX: Watch Party pill / clock / source badge / circular action buttons now spaced without overlap; duplicate party circle hidden; top-left controls grouped cleanly.\n- REMOTE KEYS BUTTON: hidden in player, moved above Recent channels strip on Home; legend 2-column panel + Back closes. iOS-style slide switches stay.\n- Built-in Hotstar Digital Playlist + v7 migration unchanged. Built on PC; not installed on Tizen hardware; DRM/ClearKey/DASH/encrypted-HLS recording blocked."
     }
   }
 }

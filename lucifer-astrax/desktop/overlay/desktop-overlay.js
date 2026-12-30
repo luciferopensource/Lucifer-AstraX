@@ -27046,12 +27046,12 @@ try {
   /* What's New sheet */
   var WN = [
     ['???', 'iOS-style slide switches ? Settings ke On/Off rows ab green/gray slider switch hain: tap ya drag karke on/off, white knob smooth slide hota hai (Windows, Android TV, webOS, Tizen + phone).'],
-    ['??', 'Phone: Settings, Appearance, Parental Lock, Reminders auto-switch aur Player gestures / Playback dialogs me naya IosSwitch (drag support + animation).'],
-    ['??', 'TV/Desktop: Chameleon, Appearance & Reduce Motion, Playback, Lucifer Labs, NextGen, Family/TV controls, Liquid Glass aur QuickWins toggles sab iOS style me.'],
-    ['??', 'Remote Keys button fix ? legend pehle ek row me collapse ho kar Home/Remote Keys overlay jaisa glitch karta tha; ab poora 2-column panel, Back ya Remote Keys button se band.'],
-    ['??', 'Hotstar Digital Playlist built-in + Next-Gen Suite features continue; DRM/ClearKey/DASH/encrypted-HLS recording stays blocked.'],
+    ['??', 'Player HUD layout fix ? Watch Party pill ab top-right circular actions (PiP, fullscreen, close) ke upar overlap nahi karta; clock + source badge, Watch Party aur action buttons properly spaced hain.'],
+    ['??', 'Remote Keys button ab player me bottom controls ke upar nahi aata (player me hidden), aur Home par Recent channels strip khuli ho to uske upar shift hota hai; legend bhi clean 2-column panel.'],
+    ['??', 'Phone 2.8.3 me naya native IosSwitch: Settings, Appearance, Liquid Glass, Parental Lock, Reminders auto-switch, Player gestures aur Playback/Engine dialogs me.',],
+    ['??', 'Hotstar Digital Playlist built-in + Next-Gen Suite continue; DRM/ClearKey/DASH/encrypted-HLS recording stays blocked.'],
   ]
- function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
+function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
   function openWhatsNew(force) {
     css()
     if (document.querySelector('.vs-fb-whatsnew-bg')) return true
@@ -27158,6 +27158,13 @@ try {
       '.vs-tv-legend .k{display:inline-flex;align-items:center;justify-content:center;min-width:42px;height:32px;padding:0 9px;border-radius:9px;font-weight:850;font-size:14px;color:#04141a;background:#e7edf7;flex:none;white-space:nowrap}',
       '.vs-tv-legend .k.red{background:#ff3b4f;color:#fff}.vs-tv-legend .k.green{background:#31d67b;color:#04141a}.vs-tv-legend .k.yellow{background:#ffd23f;color:#2a2100}.vs-tv-legend .k.blue{background:#4d8dff;color:#fff}',
       '.vs-tv-legend .t{font-size:16px;font-weight:750;line-height:1.2;color:#f2f5fa}',
+      '.vs-tv-legend-btn.vs-tv-legend-hidden{display:none!important}',
+      /* Astra player top HUD spacing: keep meta, Watch Party pill and circular actions from overlapping */
+      '.vs-ap .vs-ap-actions{right:42px!important;gap:14px!important}',
+      '.vs-ap .vs-ap-actions [data-ap-key="party"]{display:none!important}',
+      '.vs-ap .vs-party-hud{right:282px!important;top:27px!important;z-index:6!important}',
+      '.vs-ap .vs-ap-topmeta{right:440px!important;top:31px!important}',
+      '.vs-ap .vs-ap-tuner-group{left:260px!important}',
     ].join('\n')
     document.head.appendChild(st)
   }
@@ -27280,6 +27287,27 @@ try {
       if (rr[i].classList.contains('vs-mv-stagger')) rr[i].classList.remove('vs-mv-stagger')
     }
     l.classList.toggle('on', !!legendOpen)
+    placeLegendUi()
+  }
+  function placeLegendUi() {
+    var b = document.querySelector('.vs-tv-legend-btn'); if (!b) return
+    var l = document.querySelector('.vs-tv-legend')
+    var inPlayer = !!document.querySelector('.screen.player')
+    if (inPlayer) {
+      b.classList.add('vs-tv-legend-hidden')
+      if (legendOpen) { legendOpen = false; try { localStorage.setItem(LEG_KEY, '0') } catch (e) { } }
+      if (l) l.classList.remove('on')
+      return
+    }
+    b.classList.remove('vs-tv-legend-hidden')
+    var bottom = 22, h = window.innerHeight || 1080
+    var rec = document.querySelector('.vs-recents-sec')
+    if (rec && rec.offsetWidth) {
+      var rr = rec.getBoundingClientRect()
+      if (rr.height > 0 && rr.top < h) bottom = Math.max(22, Math.round(h - rr.top + 10))
+    }
+    b.style.bottom = bottom === 22 ? '' : bottom + 'px'
+    if (l) l.style.bottom = (bottom + 54) + 'px'
   }
   function toggleLegend(v) { legendOpen = typeof v === 'boolean' ? v : !legendOpen; try { localStorage.setItem(LEG_KEY, legendOpen ? '1' : '0') } catch (e) { } S.legendToggles++; ensureLegend(); return legendOpen }
   // Back closes the Remote Keys legend first, before navigating the app.
@@ -27308,8 +27336,8 @@ try {
     } catch (e) { /* ignore */ }
   }
   function tick() {
-    if (!tvActive()) return
     try { ensureLegend() } catch (e) { }
+    if (!tvActive()) return
     try { rememberAndRestore() } catch (e) { }
     try { ensureFocusVisible() } catch (e) { }
     try { decorateTickerAndTiles() } catch (e) { }

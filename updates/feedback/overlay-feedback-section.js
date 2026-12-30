@@ -88,12 +88,12 @@
   /* What's New sheet */
   var WN = [
     ['???', 'iOS-style slide switches ? Settings ke On/Off rows ab green/gray slider switch hain: tap ya drag karke on/off, white knob smooth slide hota hai (Windows, Android TV, webOS, Tizen + phone).'],
-    ['??', 'Phone: Settings, Appearance, Parental Lock, Reminders auto-switch aur Player gestures / Playback dialogs me naya IosSwitch (drag support + animation).'],
-    ['??', 'TV/Desktop: Chameleon, Appearance & Reduce Motion, Playback, Lucifer Labs, NextGen, Family/TV controls, Liquid Glass aur QuickWins toggles sab iOS style me.'],
-    ['??', 'Remote Keys button fix ? legend pehle ek row me collapse ho kar Home/Remote Keys overlay jaisa glitch karta tha; ab poora 2-column panel, Back ya Remote Keys button se band.'],
-    ['??', 'Hotstar Digital Playlist built-in + Next-Gen Suite features continue; DRM/ClearKey/DASH/encrypted-HLS recording stays blocked.'],
+    ['??', 'Player HUD layout fix ? Watch Party pill ab top-right circular actions (PiP, fullscreen, close) ke upar overlap nahi karta; clock + source badge, Watch Party aur action buttons properly spaced hain.'],
+    ['??', 'Remote Keys button ab player me bottom controls ke upar nahi aata (player me hidden), aur Home par Recent channels strip khuli ho to uske upar shift hota hai; legend bhi clean 2-column panel.'],
+    ['??', 'Phone 2.8.3 me naya native IosSwitch: Settings, Appearance, Liquid Glass, Parental Lock, Reminders auto-switch, Player gestures aur Playback/Engine dialogs me.',],
+    ['??', 'Hotstar Digital Playlist built-in + Next-Gen Suite continue; DRM/ClearKey/DASH/encrypted-HLS recording stays blocked.'],
   ]
- function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
+function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
   function openWhatsNew(force) {
     css()
     if (document.querySelector('.vs-fb-whatsnew-bg')) return true

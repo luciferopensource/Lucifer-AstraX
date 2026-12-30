@@ -32,6 +32,13 @@
       '.vs-tv-legend .k{display:inline-flex;align-items:center;justify-content:center;min-width:42px;height:32px;padding:0 9px;border-radius:9px;font-weight:850;font-size:14px;color:#04141a;background:#e7edf7;flex:none;white-space:nowrap}',
       '.vs-tv-legend .k.red{background:#ff3b4f;color:#fff}.vs-tv-legend .k.green{background:#31d67b;color:#04141a}.vs-tv-legend .k.yellow{background:#ffd23f;color:#2a2100}.vs-tv-legend .k.blue{background:#4d8dff;color:#fff}',
       '.vs-tv-legend .t{font-size:16px;font-weight:750;line-height:1.2;color:#f2f5fa}',
+      '.vs-tv-legend-btn.vs-tv-legend-hidden{display:none!important}',
+      /* Astra player top HUD spacing: keep meta, Watch Party pill and circular actions from overlapping */
+      '.vs-ap .vs-ap-actions{right:42px!important;gap:14px!important}',
+      '.vs-ap .vs-ap-actions [data-ap-key="party"]{display:none!important}',
+      '.vs-ap .vs-party-hud{right:282px!important;top:27px!important;z-index:6!important}',
+      '.vs-ap .vs-ap-topmeta{right:440px!important;top:31px!important}',
+      '.vs-ap .vs-ap-tuner-group{left:260px!important}',
     ].join('\n')
     document.head.appendChild(st)
   }
@@ -154,6 +161,27 @@
       if (rr[i].classList.contains('vs-mv-stagger')) rr[i].classList.remove('vs-mv-stagger')
     }
     l.classList.toggle('on', !!legendOpen)
+    placeLegendUi()
+  }
+  function placeLegendUi() {
+    var b = document.querySelector('.vs-tv-legend-btn'); if (!b) return
+    var l = document.querySelector('.vs-tv-legend')
+    var inPlayer = !!document.querySelector('.screen.player')
+    if (inPlayer) {
+      b.classList.add('vs-tv-legend-hidden')
+      if (legendOpen) { legendOpen = false; try { localStorage.setItem(LEG_KEY, '0') } catch (e) { } }
+      if (l) l.classList.remove('on')
+      return
+    }
+    b.classList.remove('vs-tv-legend-hidden')
+    var bottom = 22, h = window.innerHeight || 1080
+    var rec = document.querySelector('.vs-recents-sec')
+    if (rec && rec.offsetWidth) {
+      var rr = rec.getBoundingClientRect()
+      if (rr.height > 0 && rr.top < h) bottom = Math.max(22, Math.round(h - rr.top + 10))
+    }
+    b.style.bottom = bottom === 22 ? '' : bottom + 'px'
+    if (l) l.style.bottom = (bottom + 54) + 'px'
   }
   function toggleLegend(v) { legendOpen = typeof v === 'boolean' ? v : !legendOpen; try { localStorage.setItem(LEG_KEY, legendOpen ? '1' : '0') } catch (e) { } S.legendToggles++; ensureLegend(); return legendOpen }
   // Back closes the Remote Keys legend first, before navigating the app.
@@ -182,8 +210,8 @@
     } catch (e) { /* ignore */ }
   }
   function tick() {
-    if (!tvActive()) return
     try { ensureLegend() } catch (e) { }
+    if (!tvActive()) return
     try { rememberAndRestore() } catch (e) { }
     try { ensureFocusVisible() } catch (e) { }
     try { decorateTickerAndTiles() } catch (e) { }
