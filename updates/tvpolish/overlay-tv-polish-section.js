@@ -17,19 +17,21 @@
     if (document.getElementById('vs-tvpolish-style')) return
     var st = document.createElement('style'); st.id = 'vs-tvpolish-style'
     st.textContent = [
-      'html.vs-tv .focus,html.vs-tv [data-f].focus,html.vs-tv .srow.focus,html.vs-tv .vs-srcrow.focus,html.vs-tv .vs-qg-row:focus{outline:4px solid #38e8ff!important;outline-offset:3px!important;box-shadow:0 0 0 4px rgba(56,232,255,.85),0 0 36px rgba(56,232,255,.55)!important;transform:scale(1.025);transition:transform .14s ease,box-shadow .14s ease,outline-color .14s ease;border-radius:14px}',
+      'html.vs-tv .focus,html.vs-tv [data-f].focus,html.vs-tv .srow.focus,html.vs-tv .vs-srcrow.focus,html.vs-tv .vs-qg-row:focus{outline:4px solid #38e8ff!important;outline-offset:3px!important;box-shadow:0 0 0 4px rgba(56,232,255,.85),0 0 36px rgba(56,232,255,.55)!important;transform:scale(1.025)}',
       'html.vs-tv .focus:focus-visible,html.vs-tv [data-f]:focus-visible{outline:4px solid #38e8ff!important;box-shadow:0 0 0 4px rgba(56,232,255,.85),0 0 36px rgba(56,232,255,.55)!important}',
       'html.vs-tv,html.vs-tv .set-main,html.vs-tv .screen,html.vs-tv .vs-health-list,html.vs-tv .scroll{scroll-behavior:smooth}',
       'html.vs-tv .vs-tv-ticker,html.vs-tv .hud .now,html.vs-tv .hud .next,html.vs-tv .screen.player .hud [class*="now"],html.vs-tv .screen.player .hud [class*="next"]{font-size:22px!important;line-height:1.25!important;font-weight:800!important;letter-spacing:.01em}',
       'html.vs-tv .vs-tv-logotile,html.vs-tv .vs-qg-logo,html.vs-tv .vs-qg-logo .logo{width:88px!important;height:88px!important;border-radius:18px!important;box-shadow:0 8px 22px rgba(0,0,0,.35),0 0 0 2px rgba(255,255,255,.12)!important}',
-      '.vs-tv-legend-btn{position:fixed;left:22px;bottom:22px;z-index:10020;display:flex;align-items:center;gap:8px;padding:10px 18px;border-radius:999px;background:rgba(10,14,24,.86);color:#fff;font:800 15px/1.1 system-ui,"Segoe UI",Roboto,sans-serif;cursor:pointer;border:1px solid rgba(255,255,255,.18);box-shadow:0 10px 26px rgba(0,0,0,.35)}',
-      '.vs-tv-legend-btn:hover{background:#fff;color:#0a0d12}',
-      '.vs-tv-legend{position:fixed;left:22px;bottom:78px;z-index:10021;display:none;grid-template-columns:repeat(3,minmax(170px,1fr));gap:8px;padding:16px;border-radius:18px;background:rgba(10,14,24,.96);color:#f2f5fa;border:1px solid rgba(255,255,255,.14);box-shadow:0 22px 60px rgba(0,0,0,.55);font:600 14px/1.25 system-ui,"Segoe UI",Roboto,sans-serif;max-width:min(820px,90vw)}',
+      '.vs-tv-legend-btn{position:fixed;left:22px;bottom:22px;z-index:10040;display:flex;align-items:center;gap:8px;padding:10px 18px;border-radius:999px;background:rgba(10,14,24,.88);color:#fff;font:800 16px/1.1 system-ui,"Segoe UI",Roboto,sans-serif;cursor:pointer;border:1px solid rgba(255,255,255,.18);box-shadow:0 10px 26px rgba(0,0,0,.35);transition:background .18s,color .18s,transform .18s}',
+      '.vs-tv-legend-btn:hover,.vs-tv-legend-btn.on{background:#34c759;color:#04141a;border-color:transparent}',
+      '.vs-tv-legend{position:fixed;left:22px;bottom:76px;z-index:10041;display:none;grid-template-columns:repeat(2,minmax(240px,1fr));gap:9px;padding:16px 18px 18px;border-radius:20px;background:rgba(10,14,24,.97);color:#f2f5fa;border:1px solid rgba(255,255,255,.16);box-shadow:0 24px 70px rgba(0,0,0,.6);font:700 16px/1.25 system-ui,"Segoe UI",Roboto,sans-serif;width:min(700px,72vw);max-height:74vh;overflow-y:auto;box-sizing:border-box}',
       '.vs-tv-legend.on{display:grid}',
-      '.vs-tv-legend .row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,.06)}',
-      '.vs-tv-legend .k{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:28px;padding:0 8px;border-radius:8px;font-weight:850;font-size:12px;color:#04141a;background:#e7edf7}',
+      '.vs-tv-legend .vs-tvk-head{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:2px 4px 6px;font-size:20px;font-weight:850;color:#fff}',
+      '.vs-tv-legend .vs-tvk-head .vs-tvk-hint{font-size:14px;font-weight:700;color:#9fb0c8;white-space:nowrap}',
+      '.vs-tv-legend .row{position:static;left:auto;right:auto;top:auto;bottom:auto;display:flex;align-items:center;gap:10px;height:auto;min-height:46px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.07);color:#f2f5fa;box-sizing:border-box;transform:none!important;animation:none!important;box-shadow:none!important;margin:0}',
+      '.vs-tv-legend .k{display:inline-flex;align-items:center;justify-content:center;min-width:42px;height:32px;padding:0 9px;border-radius:9px;font-weight:850;font-size:14px;color:#04141a;background:#e7edf7;flex:none;white-space:nowrap}',
       '.vs-tv-legend .k.red{background:#ff3b4f;color:#fff}.vs-tv-legend .k.green{background:#31d67b;color:#04141a}.vs-tv-legend .k.yellow{background:#ffd23f;color:#2a2100}.vs-tv-legend .k.blue{background:#4d8dff;color:#fff}',
-      '.vs-tv-legend .t{font-size:14px;font-weight:700}',
+      '.vs-tv-legend .t{font-size:16px;font-weight:750;line-height:1.2;color:#f2f5fa}',
     ].join('\n')
     document.head.appendChild(st)
   }
@@ -70,7 +72,7 @@
       if (f) { var k2 = keyOf(f); if (k2) lastFocus = k2 }
     }
   }
-  function tvToast(text) { try { var old = document.querySelector('.vs-tvp-toast'); if (old) old.remove(); var t = document.createElement('div'); t.className = 'vs-tvp-toast'; t.style.cssText = 'position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:10030;background:rgba(10,14,24,.92);color:#fff;padding:8px 16px;border-radius:999px;font:700 13px/1.2 system-ui,sans-serif;pointer-events:none'; t.textContent = text; document.body.appendChild(t); setTimeout(function () { try { t.remove() } catch (e) { } }, 1300) } catch (e) { } }
+  function tvToast(text) { try { var old = document.querySelector('.vs-tvp-toast'); if (old) old.remove(); var t = document.createElement('div'); t.className = 'vs-tvp-toast'; t.style.cssText = 'position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:10030;background:rgba(10,14,24,.92);color:#fff;padding:10px 16px;border-radius:999px;font:700 14px system-ui,sans-serif;border:1px solid rgba(255,255,255,.16)'; t.textContent = text; document.body.appendChild(t); setTimeout(function () { try { t.remove() } catch (e) { } }, 2000) } catch (e) { } }
   /* smooth D-pad scroll: keep the focused row visible (viewport + any inner scroll container)
      Registered on window capture so it runs before the app's key handlers (which can stop propagation). */
   window.addEventListener('keydown', function (ev) {
@@ -119,21 +121,50 @@
     smoothReveal(f)
   }
   function ensureLegend() {
-    if (!document.querySelector('.vs-tv-legend-btn')) {
-      var b = document.createElement('div'); b.className = 'vs-tv-legend-btn'; b.setAttribute('data-f', ''); b.setAttribute('role', 'button'); b.textContent = '🎮 Remote Keys'
+    var b = document.querySelector('.vs-tv-legend-btn')
+    if (!b) {
+      b = document.createElement('div'); b.className = 'vs-tv-legend-btn'; b.setAttribute('data-f', ''); b.setAttribute('role', 'button'); b.setAttribute('aria-label', 'Remote Keys'); b.textContent = '🎮 Remote Keys'
       b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); toggleLegend() })
       document.body.appendChild(b)
     }
+    b.classList.toggle('on', !!legendOpen)
+    b.setAttribute('aria-expanded', legendOpen ? 'true' : 'false')
     var l = document.querySelector('.vs-tv-legend')
     if (!l) {
       l = document.createElement('div'); l.className = 'vs-tv-legend'; l.id = 'vsTvKeyLegend'
+      l.setAttribute('role', 'dialog'); l.setAttribute('aria-label', 'Remote Keys')
+      var head = document.createElement('div'); head.className = 'vs-tvk-head'
+      var ht = document.createElement('span'); ht.textContent = '🎮 Remote Keys'
+      var hh = document.createElement('span'); hh.className = 'vs-tvk-hint'; hh.textContent = 'Back / Remote Keys se band karein'
+      head.appendChild(ht); head.appendChild(hh); l.appendChild(head)
       var rows = [['▲▼◀▶', 'Move focus', ''], ['OK', 'Select / Play', ''], ['Back', 'Back / Close', ''], ['🔴', 'Red · Guide', 'red'], ['🟢', 'Green · Favourites', 'green'], ['🟡', 'Yellow · Multiview', 'yellow'], ['🔵', 'Blue · Sleep timer', 'blue'], ['CH+ / CH−', 'Next / Prev channel', ''], ['☰ Menu', 'Player More / options', ''], ['🏠 Home', 'Home screen', '']]
-      rows.forEach(function (r) { var d = document.createElement('div'); d.className = 'row'; var k = document.createElement('span'); k.className = 'k ' + r[2]; k.textContent = r[0]; var t = document.createElement('span'); t.className = 't'; t.textContent = r[1]; d.appendChild(k); d.appendChild(t); l.appendChild(d) })
+      rows.forEach(function (r) {
+        var d = document.createElement('div'); d.className = 'row'; d.setAttribute('data-tvk-row', '1')
+        var k = document.createElement('span'); k.className = 'k ' + r[2]; k.textContent = r[0]
+        var t = document.createElement('span'); t.className = 't'; t.textContent = r[1]
+        d.appendChild(k); d.appendChild(t); l.appendChild(d)
+      })
       document.body.appendChild(l)
+    }
+    // The app's channel-list `.row` CSS and the motion pack's generic row
+    // classes must never collapse the key legend; keep its rows clean.
+    var rr = l.querySelectorAll('.row')
+    for (var i = 0; i < rr.length; i++) {
+      if (rr[i].classList.contains('vs-mv-rail')) rr[i].classList.remove('vs-mv-rail')
+      if (rr[i].classList.contains('vs-mv-stagger')) rr[i].classList.remove('vs-mv-stagger')
     }
     l.classList.toggle('on', !!legendOpen)
   }
   function toggleLegend(v) { legendOpen = typeof v === 'boolean' ? v : !legendOpen; try { localStorage.setItem(LEG_KEY, legendOpen ? '1' : '0') } catch (e) { } S.legendToggles++; ensureLegend(); return legendOpen }
+  // Back closes the Remote Keys legend first, before navigating the app.
+  window.addEventListener('keydown', function (ev) {
+    if (!legendOpen) return
+    var k = Number(ev.keyCode || ev.which || 0), key = String(ev.key || '')
+    if (k === 461 || k === 10009 || k === 27 || key === 'Escape' || key === 'GoBack' || key === 'BrowserBack') {
+      try { ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation() } catch (e) { }
+      toggleLegend(false)
+    }
+  }, true)
   function decorateTickerAndTiles() {
     if (!tvActive()) return
     S.nowNext = 0; S.logoTiles = 0

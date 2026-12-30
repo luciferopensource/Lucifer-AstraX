@@ -87,13 +87,13 @@
   }, true)
   /* What's New sheet */
   var WN = [
-    ['🎮', 'Next-Gen Suite on TV — remote D-pad focus inside all 16 tool panels, OK opens the focused tool, Back closes & returns to your Settings row'],
-    ['🗂️', 'Next-Gen tabs fixed — Smart EPG 2.0, Source Health 2.0, DVR 2.0, Backup & Sync, Search 4.0 and every panel tab now opens its real content'],
-    ['🩺', 'Source Health 2.0 — “Refresh all” clears stale single-channel playback errors; a loaded feed is no longer stuck on “ID expired”'],
-    ['ℹ️', 'Diagnostics 2.0 shows the real app version (0.18.3 TV / 2.8.3 desktop) instead of dev-2.8.1'],
-    ['📡', 'Hotstar Digital Playlist stays built in — fresh installs and existing profile migration unchanged; phone build stays 2.8.2 (code 54)'],
+    ['???', 'iOS-style slide switches ? Settings ke On/Off rows ab green/gray slider switch hain: tap ya drag karke on/off, white knob smooth slide hota hai (Windows, Android TV, webOS, Tizen + phone).'],
+    ['??', 'Phone: Settings, Appearance, Parental Lock, Reminders auto-switch aur Player gestures / Playback dialogs me naya IosSwitch (drag support + animation).'],
+    ['??', 'TV/Desktop: Chameleon, Appearance & Reduce Motion, Playback, Lucifer Labs, NextGen, Family/TV controls, Liquid Glass aur QuickWins toggles sab iOS style me.'],
+    ['??', 'Remote Keys button fix ? legend pehle ek row me collapse ho kar Home/Remote Keys overlay jaisa glitch karta tha; ab poora 2-column panel, Back ya Remote Keys button se band.'],
+    ['??', 'Hotstar Digital Playlist built-in + Next-Gen Suite features continue; DRM/ClearKey/DASH/encrypted-HLS recording stays blocked.'],
   ]
-  function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
+ function closeWhatsNew() { var b = document.querySelector('.vs-fb-whatsnew-bg'); if (b) b.remove(); try { localStorage.setItem(SEEN_KEY, currentVersion()) } catch (e) { } }
   function openWhatsNew(force) {
     css()
     if (document.querySelector('.vs-fb-whatsnew-bg')) return true

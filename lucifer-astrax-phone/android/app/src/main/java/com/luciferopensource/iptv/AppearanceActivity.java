@@ -10,7 +10,6 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import androidx.core.widget.NestedScrollView;
@@ -18,6 +17,7 @@ import androidx.core.widget.NestedScrollView;
 import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.GlassPreviewView;
+import com.luciferopensource.iptv.ui.IosSwitch;
 import com.luciferopensource.iptv.ui.Ui;
 
 import java.util.ArrayList;
@@ -111,9 +111,9 @@ public class AppearanceActivity extends BaseActivity {
                 });
 
         addSection("Theme");
-        addRow("Colour-blind palette", "Blue / orange / yellow status colours (Okabe-Ito inspired) instead of red-green",
-                prefs.colourBlindSafe() ? "On" : "Off", v -> {
-                    prefs.setColourBlindSafe(!prefs.colourBlindSafe());
+        addSwitchRow("Colour-blind palette", "Blue / orange / yellow status colours (Okabe-Ito inspired) instead of red-green",
+                prefs.colourBlindSafe(), on -> {
+                    prefs.setColourBlindSafe(on);
                     recreate();
                 });
         addRow("Theme", "Channel logos and media artwork are never filtered",
@@ -132,21 +132,21 @@ public class AppearanceActivity extends BaseActivity {
                 }));
 
         addSection("Touch & motion");
-        addRow("Dynamic colour", "Wallpaper-based accent palette (Android 8.1+)", prefs.dynamicColor() ? "On" : "Off", v -> {
-            prefs.setDynamicColor(!prefs.dynamicColor());
+        addSwitchRow("Dynamic colour", "Wallpaper-based accent palette (Android 8.1+)", prefs.dynamicColor(), on -> {
+            prefs.setDynamicColor(on);
             Ui.invalidateDynamicColors();
             recreate();
         });
-        addRow("Haptic feedback", "Gentle vibration on cards, chips, tabs and player gestures", prefs.haptics() ? "On" : "Off", v -> {
-            prefs.setHaptics(!prefs.haptics());
+        addSwitchRow("Haptic feedback", "Gentle vibration on cards, chips, tabs and player gestures", prefs.haptics(), on -> {
+            prefs.setHaptics(on);
             recreate();
         });
-        addRow("Edge-to-edge", "Content draws behind the status and navigation bars", prefs.edgeToEdge() ? "On" : "Off", v -> {
-            prefs.setEdgeToEdge(!prefs.edgeToEdge());
+        addSwitchRow("Edge-to-edge", "Content draws behind the status and navigation bars", prefs.edgeToEdge(), on -> {
+            prefs.setEdgeToEdge(on);
             recreate();
         });
-        addRow("Hero motion", "Ken Burns zoom and parallax on the Home hero artwork", prefs.heroMotion() ? "On" : "Off", v -> {
-            prefs.setHeroMotion(!prefs.heroMotion());
+        addSwitchRow("Hero motion", "Ken Burns zoom and parallax on the Home hero artwork", prefs.heroMotion(), on -> {
+            prefs.setHeroMotion(on);
             recreate();
         });
 
@@ -203,22 +203,21 @@ public class AppearanceActivity extends BaseActivity {
         toggleRow.addView(toggleTexts, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Switch sw = new Switch(this);
+        IosSwitch sw = new IosSwitch(this);
         sw.setChecked(prefs.glass());
         sw.setContentDescription("Liquid Glass");
-        int[][] states = new int[][]{{android.R.attr.state_checked}, {}};
-        int trackOff = prefs.isLight() ? 0x2211151D : 0x33FFFFFF;
-        sw.setTrackTintList(new ColorStateList(states,
-                new int[]{(ui.accent & 0x00FFFFFF) | 0x55000000, trackOff}));
-        sw.setThumbTintList(new ColorStateList(states, new int[]{ui.accent, ui.muted}));
         sw.setOnCheckedChangeListener((buttonView, checked) -> {
+            Ui.haptic(buttonView);
             if (prefs.glass() != checked) {
                 prefs.setGlass(checked);
                 recreate();
             }
         });
-        toggleRow.addView(sw);
-        toggleRow.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.setMarginStart(Ui.dp(this, 10));
+        toggleRow.addView(sw, glp);
+        toggleRow.setOnClickListener(v -> sw.toggle());
         card.addView(toggleRow);
 
         View divider = new View(this);
@@ -447,6 +446,45 @@ public class AppearanceActivity extends BaseActivity {
         t.setLetterSpacing(0.1f);
         t.setPadding(Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 6));
         content.addView(t);
+    }
+
+    private interface ToggleAction { void onToggle(boolean on); }
+
+    /** iOS-style slide switch row (replaces On/Off text rows). */
+    private void addSwitchRow(String label, String desc, boolean checked, ToggleAction onChange) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 16), Ui.dp(this, 13), Ui.dp(this, 14), Ui.dp(this, 13));
+        registerSurface(row, 14);
+        row.setClickable(true);
+        row.setFocusable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, Ui.dp(this, 6));
+        row.setLayoutParams(lp);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = Ui.text(this, label, 15, ui.text);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        TextView d = Ui.text(this, desc, 12, ui.muted);
+        texts.addView(t);
+        texts.addView(d);
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        IosSwitch sw = new IosSwitch(this);
+        sw.setChecked(checked);
+        sw.setContentDescription(label);
+        sw.setOnCheckedChangeListener((v, isChecked) -> {
+            Ui.haptic(v);
+            if (onChange != null) onChange.onToggle(isChecked);
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.setMarginStart(Ui.dp(this, 10));
+        row.addView(sw, slp);
+        row.setOnClickListener(v -> sw.toggle());
+        row.setContentDescription(label + (checked ? ", On" : ", Off"));
+        content.addView(row);
     }
 
     private void addRow(String label, String desc, String value, View.OnClickListener click) {

@@ -850,96 +850,135 @@ public final class Dialogs {
         sheet.show();
     }
 
+    private static LinearLayout switchRow(Context c, Ui.Palette p, String label, boolean checked, IosSwitch.OnCheckedChangeListener onChange) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 12), Ui.dp(c, 10));
+        TextView t = Ui.text(c, label, 14, p.text);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        IosSwitch sw = new IosSwitch(c);
+        sw.setChecked(checked);
+        sw.setContentDescription(label);
+        sw.setOnCheckedChangeListener(onChange);
+        row.addView(sw);
+        row.setOnClickListener(v -> sw.toggle());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, Ui.dp(c, 2), 0, Ui.dp(c, 2));
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    private static LinearLayout sheetList(Context c, BottomSheetDialog sheet, Ui.Palette p, String title) {
+        LinearLayout root = Sheets.container(c, p, title, null);
+        LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, Ui.dp(c, 8), 0, 0);
+        ScrollView scroll = new ScrollView(c);
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.setContentView(root);
+        return list;
+    }
+
     public static void playbackSettings(Context c, Prefs prefs, Runnable after) {
         int[] buffers = {15, 30, 45, 60};
-        String[] labels = {
-                "Auto-reconnect on network drop: " + (prefs.autoReconnect() ? "ON" : "OFF"),
+        String[] bufferLabels = {
                 "Buffer 15s  -  Data saver",
                 "Buffer 30s  -  Balanced (default)",
                 "Buffer 45s  -  Smooth",
                 "Buffer 60s  -  Maximum",
-                "Picture-in-Picture when leaving app: " + (prefs.pipEnabled() ? "ON" : "OFF"),
         };
-        int selected = 1;
-        for (int i = 0; i < buffers.length; i++) if (buffers[i] == prefs.bufferSeconds()) selected = i + 1;
-        options(c, "Playback & buffer", labels, selected, index -> {
-            if (index == 0) {
-                prefs.setAutoReconnect(!prefs.autoReconnect());
-                Ui.toast(c, prefs.autoReconnect() ? "Auto-reconnect on" : "Auto-reconnect off");
-            } else if (index >= 1 && index <= 4) {
-                prefs.setBufferSeconds(buffers[index - 1]);
-                Ui.toast(c, "Player buffer: " + buffers[index - 1] + "s");
-            } else if (index == 5) {
-                prefs.setPipEnabled(!prefs.pipEnabled());
-                Ui.toast(c, prefs.pipEnabled() ? "Picture-in-Picture on" : "Picture-in-Picture off");
-            }
+        Ui.Palette p = Ui.palette(c);
+        BottomSheetDialog sheet = Sheets.create(c);
+        LinearLayout list = sheetList(c, sheet, p, "Playback & buffer");
+        list.addView(switchRow(c, p, "Auto-reconnect on network drop", prefs.autoReconnect(), (v, on) -> {
+            prefs.setAutoReconnect(on);
+            Ui.toast(c, on ? "Auto-reconnect on" : "Auto-reconnect off");
             if (after != null) after.run();
-        });
+        }));
+        for (int i = 0; i < buffers.length; i++) {
+            final int sec = buffers[i];
+            list.addView(Sheets.row(c, p, bufferLabels[i], null, prefs.bufferSeconds() == sec, true, v -> {
+                prefs.setBufferSeconds(sec);
+                Ui.toast(c, "Player buffer: " + sec + "s");
+                sheet.dismiss();
+                if (after != null) after.run();
+            }), Sheets.rowLp(c));
+        }
+        list.addView(switchRow(c, p, "Picture-in-Picture when leaving app", prefs.pipEnabled(), (v, on) -> {
+            prefs.setPipEnabled(on);
+            Ui.toast(c, on ? "Picture-in-Picture on" : "Picture-in-Picture off");
+            if (after != null) after.run();
+        }));
+        sheet.show();
     }
 
     /** Settings → Playback → Player engine: Auto / Media3 / real libmpv + fallback + diagnostics. */
     public static void playerEngine(Context c, final Prefs prefs, final Runnable after) {
         final boolean mpvOk = MpvSupport.isAvailable(c);
-        List<String> labels = new ArrayList<>();
-        labels.add("Auto  -  Media3 preferred, mpv only as fallback");
-        labels.add("Media3  -  ExoPlayer (HLS, DASH, ClearKey)");
-        if (mpvOk) labels.add("mpv  -  libmpv native player (HLS, MP4/MKV/WebM)");
-        else labels.add("mpv  -  not available: " + MpvSupport.reason(c));
-        labels.add("Auto-fallback between engines: " + (prefs.playerAutoFallback() ? "ON" : "OFF"));
-        labels.add("Engine diagnostics");
-        labels.add("Troubleshooting");
-        int selected = "media3".equals(prefs.playerEngine()) ? 1
-                : ("mpv".equals(prefs.playerEngine()) && mpvOk ? 2 : 0);
-        options(c, "Player engine", labels.toArray(new String[0]), selected, index -> {
-            boolean reopen = false;
-            if (index == 0) {
-                prefs.setPlayerEngine("auto");
-                Ui.toast(c, "Player engine: Auto");
-            } else if (index == 1) {
-                prefs.setPlayerEngine("media3");
-                Ui.toast(c, "Player engine: Media3");
-            } else if (index == 2) {
-                if (mpvOk) {
-                    prefs.setPlayerEngine("mpv");
-                    Ui.toast(c, "Player engine: mpv");
-                } else {
+        Ui.Palette p = Ui.palette(c);
+        BottomSheetDialog sheet = Sheets.create(c);
+        LinearLayout list = sheetList(c, sheet, p, "Player engine");
+        String[] labels = {
+                "Auto  -  Media3 preferred, mpv only as fallback",
+                "Media3  -  ExoPlayer (HLS, DASH, ClearKey)",
+                mpvOk ? "mpv  -  libmpv native player (HLS, MP4/MKV/WebM)" : "mpv  -  not available: " + MpvSupport.reason(c),
+        };
+        int selected = "media3".equals(prefs.playerEngine()) ? 1 : ("mpv".equals(prefs.playerEngine()) && mpvOk ? 2 : 0);
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            list.addView(Sheets.row(c, p, labels[i], null, idx == selected, true, v -> {
+                if (idx == 2 && !mpvOk) {
                     Ui.toast(c, "mpv is not available: " + MpvSupport.reason(c));
-                    reopen = true;
+                    return;
                 }
-            } else if (index == 3) {
-                prefs.setPlayerAutoFallback(!prefs.playerAutoFallback());
-                Ui.toast(c, prefs.playerAutoFallback() ? "Auto-fallback on" : "Auto-fallback off");
-                reopen = true;
-            } else if (index == 4) {
-                engineDiagnostics(c, prefs);
-            } else if (index == 5) {
-                troubleshooting(c);
-            }
+                prefs.setPlayerEngine(idx == 0 ? "auto" : (idx == 1 ? "media3" : "mpv"));
+                Ui.toast(c, "Player engine: " + (idx == 0 ? "Auto" : (idx == 1 ? "Media3" : "mpv")));
+                sheet.dismiss();
+                if (after != null) after.run();
+            }), Sheets.rowLp(c));
+        }
+        list.addView(switchRow(c, p, "Auto-fallback between engines", prefs.playerAutoFallback(), (v, on) -> {
+            prefs.setPlayerAutoFallback(on);
+            Ui.toast(c, on ? "Auto-fallback on" : "Auto-fallback off");
             if (after != null) after.run();
-            if (reopen) playerEngine(c, prefs, after);
-        });
+        }));
+        list.addView(Sheets.row(c, p, "Engine diagnostics", null, false, false, v -> {
+            sheet.dismiss();
+            engineDiagnostics(c, prefs);
+            if (after != null) after.run();
+        }), Sheets.rowLp(c));
+        list.addView(Sheets.row(c, p, "Troubleshooting", null, false, false, v -> {
+            sheet.dismiss();
+            troubleshooting(c);
+            if (after != null) after.run();
+        }), Sheets.rowLp(c));
+        sheet.show();
     }
 
     public static void playerGestures(Context c, final Prefs prefs, final Runnable after) {
-        String[] labels = {
-                "Double-tap left/right seek ±10s: " + (prefs.gestureDoubleTap() ? "ON" : "OFF"),
-                "Vertical swipe (left brightness / right volume): " + (prefs.gestureVertical() ? "ON" : "OFF"),
-                "Horizontal swipe left/right seek: " + (prefs.gestureSeekHorizontal() ? "ON" : "OFF"),
-        };
-        options(c, "Player gestures", labels, -1, index -> {
-            if (index == 0) {
-                prefs.setGestureDoubleTap(!prefs.gestureDoubleTap());
-                Ui.toast(c, prefs.gestureDoubleTap() ? "Double-tap seek on" : "Double-tap seek off");
-            } else if (index == 1) {
-                prefs.setGestureVertical(!prefs.gestureVertical());
-                Ui.toast(c, prefs.gestureVertical() ? "Vertical swipe on" : "Vertical swipe off");
-            } else if (index == 2) {
-                prefs.setGestureSeekHorizontal(!prefs.gestureSeekHorizontal());
-                Ui.toast(c, prefs.gestureSeekHorizontal() ? "Swipe seek on" : "Swipe seek off");
-            }
+        Ui.Palette p = Ui.palette(c);
+        BottomSheetDialog sheet = Sheets.create(c);
+        LinearLayout list = sheetList(c, sheet, p, "Player gestures");
+        list.addView(switchRow(c, p, "Double-tap left/right seek ±10s", prefs.gestureDoubleTap(), (v, on) -> {
+            prefs.setGestureDoubleTap(on);
+            Ui.toast(c, on ? "Double-tap seek on" : "Double-tap seek off");
             if (after != null) after.run();
-            playerGestures(c, prefs, after);
-        });
+        }));
+        list.addView(switchRow(c, p, "Vertical swipe (left brightness / right volume)", prefs.gestureVertical(), (v, on) -> {
+            prefs.setGestureVertical(on);
+            Ui.toast(c, on ? "Vertical swipe on" : "Vertical swipe off");
+            if (after != null) after.run();
+        }));
+        list.addView(switchRow(c, p, "Horizontal swipe left/right seek", prefs.gestureSeekHorizontal(), (v, on) -> {
+            prefs.setGestureSeekHorizontal(on);
+            Ui.toast(c, on ? "Swipe seek on" : "Swipe seek off");
+            if (after != null) after.run();
+        }));
+        sheet.show();
     }
 
     public static void engineDiagnostics(Context c, Prefs prefs) {

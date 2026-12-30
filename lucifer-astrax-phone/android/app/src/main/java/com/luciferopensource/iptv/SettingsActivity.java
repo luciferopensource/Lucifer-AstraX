@@ -29,6 +29,7 @@ import com.luciferopensource.iptv.remote.RemoteActivity;
 import com.luciferopensource.iptv.remote.RemoteDevice;
 import com.luciferopensource.iptv.remote.RemoteStore;
 import com.luciferopensource.iptv.ui.Dialogs;
+import com.luciferopensource.iptv.ui.IosSwitch;
 import com.luciferopensource.iptv.ui.Ui;
 import com.luciferopensource.iptv.update.AppUpdater;
 
@@ -190,12 +191,11 @@ public class SettingsActivity extends BaseActivity {
         addRow(R.drawable.ic_playback, "Player gestures",
                 "Double-tap seek, vertical brightness/volume swipe and horizontal swipe seek",
                 gestureLabel(), v -> Dialogs.playerGestures(this, prefs, this::rebuild));
-        addRow(R.drawable.ic_playback, "Auto-rotate player",
+        addSwitchRow(R.drawable.ic_playback, "Auto-rotate player",
                 "Rotate automatically between portrait and landscape with the phone sensor (also in player More menu)",
-                prefs.playerAutoRotate() ? "ON" : "OFF", v -> {
-                    prefs.setPlayerAutoRotate(!prefs.playerAutoRotate());
-                    Ui.toast(this, prefs.playerAutoRotate() ? "Auto-rotate ON" : "Auto-rotate OFF \u2014 locked to portrait");
-                    rebuild();
+                prefs.playerAutoRotate(), on -> {
+                    prefs.setPlayerAutoRotate(on);
+                    Ui.toast(this, on ? "Auto-rotate ON" : "Auto-rotate OFF \u2014 locked to portrait");
                 });
         addRow(R.drawable.ic_star, "Profiles & Kids mode",
                 "Family, Personal and Kids profiles with separate favourites, folders and history",
@@ -241,18 +241,18 @@ public class SettingsActivity extends BaseActivity {
                     rebuild();
                     Ui.toast(this, "Filters reset");
                 }));
-        addRow(R.drawable.ic_playback, "Data saver", "Cap video to 480p while on mobile data (Wi-Fi stays full quality)",
-                prefs.dataSaver() ? "On" : "Off", v -> { prefs.setDataSaver(!prefs.dataSaver()); rebuild(); });
-        addRow(R.drawable.ic_playback, "Wi-Fi only", "Block playback on mobile data and ask before opening a channel",
-                prefs.wifiOnly() ? "On" : "Off", v -> { prefs.setWifiOnly(!prefs.wifiOnly()); rebuild(); });
+        addSwitchRow(R.drawable.ic_playback, "Data saver", "Cap video to 480p while on mobile data (Wi-Fi stays full quality)",
+                prefs.dataSaver(), on -> prefs.setDataSaver(on));
+        addSwitchRow(R.drawable.ic_playback, "Wi-Fi only", "Block playback on mobile data and ask before opening a channel",
+                prefs.wifiOnly(), on -> prefs.setWifiOnly(on));
         addRow(R.drawable.ic_quality, "Mobile data quality cap", "Maximum video quality on mobile data - Data saver overrides to 480p",
                 mobileCapLabel(), v -> pickMobileCap());
-        addRow(R.drawable.ic_appearance, "Larger text", "Scale the interface text to 125% for easier reading",
-                prefs.largeText() ? "On (125%)" : "Off", v -> { prefs.setLargeText(!prefs.largeText()); recreate(); });
-        addRow(R.drawable.ic_appearance, "High contrast", "Stronger colours, pure black/white text and brighter accents",
-                prefs.highContrast() ? "On" : "Off", v -> { prefs.setHighContrast(!prefs.highContrast()); recreate(); });
-        addRow(R.drawable.ic_subtitles, "Captions on by default", "Automatically turn on available subtitles in the player",
-                prefs.captionsAlways() ? "On" : "Off", v -> { prefs.setCaptionsAlways(!prefs.captionsAlways()); rebuild(); });
+        addSwitchRow(R.drawable.ic_appearance, "Larger text", "Scale the interface text to 125% for easier reading",
+                prefs.largeText(), on -> { prefs.setLargeText(on); recreate(); });
+        addSwitchRow(R.drawable.ic_appearance, "High contrast", "Stronger colours, pure black/white text and brighter accents",
+                prefs.highContrast(), on -> { prefs.setHighContrast(on); recreate(); });
+        addSwitchRow(R.drawable.ic_subtitles, "Captions on by default", "Automatically turn on available subtitles in the player",
+                prefs.captionsAlways(), on -> prefs.setCaptionsAlways(on));
         addRow(R.drawable.ic_search, "Voice search", "Use the microphone in Search to speak a channel, programme or VOD title",
                 "Search", v -> Ui.start(this, SearchActivity.class));
         addRow(R.drawable.ic_download, "Downloads & recordings",
@@ -303,30 +303,30 @@ public class SettingsActivity extends BaseActivity {
                 "Auto-hide + handle, hide on scroll, floating pill menu, or always visible",
                 com.luciferopensource.iptv.ui.BottomNav.modeLabel(prefs.bottomNavMode()),
                 v -> com.luciferopensource.iptv.ui.BottomNav.pick(this, prefs, this::recreate));
-        addRow(R.drawable.ic_appearance, "Dynamic colour", "Wallpaper-based accent palette (Android 8.1+)",
-                prefs.dynamicColor() ? "On" : "Off", v -> {
-                    prefs.setDynamicColor(!prefs.dynamicColor());
+        addSwitchRow(R.drawable.ic_appearance, "Dynamic colour", "Wallpaper-based accent palette (Android 8.1+)",
+                prefs.dynamicColor(), on -> {
+                    prefs.setDynamicColor(on);
                     Ui.invalidateDynamicColors();
                     recreate();
                 });
-        addRow(R.drawable.ic_appearance, "Haptic feedback", "Gentle vibration on cards, chips, tabs and player gestures",
-                prefs.haptics() ? "On" : "Off", v -> {
-                    prefs.setHaptics(!prefs.haptics());
+        addSwitchRow(R.drawable.ic_appearance, "Haptic feedback", "Gentle vibration on cards, chips, tabs and player gestures",
+                prefs.haptics(), on -> {
+                    prefs.setHaptics(on);
                     recreate();
                 });
-        addRow(R.drawable.ic_appearance, "Edge-to-edge", "Content draws behind the status and navigation bars",
-                prefs.edgeToEdge() ? "On" : "Off", v -> {
-                    prefs.setEdgeToEdge(!prefs.edgeToEdge());
+        addSwitchRow(R.drawable.ic_appearance, "Edge-to-edge", "Content draws behind the status and navigation bars",
+                prefs.edgeToEdge(), on -> {
+                    prefs.setEdgeToEdge(on);
                     recreate();
                 });
-        addRow(R.drawable.ic_appearance, "Hero motion", "Ken Burns zoom and parallax on the Home hero artwork",
-                prefs.heroMotion() ? "On" : "Off", v -> {
-                    prefs.setHeroMotion(!prefs.heroMotion());
+        addSwitchRow(R.drawable.ic_appearance, "Hero motion", "Ken Burns zoom and parallax on the Home hero artwork",
+                prefs.heroMotion(), on -> {
+                    prefs.setHeroMotion(on);
                     recreate();
                 });
-        addRow(R.drawable.ic_appearance, "Colour-blind palette", "Blue / orange / yellow status colours instead of red-green",
-                prefs.colourBlindSafe() ? "On" : "Off", v -> {
-                    prefs.setColourBlindSafe(!prefs.colourBlindSafe());
+        addSwitchRow(R.drawable.ic_appearance, "Colour-blind palette", "Blue / orange / yellow status colours instead of red-green",
+                prefs.colourBlindSafe(), on -> {
+                    prefs.setColourBlindSafe(on);
                     recreate();
                 });
         addRow(R.drawable.ic_playback, "Watch stats", "Local device-only watch time, estimated data usage and top channels",
@@ -657,6 +657,29 @@ public class SettingsActivity extends BaseActivity {
         ImageView chev = Ui.icon(this, R.drawable.ic_chevron, ui.muted, 18);
         chev.setBackground(null);
         row.addView(chev);
+        content.addView(row);
+    }
+
+    private interface ToggleAction { void onToggle(boolean on); }
+
+    /** Settings row with an iOS-style sliding switch instead of an On/Off text value. */
+    private void addSwitchRow(int iconRes, String label, String desc, boolean checked, ToggleAction onChange) {
+        LinearLayout row = baseRow(iconRes, label, desc, "");
+        IosSwitch sw = new IosSwitch(this);
+        sw.setChecked(checked);
+        sw.setContentDescription(label);
+        sw.setOnCheckedChangeListener((v, isChecked) -> {
+            Ui.haptic(v);
+            if (onChange != null) onChange.onToggle(isChecked);
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.setMarginStart(Ui.dp(this, 8));
+        row.addView(sw, slp);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> sw.toggle());
+        row.setContentDescription(label + (checked ? ", On" : ", Off"));
         content.addView(row);
     }
 

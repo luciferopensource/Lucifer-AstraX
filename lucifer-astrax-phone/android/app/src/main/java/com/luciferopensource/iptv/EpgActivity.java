@@ -30,6 +30,7 @@ import com.luciferopensource.iptv.data.StreamRef;
 import com.luciferopensource.iptv.data.RemindersStore;
 import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.EpgGridView;
+import com.luciferopensource.iptv.ui.IosSwitch;
 import com.luciferopensource.iptv.ui.ReminderNotifier;
 import com.luciferopensource.iptv.ui.ReminderUi;
 import com.luciferopensource.iptv.ui.Ui;
@@ -1427,19 +1428,25 @@ public class EpgActivity extends BaseActivity implements EpgGridView.Listener {
             box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
         }
 
-        final TextView autoBtn = actionButton("", false);
-        final Runnable refreshAuto = () -> {
-            boolean on = RemindersStore.autoSwitch(this);
-            autoBtn.setText("Auto-switch: " + (on ? "On" : "Off"));
-        };
-        refreshAuto.run();
-        autoBtn.setOnClickListener(v -> {
-            boolean next = !RemindersStore.autoSwitch(this);
-            RemindersStore.setAutoSwitch(this, next);
-            refreshAuto.run();
-            Ui.toast(this, "Reminder auto-switch " + (next ? "on" : "off"));
+        LinearLayout autoRow = new LinearLayout(this);
+        autoRow.setOrientation(LinearLayout.HORIZONTAL);
+        autoRow.setGravity(Gravity.CENTER_VERTICAL);
+        autoRow.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 4));
+        TextView autoLabel = Ui.text(this, "Auto-switch to reminder channel", 14, ui.text);
+        autoRow.addView(autoLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        IosSwitch autoSw = new IosSwitch(this);
+        autoSw.setChecked(RemindersStore.autoSwitch(this));
+        autoSw.setContentDescription("Auto-switch to reminder channel");
+        autoSw.setOnCheckedChangeListener((view, isChecked) -> {
+            RemindersStore.setAutoSwitch(this, isChecked);
+            Ui.toast(this, "Reminder auto-switch " + (isChecked ? "on" : "off"));
         });
-        addAction(box, autoBtn);
+        autoRow.addView(autoSw);
+        autoRow.setOnClickListener(v -> autoSw.toggle());
+        LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        arlp.setMargins(0, Ui.dp(this, 8), 0, 0);
+        box.addView(autoRow, arlp);
 
         TextView close = actionButton("Close", true);
         close.setOnClickListener(v -> { if (dlgRef[0] != null) dlgRef[0].dismiss(); });

@@ -22,6 +22,7 @@ import com.luciferopensource.iptv.data.Prefs;
 import com.luciferopensource.iptv.data.SourceConfig;
 import com.luciferopensource.iptv.data.Sources;
 import com.luciferopensource.iptv.ui.Dialogs;
+import com.luciferopensource.iptv.ui.IosSwitch;
 import com.luciferopensource.iptv.ui.Ui;
 
 import java.util.ArrayList;
@@ -111,7 +112,7 @@ public class ParentalActivity extends BaseActivity {
                 Dialogs.requireParentPin(this, prefs, "Enter parent PIN", "", () -> promptNewPin());
             } else promptNewPin();
         }));
-        content.addView(toggleRow("Enable Parental Lock", "Require PIN to leave Kids Mode and open blocked items", hasPin && enabled, v -> {
+        content.addView(toggleRow("Enable Parental Lock", "Require PIN to leave Kids Mode and open blocked items", hasPin && enabled, () -> prefs.hasParentPin() && prefs.parentalEnabled(), v -> {
             if (prefs.parentalEnabled()) {
                 prefs.setParentalEnabled(false);
                 rebuild();
@@ -133,7 +134,7 @@ public class ParentalActivity extends BaseActivity {
         }
 
         section("Kids Mode restrictions");
-        content.addView(toggleRow("Block adult content", "Extra TV / Movies / Hot and 18+ adult categories are hidden", prefs.lockAdult(), v -> {
+        content.addView(toggleRow("Block adult content", "Extra TV / Movies / Hot and 18+ adult categories are hidden", prefs.lockAdult(), () -> prefs.lockAdult(), v -> {
             prefs.setLockAdult(!prefs.lockAdult());
             rebuild();
         }));
@@ -197,7 +198,9 @@ public class ParentalActivity extends BaseActivity {
         return r;
     }
 
-    private LinearLayout toggleRow(String label, String desc, boolean on, View.OnClickListener click) {
+    private interface BoolState { boolean get(); }
+
+    private LinearLayout toggleRow(String label, String desc, boolean on, BoolState state, View.OnClickListener click) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
@@ -214,15 +217,22 @@ public class ParentalActivity extends BaseActivity {
         texts.addView(t);
         texts.addView(v);
         r.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView state = Ui.text(this, on ? "On" : "Off", 13, on ? ui.accent : ui.muted);
-        state.setTypeface(state.getTypeface(), Typeface.BOLD);
-        state.setGravity(Gravity.CENTER);
-        state.setMinWidth(Ui.dp(this, 54));
-        state.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-        state.setBackground(Ui.rounded(on ? 0x337C5CFF : 0x22FFFFFF, Ui.dp(this, 12)));
-        r.addView(state);
-        r.setOnClickListener(click);
+        IosSwitch sw = new IosSwitch(this);
+        sw.setChecked(on);
+        sw.setContentDescription(label);
+        sw.setOnCheckedChangeListener((view, isChecked) -> {
+            Ui.haptic(view);
+            if (click != null) click.onClick(view);
+            if (state != null) r.postDelayed(() -> {
+                boolean now = state.get();
+                if (sw.isChecked() != now) sw.setChecked(now, true, false);
+            }, 450);
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.setMarginStart(Ui.dp(this, 10));
+        r.addView(sw, slp);
         r.setClickable(true);
+        r.setOnClickListener(v2 -> sw.toggle());
         return r;
     }
 

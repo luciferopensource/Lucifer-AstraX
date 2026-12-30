@@ -54,6 +54,7 @@
       var rows = document.querySelectorAll('.row,.rail,.vs-mood-strip,.grid,.cards')
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i]; if (!r.children || r.children.length < 2) continue
+        if (r.closest && r.closest('.vs-tv-legend,.vs-tv-legend-btn')) continue
         var cls = String(r.className || '')
         if (/vs-mood-strip|(^|\s)(row|rail|grid|cards)(\s|$)/.test(cls) && !r.classList.contains('vs-mv-rail')) r.classList.add('vs-mv-rail')
         if (!r.classList.contains('vs-mv-stagger') && /vs-mood-strip|(^|\s)(row|rail|grid|cards)(\s|$)/.test(cls)) {
