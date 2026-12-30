@@ -86,12 +86,10 @@ public final class Dialogs {
             LinearLayout root = Sheets.container(a, p, "What\u2019s New \u00b7 Lucifer AstraX " + ver,
                     "Naye updates aa gaye hain \u2014 ye naya hai:");
             String[][] items = {
-                    {"\u26a1", "Smooth Motion Pack", "180ms transitions, spring sheets, poster-to-player animation + Reduce Motion."},
-                    {"\ud83d\udd17", "Link Expiry Trust UI", "Source health expiry pills, Stream Info TOKEN + Copy expiry time, expired par Refresh tokens."},
-                    {"\ud83c\udfe0", "Home Poster-First + Continue Watching", "Trending Live hero, category chips, Continue Watching cards, Aapke liye picks."},
-                    {"\ud83c\udfac", "Player & Watch Party", "Double-tap ripple, 2x pill, brightness/volume bubbles, mini player, mirror dots, floating reactions."},
-                    {"\ud83d\udcfa", "Guide Enhancements", "Live NOW line + clock, sticky chips, Jump to Now button, collapsible colour legend."},
-                    {"\ud83c\udf9b\ufe0f", "What\u2019s New + Undo Snackbars", "Favourite/reminder par Undo snackbar, empty states me AstraX art + quick actions."}
+                    {"\uD83D\uDC46", "Swipe Tabs", "Home \u2192 Free TV \u2192 HD \u2192 Guide \u2192 Favourites \u2192 Settings: left/right swipe se tabs badlo, ulta swipe se wapas."},
+                    {"\uD83C\uDF4F", "iOS Slide Switches", "Settings, Appearance, Parental, EPG aur Player subtitle Bold / Outline / Drop shadow me green-gray draggable iOS switches."},
+                    {"\u2B07\uFE0F", "Hotstar Digital Playlist", "Built-in source default me; existing profiles ek baar migrate hote hain, custom names aur links safe."},
+                    {"\u2728", "Next-Gen Tools", "Source health, Watch stats, M3U cleanup, per-channel memory, EPG Quick Info aur Watch Party."}
             };
             for (String[] it : items) {
                 LinearLayout row = new LinearLayout(a);

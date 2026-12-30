@@ -1,18 +1,29 @@
 package com.luciferopensource.iptv;
 
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.widget.AbsSeekBar;
+import android.widget.HorizontalScrollView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.luciferopensource.iptv.data.CatalogRepository;
 import com.luciferopensource.iptv.data.Channel;
 import com.luciferopensource.iptv.data.I18n;
 import com.luciferopensource.iptv.data.NetworkPolicy;
 import com.luciferopensource.iptv.data.Prefs;
+import com.luciferopensource.iptv.ui.BottomNav;
 import com.luciferopensource.iptv.ui.Dialogs;
 import com.luciferopensource.iptv.ui.GlassBackdrop;
+import com.luciferopensource.iptv.ui.IosSwitch;
 import com.luciferopensource.iptv.ui.Ui;
 
 import java.util.ArrayList;
@@ -26,6 +37,105 @@ public abstract class BaseActivity extends AppCompatActivity {
     private View bottomBarView;
     private Class<?> bottomBarSelected;
     private boolean bottomBarJio;
+
+    // Horizontal swipe between main bottom-bar tabs (Home / Jio TV / Free TV / HD / Guide / Favourites / Settings).
+    private float swipeX0;
+    private float swipeY0;
+    private long swipeT0;
+    private int swipePointer0 = -1;
+    private boolean swipeIgnored;
+    private final Rect swipeHit = new Rect();
+
+    /** Only the real bottom-bar tab screens take part in horizontal tab swiping. */
+    private boolean isTabSwipeScreen() {
+        return this instanceof MainActivity || this instanceof BrowseActivity || this instanceof EpgActivity
+                || this instanceof FavouritesActivity || this instanceof SettingsActivity;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev == null) return super.dispatchTouchEvent(ev);
+        if (isTabSwipeScreen()) {
+            final int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                swipeIgnored = false;
+                swipeX0 = ev.getX();
+                swipeY0 = ev.getY();
+                swipeT0 = SystemClock.uptimeMillis();
+                swipePointer0 = ev.getPointerId(0);
+                try {
+                    View hit = findTouchTarget(getWindow().getDecorView(), ev.getRawX(), ev.getRawY());
+                    if (hit != null && isSwipeExcluded(hit)) swipeIgnored = true;
+                } catch (Exception ignored) { swipeIgnored = false; }
+            } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                swipeIgnored = true;
+            } else if (action == MotionEvent.ACTION_UP) {
+                boolean fire = false;
+                int dir = 0;
+                if (!swipeIgnored && swipePointer0 == ev.getPointerId(0) && ev.getPointerCount() == 1) {
+                    float dx = ev.getX() - swipeX0;
+                    float dy = ev.getY() - swipeY0;
+                    long dt = SystemClock.uptimeMillis() - swipeT0;
+                    float minDx = Math.max(Ui.dp(this, 64), getResources().getDisplayMetrics().widthPixels * 0.16f);
+                    if (dt > 0 && dt <= 850 && Math.abs(dx) >= minDx && Math.abs(dx) > Math.abs(dy) * 1.6f && Math.abs(dy) <= Ui.dp(this, 110)) {
+                        fire = true;
+                        dir = dx < 0 ? 1 : -1; // swipe left -> next tab, swipe right -> previous tab
+                    }
+                }
+                swipeIgnored = false;
+                swipePointer0 = -1;
+                if (fire) {
+                    final int swipeDir = dir;
+                    try {
+                        if (prefs != null && prefs.haptics()) {
+                            getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        }
+                    } catch (Exception ignored) { }
+                    // Swallow the finger-up so the view under it doesn't fire a click, then switch tabs.
+                    getWindow().getDecorView().post(() -> {
+                        try { BottomNav.handleSwipe(BaseActivity.this, swipeDir); } catch (Exception ignored) { }
+                    });
+                    return true;
+                }
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                swipeIgnored = false;
+                swipePointer0 = -1;
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    /** Deepest visible view under a screen point (topmost child first). */
+    private View findTouchTarget(View v, float rawX, float rawY) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) {
+                View found = findTouchTarget(g.getChildAt(i), rawX, rawY);
+                if (found != null) return found;
+            }
+        }
+        return v.getGlobalVisibleRect(swipeHit) && swipeHit.contains((int) rawX, (int) rawY) ? v : null;
+    }
+
+    /** Touch starting on these views belongs to that control: horizontal scrollers, sliders, iOS switches, EPG grid, bottom bar. */
+    private boolean isSwipeExcluded(View view) {
+        View cur = view;
+        while (cur != null) {
+            if ("vs-bottom-nav".equals(cur.getTag())) return true;
+            if (cur instanceof HorizontalScrollView || cur instanceof AbsSeekBar || cur instanceof IosSwitch) return true;
+            if (cur instanceof RecyclerView) {
+                RecyclerView.LayoutManager lm = ((RecyclerView) cur).getLayoutManager();
+                if (lm != null && lm.canScrollHorizontally()) return true;
+            }
+            String cn = cur.getClass().getName();
+            if (cn.contains("ViewPager") || cn.contains("EpgGrid") || cn.contains("WebView")
+                    || cn.contains("SwitchCompat") || cn.contains("Slider")) return true;
+            ViewParent parent = cur.getParent();
+            cur = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

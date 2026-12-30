@@ -119,6 +119,41 @@ public final class BottomNav {
 
     // ------------------------------------------------------------------ entry point
 
+    /**
+     * Horizontal swipe between the main tabs (same order as the bottom bar):
+     * dir +1 = next tab (finger swiped right-to-left), dir -1 = previous tab (swiped left-to-right).
+     * Only the real tab screens are handled; returns true when the tab was switched.
+     */
+    public static boolean handleSwipe(Activity a, int dir) {
+        if (a == null || dir == 0) return false;
+        List<Tab> list = tabs(a, null);
+        int cur = -1;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).active) { cur = i; break; }
+        }
+        if (cur < 0 && a instanceof BrowseActivity) {
+            // General Browse (no shortcut extra) behaves as Free TV for swiping.
+            String mode = ((BrowseActivity) a).shortcutMode();
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).shortcut != null && list.get(i).shortcut.equals(mode)) { cur = i; break; }
+            }
+            if (cur < 0) {
+                for (int i = 0; i < list.size(); i++) {
+                    if ("free".equals(list.get(i).shortcut)) { cur = i; break; }
+                }
+            }
+        }
+        if (cur < 0) return false;
+        int next = cur + dir;
+        if (next < 0 || next >= list.size()) return false;
+        list.get(next).go(a);
+        try {
+            if (dir > 0) a.overridePendingTransition(R.anim.tab_in_right, R.anim.tab_out_left);
+            else a.overridePendingTransition(R.anim.tab_in_left, R.anim.tab_out_right);
+        } catch (Exception ignored) { }
+        return true;
+    }
+
     /** Builds the bottom navigation view (the bar, handle or pill depending on the saved style). */
     public static View create(Activity a, Class<?> selected) {
         Ui.Palette p = Ui.palette(a);
@@ -127,6 +162,8 @@ public final class BottomNav {
         List<Tab> tabs = tabs(a, selected);
 
         FrameLayout root = new FrameLayout(a);
+        // Used by BaseActivity's horizontal tab-swipe handler so swipes on the bar itself don't switch tabs.
+        root.setTag("vs-bottom-nav");
         root.setClipChildren(false);
         root.setClipToPadding(false);
         LinearLayout.LayoutParams rootLp = new LinearLayout.LayoutParams(
